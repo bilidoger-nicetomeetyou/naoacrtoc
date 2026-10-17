@@ -22,3 +22,5 @@ logs/
 .idea/
 *.iml
 .kotlin/
+# 本地 Gradle 路径缓存
+.gradle-bin-path
