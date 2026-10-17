@@ -41,6 +41,9 @@ class PetService : LifecycleService() {
     private var petView: View? = null
     private var bubbleView: View? = null
 
+    /** 是否已前台化。防止重复 startForeground 抛异常（ADR 见 onStartCommand） */
+    private var isForeground = false
+
     /** 状态由 Service 持有，悬浮窗只是渲染器（F-01） */
     private val _state = MutableStateFlow(PetState.IDLE)
     val state: StateFlow<PetState> = _state.asStateFlow()
@@ -54,25 +57,64 @@ class PetService : LifecycleService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
 
+        // 崩溃-重启循环的根源就在这里（实测「点几下 → 黑屏卡死」）：
+        //
+        //   startForegroundCompat() 在某些情况下会抛异常（API 29 上
+        //   缺少 FOREGROUND_SERVICE 相关前置条件、或已被前台化后再调用）。
+        //   一旦抛出，进程死亡；而 onStartCommand 返回的是 START_STICKY，
+        //   系统会在 1 秒后重启服务 → 再次抛 → 无限循环。
+        //   每次重启都新建一个悬浮窗（WIN DEATH 后旧窗未清理），
+        //   窗口叠加 + 重启风暴把 SystemUI 拖死 → 用户看到的是「黑屏卡住」。
+        //
+        // 修复要点（三者缺一不可）：
+        //  1. 前台化只做一次，且**捕获所有异常**——绝不让异常逃出 onStartCommand。
+        //  2. 重复启动直接短路返回，不重复 addView、不重复 startForeground。
+        //  3. 兜底返回 START_NOT_STICKY：万一仍崩溃也不会被系统重启。
+
+        if (isForeground) {
+            // 已经前台化，只补窗口即可（用户可能又点了一次）
+            ensurePetWindow()
+            return START_NOT_STICKY
+        }
+
         // 步骤 1~2：先有可见悬浮窗
-        ensurePetWindow()
+        if (!ensurePetWindow()) {
+            // 没有悬浮权限就别占着前台不放，直接退出，避免留下僵尸前台服务
+            Log.w(TAG, "悬浮窗不可用，停止服务（缺少 SYSTEM_ALERT_WINDOW？）")
+            isRunning.value = false
+            stopSelf()
+            return START_NOT_STICKY
+        }
 
-        // 步骤 3：前台化
+        // 步骤 3：前台化（异常必须在这里被吞掉）
         startForegroundCompat()
-
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     /**
      * 确保悬浮窗存在且可见。
      * @return true 表示窗口当前可见
      */
+    /**
+     * 确保悬浮窗存在且可见。
+     *
+     * 判据修正（实测缺陷）：原实现用 `view.windowVisibility == View.VISIBLE`
+     * 判断，但刚 addView 完读到的值是 **8（View.GONE）**，不是 0（VISIBLE）。
+     * 结果是每次调用都认为「窗口不可见」→ 先 remove 再 add，
+     * 连续点击就反复拆建窗口（叠加窗口泄漏 + 无谓的重布局风暴）。
+     *
+     * 正确判据是 `isAttachedToWindow`（API 19+）：它表示视图确实挂在窗口上。
+     *
+     * @return true 表示窗口当前可用
+     */
     private fun ensurePetWindow(): Boolean {
         val wm = windowManager ?: return false
-        if (petView != null) {
-            val v = petView!!.windowVisibility == View.VISIBLE
-            if (!v) removePetWindow()
-            else return true
+
+        // 已挂着就直接返回，避免重复 addView
+        petView?.let { existing ->
+            if (existing.isAttachedToWindow) return true
+            // 没挂上（进程复用/窗口被系统回收）→ 丢掉引用重新建
+            removePetWindow()
         }
 
         val view = TextView(this).apply {
@@ -80,34 +122,59 @@ class PetService : LifecycleService() {
             setBackgroundResource(R.drawable.pet_bubble_bg)
             setPadding(24, 16, 24, 16)
         }
-        try {
+        return try {
             wm.addView(view, PetWindowParams.idle(this))
             petView = view
-            Log.i(TAG, "悬浮窗已添加 visibility=${view.windowVisibility}")
-            return true
-        } catch (e: Exception) {
-            // 未授予 SYSTEM_ALERT_WINDOW 时会走到这里
-            Log.e(TAG, "悬浮窗添加失败（缺少 SYSTEM_ALERT_WINDOW？）", e)
-            return false
+            windowsCreated++
+            Log.i(TAG, "悬浮窗已添加（累计 $windowsCreated）")
+            true
+        } catch (e: Throwable) {
+            // 未授予 SYSTEM_ALERT_WINDOW 时会走到这里（BadTokenException 等）
+            Log.e(TAG, "悬浮窗添加失败（缺少 SYSTEM_ALERT_WINDOW？）: ${e.message}", e)
+            runCatching { wm.removeView(view) }
+            petView = null
+            false
         }
     }
 
+    /** 幂等移除：重复调用、未挂载、窗口已死都不应抛异常 */
     private fun removePetWindow() {
         val wm = windowManager ?: return
-        petView?.let { runCatching { wm.removeView(it) } }
+        petView?.let { v ->
+            runCatching {
+                if (v.isAttachedToWindow) wm.removeView(v)
+            }.onFailure { Log.w(TAG, "移除悬浮窗失败: ${it.message}") }
+        }
         petView = null
     }
 
+    /**
+     * 前台化。**必须吞掉所有异常**。
+     *
+     * 这里的异常如果逃出去会导致进程死亡，配合 START_STICKY 就是无限重启循环
+     * （见 [onStartCommand] 的注释）。失败只降级为「非前台但仍运行」，
+     * 宁可没有常驻通知，也不能让系统进入重启风暴。
+     */
     private fun startForegroundCompat() {
-        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-        } else {
-            0
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTIF_ID, buildNotification(), type)
-        } else {
-            startForeground(NOTIF_ID, buildNotification())
+        if (isForeground) return
+        try {
+            val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            } else {
+                0
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(NOTIF_ID, buildNotification(), type)
+            } else {
+                startForeground(NOTIF_ID, buildNotification())
+            }
+            isForeground = true
+            Log.i(TAG, "已前台化")
+        } catch (e: Throwable) {
+            // 常见于：API 31+ 后台启动前台服务被拒（ForegroundServiceStartNotAllowedException）、
+            // 或已前台化后重复调用。降级继续，不崩溃。
+            Log.e(TAG, "前台化失败，降级为普通服务：${e::class.java.simpleName}: ${e.message}", e)
+            isForeground = false
         }
     }
 
@@ -151,16 +218,34 @@ class PetService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        isForeground = false
+        isRunning.value = false
         removePetWindow()
+        bubbleView?.let { runCatching { windowManager?.removeView(it) } }
+        bubbleView = null
         super.onDestroy()
     }
 
-    override fun onBind(intent: Intent): IBinder? {
-        super.onBind(intent)
-        return null
-    }
+    /**
+     * 不支持绑定。返回 null 并**不**调用 super——
+     * LifecycleService.onBind 会启动 lifecycle，绑定语义我们用不上。
+     */
+    override fun onBind(intent: Intent): IBinder? = null
 
     companion object {
+        /** 供 UI 观察服务是否在运行（Compose 按钮据此禁用"开启"） */
+        @Volatile
+        var isRunning: kotlinx.coroutines.flow.MutableStateFlow<Boolean> =
+            kotlinx.coroutines.flow.MutableStateFlow(false)
+            private set
+
+        /** 累计创建的悬浮窗数量（供回归探针断言「不叠加」用） */
+        @Volatile
+        var windowsCreated: Int = 0
+            private set
+
+        fun windowCountForTest(): Int = windowsCreated
+
         private const val TAG = "PetService"
         private const val CHANNEL_ID = "pet_channel"
         private const val NOTIF_ID = 1001

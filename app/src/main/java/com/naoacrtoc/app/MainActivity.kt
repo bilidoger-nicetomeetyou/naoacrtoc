@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
+import android.util.Log
 import com.naoacrtoc.core.util.AppLog
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -26,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -152,6 +155,23 @@ class MainActivity : ComponentActivity() {
             lifecycleScope.launch { com.naoacrtoc.app.speech.KvProbe.run(applicationContext) }
         }
 
+        // 仅 Debug 构建：悬浮窗生命周期压力测试（复现「点几下 → 黑屏」）
+        // 前台路径重启风暴回归
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez petstorm true --ei n 8
+        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("petstorm", false) == true) {
+            val n = intent?.getIntExtra("n", 8) ?: 8
+            com.naoacrtoc.app.pet.PetStormProbe(this).run(n)
+        }
+        // 仅 Debug 构建：旧版 startService 压测（保留对比用）
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez petstress true --ei n 5
+        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("petstress", false) == true) {
+            val n = intent?.getIntExtra("n", 8) ?: 8
+            lifecycleScope.launch {
+                kotlinx.coroutines.delay(1500)
+                com.naoacrtoc.app.pet.PetStress.run(this@MainActivity, n)
+            }
+        }
+
         setContent {
             MaterialTheme {
                 Column(
@@ -183,17 +203,43 @@ class MainActivity : ComponentActivity() {
 
                             Spacer(Modifier.height(8.dp))
 
+                            // 注意：这两个按钮原来用 fillMaxSize()，各占满整个
+                            // 剩余空间并互相重叠，点哪都像点在「开启」上 ——
+                            // 连点会反复触发 startService，是崩溃重启循环的触发器之一。
+                            // 改为固定高度并让「停止」只在服务运行时可用。
+                            var petRunning by remember { mutableStateOf(false) }
+                            LaunchedEffect(Unit) {
+                                petRunning = PetService.isRunning.value
+                            }
+
                             Button(
-                                onClick = { startService(Intent(this@MainActivity, PetService::class.java)) },
-                                enabled = hasOverlay && hasMic,
-                                modifier = Modifier.fillMaxSize(),
+                                onClick = {
+                                    if (!petRunning) {
+                                        runCatching {
+                                            startService(Intent(this@MainActivity, PetService::class.java))
+                                        }.onFailure {
+                                            Log.w("PetStart", "启动服务失败: ${it.message}")
+                                        }
+                                    }
+                                },
+                                enabled = hasOverlay && hasMic && !petRunning,
+                                modifier = Modifier.fillMaxWidth().height(52.dp),
                             ) {
-                                Text(if (hasOverlay && hasMic) "开启桌面宠物" else "请先授予权限")
+                                Text(
+                                    when {
+                                        !hasOverlay || !hasMic -> "请先授予权限"
+                                        petRunning -> "宠物运行中"
+                                        else -> "开启桌面宠物"
+                                    }
+                                )
                             }
 
                             OutlinedButton(
-                                onClick = { stopService(Intent(this@MainActivity, PetService::class.java)) },
-                                modifier = Modifier.fillMaxSize(),
+                                onClick = {
+                                    stopService(Intent(this@MainActivity, PetService::class.java))
+                                },
+                                enabled = petRunning,
+                                modifier = Modifier.fillMaxWidth().height(52.dp),
                             ) { Text("停止") }
 
                             Text(
