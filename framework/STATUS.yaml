@@ -104,6 +104,20 @@ milestones:
       - Kokoro RTF 7.66 判定不可用并降级 [G-06-003]
       - ASR RTF 0.15 [G-06-004]
 
+  - id: PROJECT-007
+    title: 引擎横评与延迟优化（ADR-010 / ADR-011）
+    state: DELIVERED
+    gates_total: 7
+    gates_pass: 7
+    gates_notrun: 0
+    done:
+      - 四引擎真机 RTF 横评 [G-06]
+      - ASR 回环 CER 质量量化
+      - 流式合成: 首字 3592→1050ms [G-07-001]
+      - 句级流水线: 首句 8393→1382ms [G-07-002]
+      - 流水线全量不劣于串行 [G-07-003]
+    conclusion: 当前硬件上速度与质量不可兼得；延迟优化的收益(3-6×)远大于换引擎
+
   - id: PROJECT-004
     title: 多语种与模型仓
     state: DRAFT
@@ -120,8 +134,8 @@ milestones:
     gates_notrun: 5
 
 totals:
-  gates_total: 37
-  gates_pass: 24
+  gates_total: 44
+  gates_pass: 31
   gates_notrun: 13
   gates_failed: 0
   injection_checks: 2
@@ -157,7 +171,9 @@ known_traps:
   - "Kokoro 质量好但 RTF 7.66 不可用于对话；VITS 才是实时之选（ADR-010）"
   - "LLM 线程数有最优点(4)，6 线程反而慢 17%，禁止 min(8, cores)"
 
-open_risks: [R-07, R-08, R-09, R-10, R-11]
+open_risks: [R-07, R-08, R-09, R-10, R-11, R-13]
+external_blockers: [R-14]  # sherpa-onnx Kokoro int8 全 NaN（上游 issue #1923/#2236）
 closed_risks: [R-01, R-02, R-03, R-05, R-06, R-12]
 
 pending_adrs: [ADR-008, ADR-009]
+adopted_adrs: [ADR-010, ADR-011]

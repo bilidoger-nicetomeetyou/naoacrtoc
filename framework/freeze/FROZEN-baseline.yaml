@@ -71,6 +71,28 @@ frozen:
       - NDK 29.x，CMake 3.31.6
     gates: [G-00-001, G-00-002]
 
+  - id: F-11
+    title: 延迟优化义务
+    source_adr: ADR-011
+    status: ACTIVE
+    clauses:
+      - TTS 合成必须走流式路径(generateWithCallback)，禁止整句阻塞合成
+      - LLM 生成与 TTS 合成必须句级流水线重叠，禁止全部生成完再合成
+      - token 回调只允许入队，禁止 await/runBlocking 阻塞调用
+      - 新增语音能力必须先测首字延迟影响
+    gates: [G-07-001, G-07-002, G-07-003]
+    measured_on: 一加5T / 骁龙835
+
+  - id: F-12
+    title: 质量量化方法
+    source_adr: ADR-011
+    status: ACTIVE
+    clauses:
+      - 音质必须用 ASR 回环 CER 表达，不得只用主观描述
+      - 引擎选型报告必须同时给出 RTF 与 CER
+      - RTF >= 2.0 或中文 CER >= 0.5 不得进默认档
+    gates: [G-06-001, G-06-003]
+
   - id: F-09
     title: 引擎默认档位按实测 RTF 决定
     source_adr: ADR-010
