@@ -60,6 +60,11 @@ dependencies {
     implementation(project(":core"))
     implementation(project(":llamacpp"))
 
+    // sherpa-onnx 官方预编译 AAR（ADR-004 / F-06）。
+    // 由 tools/fetch-models.sh runtime 下载到 third_party/sherpa/，
+    // 再复制到 app/libs/ 供打包（AGP 不允许 library 模块直接依赖本地 .aar）。
+    implementation(files("libs/sherpa-onnx.aar"))
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.service)

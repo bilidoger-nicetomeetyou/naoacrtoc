@@ -9,6 +9,8 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -55,6 +57,14 @@ class MainActivity : ComponentActivity() {
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez pet_autostart true
         if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("pet_autostart", false) == true) {
             startService(Intent(this, PetService::class.java))
+        }
+
+        // 仅 Debug 构建：语音引擎自检（G-03-001/002/003）
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez selftest true
+        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("selftest", false) == true) {
+            lifecycleScope.launch {
+                com.naoacrtoc.app.speech.SpeechSelfTest.runAll(applicationContext)
+            }
         }
 
         setContent {

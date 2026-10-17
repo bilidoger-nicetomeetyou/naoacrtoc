@@ -1,0 +1,190 @@
+package com.naoacrtoc.app.speech
+
+import com.naoacrtoc.core.util.AppLog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import android.content.Context
+import java.io.File
+
+/**
+ * 语音引擎自检（门禁 G-03-001 / G-03-002 / G-03-003）。
+ *
+ * 仅 Debug 构建通过 `MainActivity --ez selftest true` 触发。
+ * 结果全部写 logcat，tag = `SpeechSelfTest`。
+ *
+ * 模型目录约定（由 tools/fetch-models.sh 推送到设备）：
+ *   /sdcard/naoacrtoc/models/asr/zh
+ *   /sdcard/naoacrtoc/models/tts/vits-aishell3
+ *   /sdcard/naoacrtoc/models/tts/kokoro-multi-lang-v1_0
+ */
+object SpeechSelfTest {
+
+    private const val TAG = "SpeechSelfTest"
+
+    /** 闭环检验用语料：短句 / 长句 / 含数字，各覆盖一种 CTC 前端行为 */
+    private val TEST_PHRASES = listOf(
+        "今天天气很好",
+        "小米的核心价值观是什么",
+        "一加一等于二",
+    )
+
+    /** 应用专属外部目录根：无需任何运行时权限；必须用 getExternalFilesDir 拿，
+     *  硬编码 /sdcard 路径在应用视角会被 FUSE 重定向而不可见（实测踩过）。 */
+    fun root(ctx: Context): File = File(ctx.getExternalFilesDir(null) ?: error("无外部目录"), "models")
+
+    /** 自检前确保目录树存在（应用创建的目录属主正确，shell 才能推送进去） */
+    fun ensureDirs(ctx: Context) {
+        listOf(asrDir(ctx), vitsDir(ctx), kokoroDir(ctx),
+               File(vitsDir(ctx), "dict"), File(root(ctx), "llm")).forEach { it.mkdirs() }
+    }
+
+    fun asrDir(ctx: Context) = File(root(ctx), "asr/zh")
+    fun vitsDir(ctx: Context) = File(root(ctx), "tts/vits-aishell3")
+    fun kokoroDir(ctx: Context) = File(root(ctx), "tts/kokoro-multi-lang-v1_0")
+
+    suspend fun runAsr(ctx: Context) = withContext(Dispatchers.IO) {
+        val dir = asrDir(ctx)
+        if (!dir.isDirectory) {
+            AppLog.w(TAG, "ASR 跳过：模型目录不存在 $dir")
+            return@withContext
+        }
+        val engine = SherpaAsrEngine()
+        try {
+            engine.load(dir)
+            AppLog.i(TAG, "ASR-LOAD OK engine=${engine.engineId}")
+        } catch (e: Exception) {
+            AppLog.e(TAG, "ASR-LOAD FAIL ${e::class.java.simpleName}: ${e.message}")
+        } finally {
+            engine.close()
+        }
+    }
+
+    suspend fun runTts(name: String, engine: com.naoacrtoc.core.speech.TtsEngine, dir: File) =
+        withContext(Dispatchers.IO) {
+            if (!dir.isDirectory) {
+                AppLog.w(TAG, "$name 跳过：模型目录不存在 $dir")
+                return@withContext
+            }
+            try {
+                engine.load(dir)
+                AppLog.i(TAG, "$name-LOAD OK engine=${engine.engineId}")
+            } catch (e: Exception) {
+                AppLog.e(TAG, "$name-LOAD FAIL ${e::class.java.simpleName}: ${e.message}")
+                return@withContext
+            }
+            try {
+                val zh = engine.synthesize("小米的核心价值观是什么？答案是真诚热爱！", null)
+                AppLog.i(TAG, "$name-SYNTH-ZH 采样=${zh.size} 预估=${engine.estimateDurationMs("测试")}ms")
+                val en = engine.synthesize("Hello, I am your desktop pet.", null)
+                AppLog.i(TAG, "$name-SYNTH-EN 采样=${en.size}")
+                // 判据：非空且不是全零
+                val ok = zh.isNotEmpty() && zh.any { it != 0.toShort() }
+                AppLog.i(TAG, "$name-RESULT ${if (ok) "PASS" else "FAIL(全零或空)"}")
+            } catch (e: Exception) {
+                AppLog.e(TAG, "$name-SYNTH FAIL ${e::class.java.simpleName}: ${e.message}")
+            } finally {
+                engine.close()
+            }
+        }
+
+    suspend fun runAll(ctx: Context) {
+        ensureDirs(ctx)
+        AppLog.i(TAG, "=== 自检开始 ROOT=${root(ctx)} ===")
+        runAsr(ctx)
+        runTts("VITS", SherpaVitsTtsEngine(), vitsDir(ctx))
+        runTts("KOKORO", SherpaKokoroTtsEngine(), kokoroDir(ctx))
+        runRoundTrip(ctx)
+        AppLog.i(TAG, "=== 自检结束 ===")
+    }
+
+    /**
+     * 闭环检验（G-03-001 的可执行形态）：
+     * VITS 合成一段中文 → 重采样到 16k → 喂给 ASR → 看识别文本。
+     * 这条链路一旦通过，说明「模型可用 + 采样率约定正确 + 中文前端正常」三者同时成立。
+     */
+    private suspend fun runRoundTrip(ctx: Context) = withContext(Dispatchers.IO) {
+        val ttsDir = vitsDir(ctx)
+        val asrD = asrDir(ctx)
+        if (!ttsDir.isDirectory || !asrD.isDirectory) {
+            AppLog.w(TAG, "ROUNDTRIP 跳过：模型目录不完整")
+            return@withContext
+        }
+        val tts = SherpaVitsTtsEngine()
+        val asr = SherpaAsrEngine()
+        try {
+            tts.load(ttsDir)
+            asr.load(asrD)
+            var allPass = true
+            for (phrase in TEST_PHRASES) {
+                val raw = tts.synthesize(phrase, null)               // 8kHz
+                val padded = padSilence(raw, 8_000, 300)             // 前后各 300ms 静音
+                val up = resample(padded, 8_000, 16_000)             // → 16kHz
+                asr.accept(up)
+                val text = asr.finish()
+                val cer = cer(phrase, text)
+                AppLog.i(
+                    TAG,
+                    "ROUNDTRIP 期望=[$phrase] 实际=[$text] CER=${"%.2f".format(cer)} 采样=${up.size}",
+                )
+                allPass = allPass && cer <= CER_THRESHOLD
+            }
+            AppLog.i(TAG, "ROUNDTRIP-RESULT ${if (allPass) "PASS" else "FAIL"}")
+        } catch (e: Exception) {
+            AppLog.e(TAG, "ROUNDTRIP FAIL ${e::class.java.simpleName}: ${e.message}")
+        } finally {
+            tts.close(); asr.close()
+        }
+    }
+
+    /**
+     * 字符错误率（Levenshtein 距离 / 参考长度）。
+     *
+     * 为什么不用「子串命中」当判据：小型 CTC 模型在 TTS 合成音频上会出同音字
+     * （实测「小米」→「你的」「核心」→「科心」），但链路本身是通的。
+     * 逐字精确匹配会把**模型能力边界**误判成**管道故障**。
+     */
+    private fun cer(ref: String, hyp: String): Float {
+        val a = ref.filter { !it.isWhitespace() }.toList()
+        val b = hyp.filter { !it.isWhitespace() }.toList()
+        if (a.isEmpty()) return 0f
+        var prev = IntArray(b.size + 1) { it }
+        for (i in 1..a.size) {
+            val cur = IntArray(b.size + 1)
+            cur[0] = i
+            for (j in 1..b.size) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                cur[j] = minOf(cur[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost)
+            }
+            prev = cur
+        }
+        return prev[b.size].toFloat() / a.size
+    }
+
+    /** 验收阈值：该 CTC 小模型在合成音频上的可接受上限 */
+    private const val CER_THRESHOLD = 0.35f
+
+    /** 前后补静音。CTC 模型对首尾静音敏感，能显著改善识别稳定性。 */
+    private fun padSilence(input: ShortArray, sampleRate: Int, ms: Int): ShortArray {
+        val n = sampleRate * ms / 1000
+        return ShortArray(input.size + 2 * n).also { out ->
+            input.copyInto(out, n)
+        }
+    }
+
+    /** 线性重采样（自检够用；生产链路由 AudioTrack 按原生采样率处理，不经过这里） */
+    private fun resample(input: ShortArray, from: Int, to: Int): ShortArray {
+        if (from == to) return input
+        val step = from.toDouble() / to          // 源采样步进（升采样时 <1）
+        val outLen = (input.size * (to.toDouble() / from)).toInt()   // 升采样 → 变长
+        val out = ShortArray(outLen)
+        for (i in out.indices) {
+            val pos = i * step
+            val src = pos.toInt()
+            val frac = (pos - src).toFloat()
+            val a = input.getOrElse(src) { 0 }
+            val b = input.getOrElse(src + 1) { a }
+            out[i] = (a + (b - a) * frac).toInt().coerceIn(-32768, 32767).toShort()
+        }
+        return out
+    }
+}

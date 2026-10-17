@@ -1,0 +1,116 @@
+package com.naoacrtoc.app.speech
+
+import com.k2fsa.sherpa.onnx.OfflineTts
+import com.k2fsa.sherpa.onnx.OfflineTtsConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
+import com.naoacrtoc.core.speech.ModelMissingException
+import com.naoacrtoc.core.speech.TtsEngine
+import com.naoacrtoc.core.util.AppLog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * sherpa-onnx VITS（aishell3）中文 TTS 实现（ADR-004 / F-06）。
+ *
+ * 定位：**Kokoro 的保底方案**。
+ * Kokoro 走 GitHub Releases，在本机会限速/断流；本实现走 ModelScope（14MB/s），
+ * 纯中文、模型仅 29MB，可靠性高但音色自然度不及 Kokoro。
+ *
+ * 模型目录（`vits-aishell3`）必需文件：
+ *   model.onnx / lexicon.txt / tokens.txt / rule.far / dict/jieba.dict.txt
+ *
+ * **禁止**回落到系统 [android.speech.tts.TextToSpeech]（ADR-006 / F-02）。
+ */
+class SherpaVitsTtsEngine(
+    override val engineId: String = ENGINE_ID,
+) : TtsEngine {
+
+    private var tts: OfflineTts? = null
+
+    /** aishell3 共 174 个说话人；这里只暴露常用中文音色名，实际 id 见启动日志 */
+    override val voices: Map<String, String> = mapOf(
+        "0" to "中文女声-默认",
+        "10" to "中文女声-明亮",
+        "30" to "中文男声-默认",
+        "60" to "中文男声-浑厚",
+    )
+
+    override suspend fun load(modelDir: File) {
+        withContext(Dispatchers.IO) {
+            requireFiles(modelDir, "model.onnx", "lexicon.txt", "tokens.txt", "rule.far")
+            requireDir(modelDir, "dict")
+
+            val vits = OfflineTtsVitsModelConfig(
+                model = File(modelDir, "model.onnx").absolutePath,
+                lexicon = File(modelDir, "lexicon.txt").absolutePath,
+                tokens = File(modelDir, "tokens.txt").absolutePath,
+                dictDir = File(modelDir, "dict").absolutePath,
+            )
+            val cfg = OfflineTtsConfig(
+                model = OfflineTtsModelConfig(vits = vits),
+                // 数字/日期/电话规则化；rule.far 是 icefall 编译后的规则档案
+                ruleFars = File(modelDir, "rule.far").absolutePath,
+                maxNumSentences = 1,
+            )
+            tts = OfflineTts(null, cfg)
+            AppLog.i(
+                TAG,
+                "VITS TTS 就绪: ${modelDir.name} sr=${tts?.sampleRate()} " +
+                    "speakers=${tts?.numSpeakers()}",
+            )
+        }
+    }
+
+    override fun close() {
+        tts = null
+    }
+
+    override suspend fun synthesize(text: String, voiceId: String?): ShortArray =
+        withContext(Dispatchers.IO) {
+            val engine = tts ?: throw ModelMissingException(engineId, "未加载")
+            val sid = voiceId?.toIntOrNull() ?: DEFAULT_SID
+            val audio = engine.generate(text, sid, SPEED)
+            val f = audio.samples
+            var peak = 0f
+            for (v in f) { val a = abs(v); if (a > peak) peak = a }
+            val gain = if (peak > 0f) 0.95f / peak else 1f
+            ShortArray(f.size) {
+                (f[it] * gain * 32767f).roundToInt().coerceIn(-32768, 32767).toShort()
+            }.also {
+                AppLog.i(TAG, "合成 ${text.length} 字 → ${it.size} 采样 @${audio.sampleRate}Hz sid=$sid")
+            }
+        }
+
+    override fun estimateDurationMs(text: String): Int {
+        val cjk = text.count { it.code in 0x4E00..0x9FFF }
+        val other = text.length - cjk
+        return ((cjk / 4.0 + other / 13.0) * 1000).toInt() + 120
+    }
+
+    private fun requireFiles(dir: File, vararg names: String) {
+        names.forEach { n ->
+            val f = File(dir, n)
+            if (!f.exists() || f.length() == 0L) {
+                throw ModelMissingException(engineId, "${dir.absolutePath}/$n 缺失")
+            }
+        }
+    }
+
+    private fun requireDir(dir: File, name: String) {
+        if (!File(dir, name).isDirectory) {
+            throw ModelMissingException(engineId, "${dir.absolutePath}/$name 目录缺失")
+        }
+    }
+
+    companion object {
+        const val ENGINE_ID = "sherpa-vits-zh-aishell3"
+        const val SAMPLE_RATE = 8_000   // 实测 sherpa 加载该模型后返回 8000，勿改
+        const val DEFAULT_SID = 0
+        const val SPEED = 1.0f
+        private const val TAG = "SherpaVitsTts"
+    }
+}

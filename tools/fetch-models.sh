@@ -29,10 +29,21 @@ runtime)
     "https://gh-proxy.com/$GH_REL/v1.13.8/sherpa-onnx-1.13.8.aar"
   ;;
 tts)
+  # 主选：Kokoro multi-lang（中英，53 音色）。
+  # GitHub Releases 在本机会限速/断流，需靠 tools/fetch-retry.sh 长期重试。
   bash tools/fetch.sh models/tts/kokoro-multi-lang-v1_0.tar.bz2 8 \
     "$GH_REL/tts-models/kokoro-multi-lang-v1_0.tar.bz2" \
     "https://ghfast.top/$GH_REL/tts-models/kokoro-multi-lang-v1_0.tar.bz2" \
     "https://gh-proxy.com/$GH_REL/tts-models/kokoro-multi-lang-v1_0.tar.bz2"
+  ;;
+tts-vits)
+  # 备选中文 TTS：VITS aishell3（纯中文，模型仅 29MB）。
+  # 走 ModelScope 可靠源（14MB/s），GitHub 断流时的保底方案。
+  R=csukuangfj/icefall-tts-aishell3-vits-low-2024-04-06
+  ms_get "$R" exp/vits-epoch-960.onnx models/tts/vits-aishell3/model.onnx
+  ms_get "$R" data/lexicon.txt          models/tts/vits-aishell3/lexicon.txt
+  ms_get "$R" data/tokens.txt           models/tts/vits-aishell3/tokens.txt
+  ms_get "$R" data/rule.far             models/tts/vits-aishell3/rule.far
   ;;
 asr)
   R=csukuangfj/sherpa-onnx-zipformer-ctc-small-zh-int8-2025-07-16
@@ -44,5 +55,5 @@ llm)
   ms_get Qwen/Qwen2.5-0.5B-Instruct-GGUF qwen2.5-0.5b-instruct-q4_k_m.gguf \
          models/llm/qwen2.5-0.5b-instruct-q4_k_m.gguf
   ;;
-all) for g in runtime asr llm tts; do echo "===== $g ====="; bash tools/fetch-models.sh "$g"; done ;;
+all) for g in runtime asr llm tts-vits tts; do echo "===== $g ====="; bash tools/fetch-models.sh "$g"; done ;;
 esac

@@ -10,6 +10,7 @@ local.properties
 third_party/
 
 # ── 模型资产（体积大，由 tools/fetch-models.sh 拉取）──
+app/libs/*.aar
 models/**
 !models/.gitkeep
 
