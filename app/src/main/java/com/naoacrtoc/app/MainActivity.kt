@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -210,6 +211,19 @@ class MainActivity : ComponentActivity() {
                             var petRunning by remember { mutableStateOf(false) }
                             LaunchedEffect(Unit) {
                                 petRunning = PetService.isRunning.value
+                            }
+                            // 点击悬浮窗 → 启动对话循环（无此回调则点击无反应，
+                            // 这正是此前「点几下没反应」体验的另一半原因）
+                            DisposableEffect(Unit) {
+                                PetService.onPetClicked = {
+                                    if (petRunning) {
+                                        Log.i("PetClick", "触发一轮对话")
+                                        runCatching {
+                                            startService(Intent(this@MainActivity, PetService::class.java))
+                                        }
+                                    }
+                                }
+                                onDispose { PetService.onPetClicked = null }
                             }
 
                             Button(

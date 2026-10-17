@@ -44,6 +44,7 @@ class PetService : LifecycleService() {
     /** 是否已前台化。防止重复 startForeground 抛异常（ADR 见 onStartCommand） */
     private var isForeground = false
 
+
     /** 状态由 Service 持有，悬浮窗只是渲染器（F-01） */
     private val _state = MutableStateFlow(PetState.IDLE)
     val state: StateFlow<PetState> = _state.asStateFlow()
@@ -117,13 +118,9 @@ class PetService : LifecycleService() {
             removePetWindow()
         }
 
-        val view = TextView(this).apply {
-            text = getString(R.string.pet_idle)
-            setBackgroundResource(R.drawable.pet_bubble_bg)
-            setPadding(24, 16, 24, 16)
-        }
+        val view = buildPetView()
         return try {
-            wm.addView(view, PetWindowParams.idle(this))
+            wm.addView(view, PetWindowParams.pet(this))
             petView = view
             windowsCreated++
             Log.i(TAG, "悬浮窗已添加（累计 $windowsCreated）")
@@ -134,6 +131,28 @@ class PetService : LifecycleService() {
             runCatching { wm.removeView(view) }
             petView = null
             false
+        }
+    }
+
+    /**
+     * 构建宠物视图。
+     *
+     * 关键：**必须可点击**。原实现只显示一行文字、没有监听器，
+     * 加上窗口带 FLAG_NOT_TOUCHABLE，用户点了完全没有反应 ——
+     * 这才是「点几下 → 屏幕超时 → 锁屏」的真正原因。
+     */
+    private fun buildPetView(): View = TextView(this).apply {
+        text = getString(R.string.pet_idle)
+        textSize = 13f
+        gravity = android.view.Gravity.CENTER
+        setBackgroundResource(R.drawable.pet_bubble_bg)
+        setPadding(12, 12, 12, 12)
+        isClickable = true
+        isFocusable = false
+        contentDescription = "桌面宠物"
+        setOnClickListener {
+            Log.i(TAG, "宠物被点击")
+            onPetClicked?.invoke()
         }
     }
 
@@ -233,6 +252,17 @@ class PetService : LifecycleService() {
     override fun onBind(intent: Intent): IBinder? = null
 
     companion object {
+        /**
+         * 宠物被点击时回调。
+         *
+         * 必须是 **companion 级静态回调**：Service 由 Intent 启动，
+         * Activity 拿不到服务实例，只能通过静态入口注册回调。
+         * Service 只负责渲染与转发，不直接依赖管道实现（保持 ADR-001 边界）。
+         */
+        @Volatile
+        @JvmStatic
+        var onPetClicked: (() -> Unit)? = null
+
         /** 供 UI 观察服务是否在运行（Compose 按钮据此禁用"开启"） */
         @Volatile
         var isRunning: kotlinx.coroutines.flow.MutableStateFlow<Boolean> =
