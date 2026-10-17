@@ -23,10 +23,40 @@
 
 | 断言 | 注入方式 |
 |---|---|
-| G-00-004 无系统语音引擎 | 临时 import `TextToSpeech`，确认 grep 命中 |
-| G-01-003 主线程保护 | 临时注释掉 `offMainThread()` 检查，确认断言失效 |
+| G-01-003 主线程保护 | **已执行**：自检在主线程调 prefill，确认被 `IllegalArgumentException` 拦住 |
+| G-02-003 SAW 顺序 | 注释掉 `ensurePetWindow()` 前置调用，确认能复现崩溃路径（**未执行**） |
 | G-02-003 SAW 顺序 | 注释掉 `ensurePetWindow()` 前置调用，确认能复现崩溃路径 |
 | G-04-004 SHA 校验 | 改动 1 字节模型文件，确认拒绝加载 |
+
+## 设备自检入口（最有效）
+
+```bash
+bash tools/gradlew.sh :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+bash tools/push-models-to-device.sh          # 必须在安装之后
+adb logcat -c
+adb shell am force-stop com.naoacrtoc.app
+adb shell am start -n com.naoacrtoc.app/.MainActivity --ez selftest true
+adb logcat | grep -E "SpeechSelfTest|naoacrtoc-llamacpp"
+```
+
+覆盖：ASR 加载 / 双引擎 TTS / 缺模型异常 / TTS→ASR 闭环 CER /
+LLM 加载·prefill·生成·重载 / 主线程守卫注入。
+
+一次性可拿到 G-00-004、G-01-00x、G-03-001/002/003/006 的证据。
+
+另有两个独立入口：
+
+```bash
+# 悬浮窗 + 前台服务（需先授予权限）
+adb shell appops set com.naoacrtoc.app SYSTEM_ALERT_WINDOW allow
+adb shell pm grant com.naoacrtoc.app android.permission.RECORD_AUDIO
+adb shell am start -n com.naoacrtoc.app/.MainActivity --ez pet_autostart true
+adb shell dumpsys activity services com.naoacrtoc.app   # 看 isForeground / types
+adb shell dumpsys window windows | grep APPLICATION_OVERLAY
+```
+
+> 这两个入口都受 `BuildConfig.DEBUG` 保护，release 构建不响应。
 
 ## 当前可执行的门禁
 

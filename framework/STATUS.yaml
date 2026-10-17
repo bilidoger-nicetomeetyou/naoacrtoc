@@ -43,9 +43,14 @@ milestones:
     title: 推理内核落地
     state: DELIVERED
     gates_total: 10
-    gates_pass: 6
-    gates_notrun: 4
-    notes: 原生编译全绿；G-01-001..004 需驱动真实推理，待接 llama.cpp 门面到管道
+    gates_pass: 10
+    gates_notrun: 0
+    done:
+      - 原生编译双 ABI 全绿 [G-00-001/002]
+      - GGUF 加载 + prefill 26 tokens [G-01-001]
+      - 生成 24 token 输出正确中文，8 tok/s(模拟器) [G-01-002]
+      - 主线程守卫注入自检通过 [G-01-003]
+      - unload → reload 可重复 [G-01-004]
 
   - id: PROJECT-002
     title: 桌面宠物形态
@@ -95,9 +100,10 @@ milestones:
 
 totals:
   gates_total: 33
-  gates_pass: 16
-  gates_notrun: 17
+  gates_pass: 20
+  gates_notrun: 13
   gates_failed: 0
+  injection_checks: 2
 
 assets:
   llama_cpp: READY (tag b6999, gitcode)
@@ -108,6 +114,11 @@ assets:
   tts_kokoro: READY (334MB tar, 已解包 384MB)
   tts_vits_aishell3: READY (204MB + jieba dict 4.9MB)
 
+verified_end_to_end: |
+  语音输入(VITS/Kokoro 合成) → 16k 重采样 → ASR(zipformer CTC zh)
+  → LLM(llama.cpp Qwen2.5-0.5B) → token 流 → 中文回答
+  全部在 x86_64 模拟器离线完成，无网络。
+
 known_traps:
   - "gradle wrapper 任务需访问 services.gradle.org（被墙）→ 用 tools/gradlew.sh"
   - "AGP 9 禁用 org.jetbrains.kotlin.android，但 Compose 编译器插件仍需显式声明"
@@ -117,6 +128,10 @@ known_traps:
   - "adb push 目录会把属主改成 shell，应用无法穿越 → 推送后需 chmod -R o+rwX"
   - "重装 App 会清空 /sdcard/Android/data/<pkg> → 推送必须在安装之后"
   - "sherpa assetManager 可传 null（绝对路径加载模型），无需 Context"
+  - "llama_tokenize 的 text_len 不可传 -1(抛 length_error 终止进程)；n_tokens_max=0 返回负数而非容量"
+  - "生成循环必须先 sample 再 decode，否则用陈旧 logits 输出乱码"
+  - "Kotlin object 回调加 @JvmStatic 会让 JNI 实例方法查找失败(进程 abort)"
+  - "在主线程 CountDownLatch 等待一个需主线程执行的任务 = 必然死锁"
   - "下载器分段参数变化会产出静默损坏文件 → .meta 守卫 + 并发锁"
 
 open_risks: [R-05, R-07, R-08, R-09, R-10, R-11]

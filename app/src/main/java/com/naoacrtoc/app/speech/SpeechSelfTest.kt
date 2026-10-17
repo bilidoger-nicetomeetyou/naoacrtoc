@@ -5,6 +5,10 @@ import com.naoacrtoc.llamacpp.LlamaBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.io.File
 
 /**
@@ -96,6 +100,7 @@ object SpeechSelfTest {
         runTts("KOKORO", SherpaKokoroTtsEngine(), kokoroDir(ctx))
         runRoundTrip(ctx)
         runLlm(ctx)
+        runMainThreadGuardInjection(ctx)
         AppLog.i(TAG, "=== 自检结束 ===")
     }
 
@@ -152,6 +157,45 @@ object SpeechSelfTest {
             bridge.unload()
             bridge.releaseCallback()
         }
+    }
+
+    /**
+     * 注入自检（G-01-003）：**故意**在主线程调用 JNI 门面，
+     * 必须被 `offMainThread()` 断言拦下。
+     *
+     * 这类"守卫代码"如果只是写着而没人验证过，等于没有——
+     * 将来有人为了"简化"删掉 require() 时不会有任何信号。
+     */
+    // 必须在 IO 线程调用：若本函数跑在主线程，CountDownLatch.await 会阻塞主线程，
+    // 而被投递的任务也要主线程执行 → 必然死锁（实测踩过）。
+    private suspend fun runMainThreadGuardInjection(ctx: Context) = withContext(Dispatchers.IO) {
+        val bridge = LlamaBridge()
+        val caught = arrayOfNulls<Throwable>(1)
+        val latch = CountDownLatch(1)
+
+        // 真正把调用投递到主线程执行——否则测的是别的 assert，得出假阳性
+        Handler(Looper.getMainLooper()).post {
+            try {
+                bridge.prefill("should never reach native")
+            } catch (t: Throwable) {
+                caught[0] = t
+            } finally {
+                latch.countDown()
+            }
+        }
+
+        val done = latch.await(20, TimeUnit.SECONDS)
+        val t = caught[0]
+        // 必须同时满足：①确实在主线程执行了 ②被守卫拦住 ③消息来自主线程守卫。
+        // Kotlin 的 require() 抛 IllegalArgumentException，不是 IllegalStateException。
+        val ok = done &&
+            t is IllegalArgumentException &&
+            (t.message?.contains("主线程") == true)
+        AppLog.i(
+            TAG,
+            "MAINTHREAD-GUARD ${if (ok) "PASS" else "FAIL"} " +
+                "已执行=$done 拦截类型=${t?.let { it::class.java.simpleName }} 消息=${t?.message}",
+        )
     }
 
     /**
