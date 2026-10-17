@@ -11,22 +11,36 @@ baseline: PROJECT-000
 updated: 2026-10-17
 
 environment:
-  os: Linux 7.0.0-38-generic x86_64
-  jdk: Temurin 26.0.2.1
+  host_jdk: Temurin 26.0.2.1
   gradle: 9.6.0
   agp: 9.4.1
   ndk: 29.0.14206865
   cmake: 3.31.6
   sdk_platform: android-36
-  device: x86_64 模拟器 Medium_Phone_API_37.0（无真机）
+  min_sdk: 26
   sudo_required: false
+
+devices:
+  emulator:
+    model: Medium_Phone_API_37.0
+    abi: x86_64
+    api: 37
+    role: 功能正确性验证
+    note: 无 KleidiAI，性能数字不代表真机
+  real_device:
+    model: ONEPLUS A5010（一加5T）
+    soc: Qualcomm MSM8998 (骁龙835) / 8 核
+    abi: arm64-v8a
+    api: 29
+    ram: 7.9GB
+    role: 性能与真实行为验证（ADR-010 依据）
 
 network_matrix:
   google_maven: OK
   maven_central: OK
   modelscope: OK (14MB/s)
   gitcode: OK (源码镜像首选)
-  github_git: OK (协议可用，速率低)
+  github_git: OK
   github_releases: OK (需 8 路并发；单流易停滞；会周期性断流)
   huggingface: BLOCKED
   hf_mirror: BLOCKED
@@ -45,12 +59,7 @@ milestones:
     gates_total: 10
     gates_pass: 10
     gates_notrun: 0
-    done:
-      - 原生编译双 ABI 全绿 [G-00-001/002]
-      - GGUF 加载 + prefill 26 tokens [G-01-001]
-      - 生成 24 token 输出正确中文，8 tok/s(模拟器) [G-01-002]
-      - 主线程守卫注入自检通过 [G-01-003]
-      - unload → reload 可重复 [G-01-004]
+    notes: 真机 21.36 tok/s(nThreads=4)，KleidiAI 2.7× 加速
 
   - id: PROJECT-002
     title: 桌面宠物形态
@@ -59,11 +68,11 @@ milestones:
     gates_pass: 4
     gates_notrun: 2
     done:
-      - 悬浮窗 VISIBLE + Home 后存活 [G-02-001/002]
+      - 悬浮窗 VISIBLE + Home 后存活（模拟器 + 真机）[G-02-001/002]
       - 停止后零残留 [G-02-005]
-      - FGS types=0x00000080 microphone [G-02-006]
+      - FGS microphone 类型 [G-02-006]
     pending:
-      - SAW 顺序注入自检 [G-02-003]
+      - SAW 顺序注入自检 [G-02-003]（需 Android 15+ 设备才能复现）
       - 5 状态渲染接线 [G-02-004]
 
   - id: PROJECT-003
@@ -73,16 +82,27 @@ milestones:
     gates_pass: 5
     gates_notrun: 2
     done:
-      - ASR zipformer-ctc-zh 加载并识别 [G-03-001]
-      - 双引擎 TTS 中英文均出音频 [G-03-002]
+      - ASR zipformer-ctc-zh，闭环 CER 0.00~0.17 [G-03-001]
+      - 双引擎 TTS 均出音频 [G-03-002]
       - 缺模型抛异常、零系统回落 [G-03-003]
       - 句切分器 10/10 单测 [G-03-004]
       - 引擎采样率各自正确 [G-03-006]
-      - TTS→ASR 闭环 CER 0.00/0.00/0.17 [G-03 前置]
     pending:
       - 连续 5 轮往返 [G-03-005]
       - 三线程物理分离验证 [G-03-007]
-      - 接通 LlamaBridge 到 VoicePipeline（LlmPort 适配）
+      - LlamaBridge → LlmPort → VoicePipeline 接线
+
+  - id: PROJECT-006
+    title: 真机性能与引擎选型（ADR-010）
+    state: DELIVERED
+    gates_total: 4
+    gates_pass: 4
+    gates_notrun: 0
+    done:
+      - VITS RTF 0.39（默认 TTS）[G-06-001]
+      - LLM 21.36 tok/s @4 线程 [G-06-002]
+      - Kokoro RTF 7.66 判定不可用并降级 [G-06-003]
+      - ASR RTF 0.15 [G-06-004]
 
   - id: PROJECT-004
     title: 多语种与模型仓
@@ -90,6 +110,7 @@ milestones:
     gates_total: 5
     gates_pass: 0
     gates_notrun: 5
+    blocker: 无合格的实时多语种 TTS 引擎（见 ADR-010）
 
   - id: PROJECT-005
     title: 加固与稳定性
@@ -99,25 +120,25 @@ milestones:
     gates_notrun: 5
 
 totals:
-  gates_total: 33
-  gates_pass: 20
+  gates_total: 37
+  gates_pass: 24
   gates_notrun: 13
   gates_failed: 0
   injection_checks: 2
 
 assets:
   llama_cpp: READY (tag b6999, gitcode)
-  kleidiai: READY (v1.14.0, MD5 45e1106… verified)
+  kleidiai: READY (v1.14.0, MD5 verified)
   sherpa_aar: READY (1.13.8, 50129134 bytes, 4 ABI)
-  llm_qwen25_05b: READY (469MB, ModelScope)
-  asr_zh_zipformer: READY (59MB, ModelScope)
-  tts_kokoro: READY (334MB tar, 已解包 384MB)
-  tts_vits_aishell3: READY (204MB + jieba dict 4.9MB)
+  llm_qwen25_05b: READY (469MB, Q4_K_M)
+  asr_zh_zipformer: READY (59MB, int8)
+  tts_vits_aishell3: READY (204MB + jieba dict) ← 默认
+  tts_kokoro: READY (384MB) ← 可选，RTF 7.66
 
 verified_end_to_end: |
-  语音输入(VITS/Kokoro 合成) → 16k 重采样 → ASR(zipformer CTC zh)
-  → LLM(llama.cpp Qwen2.5-0.5B) → token 流 → 中文回答
-  全部在 x86_64 模拟器离线完成，无网络。
+  语音合成 → 16k 重采样 → ASR(zipformer CTC zh)
+  → LLM(llama.cpp Qwen2.5-0.5B, 4 线程) → 中文回答 → TTS
+  在模拟器与真机上均离线跑通；真机 RTF：ASR 0.15 / TTS 0.39 / LLM 21.4 tok/s
 
 known_traps:
   - "gradle wrapper 任务需访问 services.gradle.org（被墙）→ 用 tools/gradlew.sh"
@@ -128,12 +149,15 @@ known_traps:
   - "adb push 目录会把属主改成 shell，应用无法穿越 → 推送后需 chmod -R o+rwX"
   - "重装 App 会清空 /sdcard/Android/data/<pkg> → 推送必须在安装之后"
   - "sherpa assetManager 可传 null（绝对路径加载模型），无需 Context"
+  - "下载器分段参数变化会产出静默损坏文件 → .meta 守卫 + 并发锁"
   - "llama_tokenize 的 text_len 不可传 -1(抛 length_error 终止进程)；n_tokens_max=0 返回负数而非容量"
   - "生成循环必须先 sample 再 decode，否则用陈旧 logits 输出乱码"
   - "Kotlin object 回调加 @JvmStatic 会让 JNI 实例方法查找失败(进程 abort)"
   - "在主线程 CountDownLatch 等待一个需主线程执行的任务 = 必然死锁"
-  - "下载器分段参数变化会产出静默损坏文件 → .meta 守卫 + 并发锁"
+  - "Kokoro 质量好但 RTF 7.66 不可用于对话；VITS 才是实时之选（ADR-010）"
+  - "LLM 线程数有最优点(4)，6 线程反而慢 17%，禁止 min(8, cores)"
 
-open_risks: [R-05, R-07, R-08, R-09, R-10, R-11]
+open_risks: [R-07, R-08, R-09, R-10, R-11]
+closed_risks: [R-01, R-02, R-03, R-05, R-06, R-12]
 
 pending_adrs: [ADR-008, ADR-009]
