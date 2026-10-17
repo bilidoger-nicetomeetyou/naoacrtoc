@@ -75,6 +75,24 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // 仅 Debug 构建：TTS 引擎横向对比
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez ttsbench true
+        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("ttsbench", false) == true) {
+            lifecycleScope.launch { com.naoacrtoc.app.speech.TtsBench.run(applicationContext) }
+        }
+
+        // 仅 Debug 构建：TTS 质量（ASR 回环 CER）
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez ttsquality true
+        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("ttsquality", false) == true) {
+            lifecycleScope.launch { com.naoacrtoc.app.speech.TtsQuality.run(applicationContext) }
+        }
+
+        // 仅 Debug 构建：流式 vs 阻塞 首字延迟对比
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez streamprobe true
+        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("streamprobe", false) == true) {
+            lifecycleScope.launch { com.naoacrtoc.app.speech.StreamTtsProbe.run(applicationContext) }
+        }
+
         setContent {
             MaterialTheme {
                 Column(

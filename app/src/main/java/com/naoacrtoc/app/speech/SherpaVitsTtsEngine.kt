@@ -69,6 +69,9 @@ class SherpaVitsTtsEngine(
         }
     }
 
+    /** 暴露原生句柄给流式合成器（StreamingSynthesizer）使用 */
+    fun raw(): OfflineTts? = tts
+
     override fun close() {
         tts = null
     }
