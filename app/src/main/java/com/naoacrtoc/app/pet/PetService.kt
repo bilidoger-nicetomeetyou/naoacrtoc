@@ -17,6 +17,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.naoacrtoc.app.MainActivity
@@ -152,7 +153,39 @@ class PetService : LifecycleService() {
         contentDescription = "桌面宠物"
         setOnClickListener {
             Log.i(TAG, "宠物被点击")
-            onPetClicked?.invoke()
+            handlePetTap()
+        }
+    }
+
+    /**
+     * 处理点击。
+     *
+     * **必须自带可见反馈**，这是实测踩过的坑：
+     * 最初实现是 `onPetClicked?.invoke()` 静默转发，而回调由 MainActivity
+     * 在 `onDispose` 里置空。用户离开 Activity 回到桌面后再点宠物，
+     * 回调为 null → 什么都不发生 → 「点击什么反应都没有」。
+     * （点击其实有到达，只是没有任何可见回应。）
+     *
+     * 现在点击一律先给出反馈（吐司 + 气泡文案变化 + 状态迁移），
+     * 再尝试转发给管道。管道没接上也要让用户看得见。
+     */
+    private fun handlePetTap() {
+        // 1) 按状态机推进：IDLE → LISTENING；其它状态则回到 IDLE（打断）
+        val next = if (_state.value == PetState.IDLE) PetState.LISTENING else PetState.IDLE
+
+        // 2) 立刻给可见反馈，不依赖任何外部回调是否注册
+        val msg = if (next == PetState.LISTENING) R.string.pet_tapped else R.string.pet_tapped_off
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        onPipelineState(next)
+
+        // 3) 再转发给管道（可能未注册，那时至少已有上面两步反馈）
+        val cb = onPetClicked
+        if (cb == null) {
+            Log.w(TAG, "onPetClicked 未注册：仅做 UI 反馈，未触发对话")
+        } else {
+            runCatching { cb() }.onFailure {
+                Log.e(TAG, "onPetClicked 回调异常: ${it.message}", it)
+            }
         }
     }
 
