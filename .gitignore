@@ -6,8 +6,8 @@ local.properties
 *.apk
 *.aab
 
-# ── 第三方源码（由 tools/vendor-llama.sh 拉取，不入库）──
-third_party/llama.cpp/
+# ── 第三方源码与预编译资产（由 tools/bootstrap.sh + tools/fetch-models.sh 拉取，不入库）──
+third_party/
 
 # ── 模型资产（体积大，由 tools/fetch-models.sh 拉取）──
 models/**
