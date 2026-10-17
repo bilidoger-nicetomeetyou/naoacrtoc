@@ -71,6 +71,27 @@ Kotlin `object` 的方法若加 `@JvmStatic`，JVM 上就是**静态方法**；
 
 用 `LlamaBridge.tokenCount(text)` 在 prefill 前预检，而不是靠试错。
 
+## 线程数：默认 4，不是越大越好（F-10）
+
+真机实测（一加5T / 骁龙835 / arm64 / KleidiAI 开启）：
+
+| nThreads | prefill | 生成速度 |
+|---|---|---|
+| 2 | 1768ms | 13.02 tok/s |
+| **4** | **914ms** | **21.36 tok/s** ← 默认 |
+| 6 | 817ms | 17.69 tok/s（**回落**） |
+
+6 线程反而更慢：线程争抢 + 内存带宽瓶颈。
+**不要**把线程数设成 `min(8, cores)`。
+
+换 SoC 后用性能探针重新定：
+```bash
+adb shell am start -n com.naoacrtoc.app/.MainActivity --ez perf true
+adb logcat | grep PerfProbe
+```
+
+> KleidiAI 收益确认：真机 21.4 tok/s vs x86_64 模拟器 8 tok/s ≈ **2.7×**。
+
 ## 模型选择（基线）
 
 | Profile | 模型 | 体积 | 备注 |

@@ -71,10 +71,34 @@ frozen:
       - NDK 29.x，CMake 3.31.6
     gates: [G-00-001, G-00-002]
 
+  - id: F-09
+    title: 引擎默认档位按实测 RTF 决定
+    source_adr: ADR-010
+    status: ACTIVE
+    clauses:
+      - 默认 TTS 为 VITS aishell3（真机 RTF 0.39）
+      - Kokoro 降级为可选档，需实测 RTF < 1.5 方可启用
+      - RTF >= 2.0 的引擎在默认档必须禁用
+      - 新增/换模型必须附 RTF 实测值，否则不得进默认档
+    gates: [G-06-001, G-06-003]
+    measured_on: 一加5T / 骁龙835 / Android 10
+
+  - id: F-10
+    title: 推理线程默认值按实测拐点
+    source_adr: ADR-010
+    status: ACTIVE
+    clauses:
+      - LLM 默认 nThreads = 4（实测拐点：2→13.0 / 4→21.4 / 6→17.7 tok/s）
+      - 线程数不得单调增大以求快
+      - 换 SoC 需用 PerfProbe 重新确定
+    gates: [G-06-002]
+    measured_on: 一加5T / 骁龙835 / Android 10
+
   - id: F-06
     title: 语音运行时为 sherpa-onnx 官方预编译 AAR
     source_adr: ADR-004
     status: ACTIVE
+    partially_superseded_by: ADR-010   # 仅"引擎优先级"一条被取代
     clauses:
       - 使用官方 AAR 1.13.8，不自编译
       - 模型运行时从磁盘加载，不打包进 APK

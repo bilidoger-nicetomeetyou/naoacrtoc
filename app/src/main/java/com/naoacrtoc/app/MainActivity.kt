@@ -67,6 +67,14 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // 仅 Debug 构建：性能探针（真机）
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez perf true
+        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("perf", false) == true) {
+            lifecycleScope.launch {
+                com.naoacrtoc.app.speech.PerfProbe.run(applicationContext)
+            }
+        }
+
         setContent {
             MaterialTheme {
                 Column(
