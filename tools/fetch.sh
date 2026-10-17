@@ -18,6 +18,23 @@ CHUNK=$((2 * 1024 * 1024))
 [ -s "$OUT.done" ] && { echo "[SKIP] 已完成 $OUT"; exit 0; }
 mkdir -p "$(dirname "$OUT")"
 
+# 并发锁：同一目标只允许一个实例写分片。
+# （实测踩过：重试循环启动新实例时旧实例未退出，两者并发追加导致分片超量、静默损坏）
+LOCK="${OUT}.lock"
+if ! mkdir "$LOCK" 2>/dev/null; then
+  # 陈旧锁：持有进程已不存在则清除
+  oldpid=$(cat "$LOCK/pid" 2>/dev/null || echo "")
+  if [ -n "$oldpid" ] && ! kill -0 "$oldpid" 2>/dev/null; then
+    rm -rf "$LOCK"
+  else
+    echo "[BUSY] 已有实例在下载 $OUT，跳过（pid=${oldpid:-?}）"; exit 0
+  fi
+  mkdir -p "$LOCK" || { echo "[BUSY] $OUT"; exit 0; }
+fi
+echo $$ > "$LOCK/pid"
+cleanup() { rm -rf "$LOCK"; }
+trap cleanup EXIT INT TERM
+
 probe_size() {
   curl -sSL --max-time 45 -r 0-0 -D - -o /dev/null "$1" 2>/dev/null \
     | tr -d '\r' | awk 'BEGIN{IGNORECASE=1}

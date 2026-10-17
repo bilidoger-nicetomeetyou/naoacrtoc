@@ -51,6 +51,12 @@ class MainActivity : ComponentActivity() {
         hasOverlay = Settings.canDrawOverlays(this)
         hasMic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
+        // 仅 Debug 构建：门禁 G-02 的机器可测入口
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez pet_autostart true
+        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("pet_autostart", false) == true) {
+            startService(Intent(this, PetService::class.java))
+        }
+
         setContent {
             MaterialTheme {
                 Column(

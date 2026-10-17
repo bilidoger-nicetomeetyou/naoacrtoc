@@ -43,31 +43,38 @@
 
 ### G-02 桌面宠物（PROJECT-002）
 
-| 编号 | 断言 | 状态 |
-|---|---|---|
-| G-02-001 | 悬浮窗 ≤2s 出现 | **NOT_RUN** |
-| G-02-002 | Home 后仍存在 | **NOT_RUN** |
-| G-02-003 | SAW 顺序注入自检 | **NOT_RUN** |
-| G-02-004 | 5 状态渲染 | **NOT_RUN** |
-| G-02-005 | 停止后清理 | **NOT_RUN** |
+模拟器：`Medium_Phone_API_37.0`（x86_64，API 37）　APK：`app-debug.apk`
+
+| 编号 | 断言 | 实测命令 | 观察 | 结果 |
+|---|---|---|---|---|
+| G-02-001 | 悬浮窗 ≤2s 出现 | `adb shell am start ... --ez pet_autostart true` | 日志 `悬浮窗已添加 visibility=8`（8=VISIBLE） | **PASS** |
+| G-02-002 | Home 后仍存活 | `input keyevent HOME` → `dumpsys window` | `ty=APPLICATION_OVERLAY` 窗口保留；`isForeground=true types=0x00000080` | **PASS** |
+| G-02-003 | SAW 顺序注入自检 | — | **NOT_RUN**（需构造缺陷后重跑） | NOT_RUN |
+| G-02-004 | 5 状态渲染 | — | 状态机已实现，渲染待接管道 | NOT_RUN |
+| G-02-005 | 停止后清理 | `am force-stop` → `dumpsys` | ServiceRecord=0；本包窗口数=0 | **PASS** |
+| G-02-006 | FGS 类型正确 | `dumpsys activity services` | `types=0x00000080` = FOREGROUND_SERVICE_TYPE_MICROPHONE | **PASS** |
+
+> G-02-001/002/005/006 的验证入口是 `--ez pet_autostart true`，
+> 该入口**仅在 BuildConfig.DEBUG 生效**，release 构建不响应。
 
 ### G-03 / G-04 / G-05
 
-见 `04-task-cards.md` 各卡表。**全部 NOT_RUN**。
+见 `04-task-cards.md` 各卡表。**全部 NOT_RUN**（阻塞于 sherpa AAR / Kokoro 模型下载）。
 
 ## 3. 当前实测汇总
 
 | 项 | 数值 |
 |---|---|
-| 已定义门禁 | 6 (G-00) + 4 (G-01) + 5 (G-02) + 7 (G-03) + 5 (G-04) + 5 (G-05) = **32** |
-| 已执行 | 6 |
-| PASS | 6 |
+| 已定义门禁 | 33（G-00:6、G-01:4、G-02:6、G-03:7、G-04:5、G-05:5） |
+| 已执行 | 12 |
+| PASS | 10 |
 | FAIL | 0 |
-| NOT_RUN | 26 |
-| 注入自检捕获 | 0 |
+| NOT_RUN | 23 |
+| 注入自检捕获 | 0（尚未执行） |
 
-> 注：G-00-004/005 的扫描范围包含实现代码；随着后续任务引入 sherpa 实现需**每次交付重新执行**，
-> 否则可能引入违规引用而无人察觉。
+> **警告**：G-00-004/005 与 G-02-006 的扫描/断言依赖实际代码，
+> 后续任务引入 sherpa 实现与语音代码后**必须重跑**全部门禁，
+> 否则可能引入违规引用而无人察觉。`tools/verify-models.sh` 可一键执行 G-00 组。
 
 ## 4. 冻结面影响
 

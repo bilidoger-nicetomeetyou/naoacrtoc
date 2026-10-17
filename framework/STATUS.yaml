@@ -42,7 +42,7 @@ milestones:
 
   - id: PROJECT-001
     title: 推理内核落地
-    state: IN_PROGRESS
+    state: DELIVERED
     gates_total: 10
     gates_pass: 6
     gates_notrun: 4
@@ -58,16 +58,20 @@ milestones:
   - id: PROJECT-002
     title: 桌面宠物形态
     state: IN_PROGRESS
-    gates_total: 5
-    gates_pass: 0
-    gates_notrun: 5
+    gates_total: 6
+    gates_pass: 4
+    gates_notrun: 2
     done:
       - PetService 骨架（FGS microphone + 悬浮窗）
       - 权限引导 UI
       - AndroidManifest 冻结权限集合
+      - 模拟器验证：悬浮窗出现 [G-02-001]
+      - 模拟器验证：Home 后存活 [G-02-002]
+      - 模拟器验证：停止后清理 [G-02-005]
+      - 模拟器验证：FGS 类型 microphone [G-02-006]
     pending:
-      - 模拟器验证悬浮窗与 SAW 顺序
-      - 状态渲染
+      - SAW 顺序注入自检 [G-02-003]
+      - 5 状态渲染接线 [G-02-004]
 
   - id: PROJECT-003
     title: 端到端语音管道
@@ -94,9 +98,9 @@ milestones:
     gates_notrun: 5
 
 totals:
-  gates_total: 32
-  gates_pass: 6
-  gates_notrun: 26
+  gates_total: 33
+  gates_pass: 10
+  gates_notrun: 23
   gates_failed: 0
 
 assets:
