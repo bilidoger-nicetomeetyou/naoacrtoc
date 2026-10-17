@@ -18,6 +18,8 @@ import com.naoacrtoc.core.util.AppLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -65,8 +67,17 @@ class ConversationEngine(
     private val history = ArrayDeque<Turn>()
     private var sessionJob: Job? = null
 
-    /** 录音缓冲 */
-    private var recordBuf = ArrayList<ShortArray>(64)
+    /** 会话互斥锁：保证同一时刻只有一轮对话在跑（见 startListening 的崩溃说明） */
+    private val sessionMutex = Mutex()
+
+    /**
+     * 录音缓冲。
+     *
+     * 用并发容器而非 ArrayList：采集线程持续写入，而主协程与监视协程
+     * 并发读取 `.isNotEmpty()` / `.size`，ArrayList 在这种用法下是数据竞争
+     * （实测会导致状态判断错乱）。
+     */
+    private val recordBuf = java.util.concurrent.ConcurrentLinkedQueue<ShortArray>()
 
     private fun setState(s: PetState) {
         _state.value = s
@@ -109,10 +120,27 @@ class ConversationEngine(
     fun isBusy(): Boolean = _state.value != PetState.IDLE
 
     /** 开始一轮对话：持续录音直到用户停止说话。 */
+    /**
+     * 开始一轮对话。
+     *
+     * **互斥是必须的，不是优化**：实测 SIGSEGV 崩溃的直接原因。
+     * 原实现只 `cancel()` 旧协程就立刻起新的，而 cancel 是协作式的 ——
+     * 旧协程可能正在 `mic.read()` 或 `asr.finish()` 中途，稍后才真正退出。
+     * 于是出现两个会话同时：
+     *   - 跑 `SherpaAsrEngine`（同一批 sherpa 模型实例）
+     *   - 录音线程互相抢麦克风
+     * 崩溃现场正是 `Fatal signal 11 in tid (openmp_worker)`，
+     * 且两条 `ASR 出字` 日志时间仅差 715ms、两次都成功 —— 证明确实并发。
+     *
+     * 现在用 [sessionMutex] 串行化：必须等上一轮**完全结束**才允许下一轮。
+     */
     fun startListening() {
         if (_state.value == PetState.SPEAKING) return   // 播放中不重复触发
         sessionJob?.cancel()
-        sessionJob = scope.launch { runSession() }
+        sessionJob = scope.launch {
+            // 与上一轮互斥：等它真正退出（含 mic.stop / ASR 收尾）
+            sessionMutex.withLock { runSession() }
+        }
     }
 
     private suspend fun runSession() {
@@ -137,13 +165,17 @@ class ConversationEngine(
             //
             // 改为：**全程录音**，VAD 只用来判断「一句话何时说完」。
             // 这是标准的 push-to-talk 语义，也和注入门禁的行为一致。
-            var sawSpeech = false
-            var speechFrames = 0
+            // 采集线程写、主协程读 —— 用 AtomicInteger 避免读到过期值，
+            // 否则可能「明明录到了语音却判定为空」
+            val sawSpeechFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+            val speechCount = java.util.concurrent.atomic.AtomicInteger(0)
             val finished = kotlinx.coroutines.suspendCancellableCoroutine { cont ->
                 cont.invokeOnCancellation { mic.stop() }
                 val ok = mic.start { frame ->
+                    // ArrayList 非线程安全：采集线程写、监视协程读.isNotEmpty()。
+                    // 用 ConcurrentLinkedQueue 消除这个竞态。
                     recordBuf.add(frame)              // 无条件保留（含前后静音）
-                    if (vad.isSpeech(frame)) { sawSpeech = true; speechFrames++ }
+                    if (vad.isSpeech(frame)) { sawSpeechFlag.set(true); speechCount.incrementAndGet() }
                 }
                 if (!ok) {
                     cont.resume(false) {}
@@ -162,18 +194,20 @@ class ConversationEngine(
                         // 实测原值 800ms 太短 —— 中文短句中间的自然停顿
                         // 很容易超过 800ms，导致一句话被切成两半、ASR 只拿到
                         // 半句而返回空结果。
-                        if (elapsed >= 1200 && sawSpeech && silentMs >= 1200) {
+                        if (elapsed >= 1200 && sawSpeechFlag.get() && silentMs >= 1200) {
                             cont.resume(true) {}
                             return@launch
                         }
                         if (elapsed >= 20_000) {          // 最多录 20s
-                            cont.resume(sawSpeech) {}
+                            cont.resume(sawSpeechFlag.get()) {}
                             return@launch
                         }
                     }
                 }
             }
             mic.stop()
+            val sawSpeech = sawSpeechFlag.get()
+            val speechFrames = speechCount.get()
             if (!finished || recordBuf.isEmpty() || !sawSpeech) {
                 AppLog.w(
                     TAG,
@@ -184,14 +218,19 @@ class ConversationEngine(
             }
 
             // 阶段 2：ASR
-            val total = recordBuf.fold(0) { a, b -> a + b.size }
-            val pcm = ShortArray(total)
+            val frames = recordBuf.toList()
+            val pcm = ShortArray(frames.sumOf { it.size })
             var off = 0
-            for (f in recordBuf) { f.copyInto(pcm, off); off += f.size }
+            for (f in frames) { f.copyInto(pcm, off); off += f.size }
             recordBuf.clear()
 
             asrEngine.accept(pcm)
             val text = asrEngine.finish().trim()
+
+            // 能量 VAD 在本机无法区分人声与环境声（见 EnergyVad 类注释），
+            // 因此**最终判据放在这里**：识别不出内容就立即回 IDLE，
+            // 绝不进入 LLM/TTS。这样「多触发」只浪费一次 ASR（约 400ms），
+            // 不会产生错误回答或异常播放。
             if (text.isEmpty()) {
                 // 空结果时把电平打出来：区分「没录到声音」与「录到了但识别不出」
                 var peak = 0
@@ -333,6 +372,7 @@ class ConversationEngine(
         player.stop()
         currentTrack = null
         sessionJob?.cancel()
+        // 立刻停采集，不能等协程取消生效（协程可能卡在 read 里）
         mic.stop()
         setState(PetState.IDLE)
     }

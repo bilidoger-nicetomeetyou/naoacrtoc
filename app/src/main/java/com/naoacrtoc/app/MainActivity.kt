@@ -157,6 +157,12 @@ class MainActivity : ComponentActivity() {
         }
 
         // 仅 Debug 构建：悬浮窗生命周期压力测试（复现「点几下 → 黑屏」）
+        // 仅 Debug 构建：VAD 阈值实测校准（不再猜阈值）
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez vadcal true
+        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("vadcal", false) == true) {
+            lifecycleScope.launch { com.naoacrtoc.app.speech.VadCal.run(this@MainActivity) }
+        }
+
         // 仅 Debug 构建：真实麦克风录音（两步闭环验证第一步）
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez micrecord true --ei sec 10
         if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("micrecord", false) == true) {
