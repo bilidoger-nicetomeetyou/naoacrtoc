@@ -8,6 +8,7 @@
 #include <android/log.h>
 #include <atomic>
 #include <mutex>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -144,28 +145,31 @@ Java_com_naoacrtoc_llamacpp_LlamaBridge_nativeReleaseCallback(JNIEnv *env, jclas
  * 文本预填充：把 prompt 灌入 KV cache。
  * 返回 true 表示成功。
  */
-JNIEXPORT jboolean JNICALL
+// 返回值：0=OK 1=空句柄 2=tokenize 失败 3=两次 tokenize 数量不一致 4=decode 失败
+JNIEXPORT jint JNICALL
 Java_com_naoacrtoc_llamacpp_LlamaBridge_nativePrefill(
         JNIEnv *env, jclass, jlong handle, jstring prompt) {
-    if (!handle) return JNI_FALSE;
+    if (!handle) return 1;
     auto *s = reinterpret_cast<Session *>(handle);
 
     const char *p = env->GetStringUTFChars(prompt, nullptr);
-    const int n = llama_tokenize(s->vocab, p, -1, nullptr, 0, true, true);
-    env->ReleaseStringUTFChars(prompt, p);
-    if (n <= 0) {
-        LOGE("tokenize 失败: %d", n);
-        return JNI_FALSE;
-    }
-    std::vector<llama_token> tokens(n);
+    // 两个必须记住的 llama_tokenize 约定（实测各踩过一次）：
+    //  1) text_len 传 -1 会让内部 std::string(text, text_len) 抛 length_error 导致进程 abort，
+    //     必须传真实字节长度。
+    //  2) n_tokens_max 传 0 **不会**返回所需容量，而是返回负数 -size（见 llama_vocab::tokenize），
+    //     所以不能用「先探长度再分配」的写法；必须一次给足上界缓冲。
+    const int len = static_cast<int>(std::strlen(p));
+    const int max_tokens = len * 2 + 16;      // BPE 上界：每字节至多 1 token，+ BOS/EOS 余量
+    std::vector<llama_token> tokens(max_tokens);
 
-    const char *p2 = env->GetStringUTFChars(prompt, nullptr);
-    const int n2 = llama_tokenize(s->vocab, p2, -1, tokens.data(), n, true, true);
-    env->ReleaseStringUTFChars(prompt, p2);
-    if (n2 != n) {
-        LOGE("tokenize 数量不一致: %d != %d", n2, n);
-        return JNI_FALSE;
+    const int n = llama_tokenize(s->vocab, p, len, tokens.data(), max_tokens, true, true);
+    env->ReleaseStringUTFChars(prompt, p);
+    if (n < 0) {
+        LOGE("tokenize 失败: n=%d len=%d max=%d", n, len, max_tokens);
+        return 2;
     }
+    tokens.resize(n);
+    const int n2 = n;
 
     llama_memory_clear(llama_get_memory(s->ctx), true);
 
@@ -178,10 +182,11 @@ Java_com_naoacrtoc_llamacpp_LlamaBridge_nativePrefill(
     const int ret = llama_decode(s->ctx, batch);
     llama_batch_free(batch);
     if (ret != 0) {
-        LOGE("prefill decode 失败: %d", ret);
-        return JNI_FALSE;
+        LOGE("prefill decode 失败: %d (n_tokens=%d)", ret, n2);
+        return 4;
     }
-    return JNI_TRUE;
+    LOGI("prefill OK: %d tokens", n2);
+    return 0;
 }
 
 /**
@@ -206,26 +211,34 @@ Java_com_naoacrtoc_llamacpp_LlamaBridge_nativeGenerate(
     }
 
     std::string out;
-    llama_token id = 0;
+    // 关键：prefill 之后，ctx 里已经带着**最后一个 prompt token 的 logits**。
+    // 正确顺序是「先采样、再把采样结果解码进去」，而不是「先解码、再采样」——
+    // 后者会用上一步的陈旧 logits，输出完全乱码（实测踩过）。
+    llama_token id = llama_sampler_sample(smpl, s->ctx, -1);
     const llama_pos start = llama_memory_seq_pos_max(llama_get_memory(s->ctx), 0) + 1;
 
     for (int i = 0; i < max_tokens; ++i) {
-        llama_batch b = llama_batch_init(1, 0, 1);
-        common_batch_add(b, id, start + i, {0}, true);
-        if (llama_decode(s->ctx, b) != 0) { llama_batch_free(b); break; }
-        llama_batch_free(b);
-
-        id = llama_sampler_sample(smpl, s->ctx, -1);
         if (llama_vocab_is_eog(s->vocab, id)) break;
         if (stop_token_id >= 0 && id == stop_token_id) break;
 
         char buf[256];
         const int len = llama_token_to_piece(s->vocab, id, buf, sizeof(buf), 0, false);
-        if (len > 0) {
+        if (len > 0 && len < (int) sizeof(buf)) {
             buf[len] = '\0';
             out.append(buf);
             s->pending.emplace_back(buf);
         }
+
+        // 把刚采样的 token 送入 KV，才能拿到下一步的 logits
+        llama_batch b = llama_batch_init(1, 0, 1);
+        common_batch_add(b, id, start + i, {0}, true);
+        const int rc = llama_decode(s->ctx, b);
+        llama_batch_free(b);
+        if (rc != 0) {
+            LOGE("生成中 decode 失败: %d", rc);
+            break;
+        }
+        id = llama_sampler_sample(smpl, s->ctx, -1);
     }
     llama_sampler_free(smpl);
 
@@ -251,7 +264,9 @@ Java_com_naoacrtoc_llamacpp_LlamaBridge_nativeTokenCount(JNIEnv *env, jclass, jl
     if (!handle) return 0;
     auto *s = reinterpret_cast<Session *>(handle);
     const char *p = env->GetStringUTFChars(text, nullptr);
-    int n = llama_tokenize(s->vocab, p, -1, nullptr, 0, true, true);
+    const int len = static_cast<int>(std::strlen(p));   // 不可传 -1，见 nativePrefill 注释
+    std::vector<llama_token> buf(len * 2 + 16);          // 不可用 max=0 探测，会返回负数
+    const int n = llama_tokenize(s->vocab, p, len, buf.data(), (int32_t) buf.size(), true, true);
     env->ReleaseStringUTFChars(text, p);
     return n > 0 ? n : 0;
 }

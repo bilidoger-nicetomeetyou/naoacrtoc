@@ -23,12 +23,17 @@ class LlamaBridge {
     var isLoaded: Boolean = false
         private set
 
-    /** token 流回调桥（需为全局引用，由 native 长期持有） */
+    /**
+     * token 流回调桥（对象实例会被 JNI 长期持有为全局引用）。
+     *
+     * **不要加 @JvmStatic**：加了会成为静态方法，而 native 侧用的是
+     * `GetMethodID` + `CallVoidMethod`（实例方法），运行期直接
+     * `NoSuchMethodError` 并 abort 整个进程（实测踩过）。
+     */
     private object TokenBridge {
         @Volatile
         var sink: ((String) -> Unit)? = null
 
-        @JvmStatic
         fun onToken(piece: String) {
             sink?.invoke(piece)
         }
@@ -55,11 +60,19 @@ class LlamaBridge {
         }
     }
 
+    /** @return true 成功；失败时通过 [lastPrefillError] 取具体错误码 */
     fun prefill(prompt: String): Boolean {
         require(offMainThread()) { "禁止在主线程 prefill（ADR-002 F-04）" }
-        if (handle == 0L) return false
-        return nativePrefill(handle, prompt)
+        if (handle == 0L) { lastPrefillError = 1; return false }
+        val rc = nativePrefill(handle, prompt)
+        lastPrefillError = rc
+        return rc == 0
     }
+
+    /** prefill 错误码：1 空句柄 / 2 tokenize失败 / 3 数量不一致 / 4 decode失败 */
+    @Volatile
+    var lastPrefillError: Int = 0
+        private set
 
     /**
      * 同步生成，返回完整文本；token 同时经 [onToken] 流出。
@@ -98,7 +111,7 @@ class LlamaBridge {
     private external fun nativeFreeModel(handle: Long)
     private external fun nativeSetTokenCallback(callback: Any)
     private external fun nativeReleaseCallback()
-    private external fun nativePrefill(handle: Long, prompt: String): Boolean
+    private external fun nativePrefill(handle: Long, prompt: String): Int
     private external fun nativeGenerate(
         handle: Long,
         maxTokens: Int,

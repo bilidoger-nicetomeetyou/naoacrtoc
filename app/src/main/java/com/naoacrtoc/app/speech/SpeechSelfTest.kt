@@ -1,6 +1,7 @@
 package com.naoacrtoc.app.speech
 
 import com.naoacrtoc.core.util.AppLog
+import com.naoacrtoc.llamacpp.LlamaBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import android.content.Context
@@ -94,7 +95,63 @@ object SpeechSelfTest {
         runTts("VITS", SherpaVitsTtsEngine(), vitsDir(ctx))
         runTts("KOKORO", SherpaKokoroTtsEngine(), kokoroDir(ctx))
         runRoundTrip(ctx)
+        runLlm(ctx)
         AppLog.i(TAG, "=== 自检结束 ===")
+    }
+
+    /**
+     * LLM 自检（G-01-001 / G-01-002 / G-01-004）。
+     *
+     * 必须在**非主线程**调用（ADR-002 / F-04）：`runAll` 本身已在 Dispatchers.IO 下。
+     */
+    private suspend fun runLlm(ctx: Context) = withContext(Dispatchers.IO) {
+        val gguf = File(root(ctx), "llm/qwen2.5-0.5b-instruct-q4_k_m.gguf")
+        if (!gguf.isFile) {
+            AppLog.w(TAG, "LLM 跳过：GGUF 不存在 $gguf")
+            return@withContext
+        }
+        val bridge = LlamaBridge()
+        val tokens = StringBuilder()
+        try {
+            bridge.loadModel(gguf.absolutePath, nCtx = 2048, nThreads = 2)
+            AppLog.i(TAG, "LLM-LOAD OK nCtx=${bridge.contextSize()}")
+
+            // Qwen2.5 的 ChatML 模板
+            val prompt = buildString {
+                append("<|im_start|>system\n你是一个简洁的桌面宠物助手。<|im_end|>\n")
+                append("<|im_start|>user\n用一句话介绍你自己。<|im_end|>\n")
+                append("<|im_start|>assistant\n")
+            }
+            val t0 = System.currentTimeMillis()
+            val ok = bridge.prefill(prompt)
+            AppLog.i(
+                TAG,
+                "LLM-PREFILL ${if (ok) "OK" else "FAIL err=${bridge.lastPrefillError}"} " +
+                    "promptLen=${prompt.length} promptTokens=${bridge.tokenCount(prompt)}",
+            )
+            if (!ok) return@withContext
+
+            val text = bridge.generate(maxTokens = 64, temperature = 0.7f) { piece ->
+                tokens.append(piece)
+            }
+            val ms = System.currentTimeMillis() - t0
+            val n = tokens.count { !it.isWhitespace() }
+            AppLog.i(TAG, "LLM-GEN 字符=${text.length} token回调=$n 耗时=${ms}ms")
+            AppLog.i(TAG, "LLM-GEN 预览=${text.take(60)}")
+
+            // G-01-004：卸载后可重复加载
+            bridge.unload()
+            val again = bridge.loadModel(gguf.absolutePath, nCtx = 2048, nThreads = 2)
+            AppLog.i(TAG, "LLM-RELOAD ${if (again.isSuccess) "OK" else "FAIL"}")
+
+            val pass = text.isNotBlank() && tokens.isNotEmpty() && again.isSuccess
+            AppLog.i(TAG, "LLM-RESULT ${if (pass) "PASS" else "FAIL"}")
+        } catch (e: Throwable) {
+            AppLog.e(TAG, "LLM FAIL ${e::class.java.simpleName}: ${e.message}")
+        } finally {
+            bridge.unload()
+            bridge.releaseCallback()
+        }
     }
 
     /**

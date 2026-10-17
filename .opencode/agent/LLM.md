@@ -17,6 +17,41 @@
 `LlamaBridge` 内置 `require(offMainThread())`，**不要删掉这个检查**——
 它是门禁 G-01-003 的运行时断言载体。
 
+## llama_tokenize 的两个致命约定（实测各踩一次，必读）
+
+1. **`text_len` 绝不能传 `-1`。**
+   `llama_vocab::tokenize` 第一行就是 `std::string(text, text_len)`，
+   `text_len=-1` 会抛 `std::length_error` → **整个进程 abort**，日志只有一行 `Abort message`。
+
+2. **`n_tokens_max=0` 不会返回所需容量。**
+   该版本实现是 `if (n_tokens_max < res.size()) return -res.size();`，
+   所以「先用 0 探长度再分配」的写法必然拿到负数。正确写法是一次性给足上界：
+   `max_tokens = text_len * 2 + 16`。
+
+## 生成循环的顺序（实测踩过）
+
+prefill 之后，ctx 里已经带着**最后一个 prompt token 的 logits**。
+正确顺序是 **先采样、再把采样结果解码进去**：
+
+```cpp
+llama_token id = llama_sampler_sample(smpl, ctx, -1);   // 来自最后一个 prompt token
+for (...) {
+    emit(piece(id));
+    decode(id, pos + i);                                 // 送入 KV，拿到下一步 logits
+    id = llama_sampler_sample(smpl, ctx, -1);
+}
+```
+
+写成「先 decode 再 sample」会用到上一步的陈旧 logits，输出完全乱码
+（实测会生成 `[](https://example.com/image.jpg)` 这种无关内容）。
+
+## JNI 回调的静态/实例方法陷阱
+
+Kotlin `object` 的方法若加 `@JvmStatic`，JVM 上就是**静态方法**；
+而 JNI 侧用的是 `GetMethodID` + `CallVoidMethod`（实例方法），
+运行期抛 `NoSuchMethodError` 并 abort 进程。
+**回调桥对象不要加 `@JvmStatic`。**
+
 ## llama.cpp b6999 API 变更点（已踩坑记录）
 
 | 旧写法 | b6999 正确写法 |
