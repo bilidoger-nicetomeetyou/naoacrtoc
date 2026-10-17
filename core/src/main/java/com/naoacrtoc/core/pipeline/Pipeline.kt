@@ -89,10 +89,11 @@ data class Turn(val role: Role, val text: String) {
 
 /**
  * 增量文本输出。
+ * 回调允许挂起：管道需要在 token 回调里 emit 事件并可能做其他挂起操作。
  */
 fun interface AsyncText {
     suspend fun collect(
-        onToken: (String) -> Unit,
+        onToken: suspend (String) -> Unit,
     ): String
 }
 
