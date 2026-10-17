@@ -77,7 +77,8 @@ class VoicePipeline(
                 _events.emit(PipelineEvent.Utterance(text))
 
                 transition(PetState.THINKING)
-                val answer = llm.chat(text, history.toList()).collect { token ->
+                val prompt = promptBuilder.build(text, history.toList())
+                val answer = llm.chat(text, history.toList(), prompt).collect { token ->
                     _events.emit(PipelineEvent.Token(token))
                     if (aborted) return@collect
                     // 句级切分 → 立即排队 TTS，与后续生成并行

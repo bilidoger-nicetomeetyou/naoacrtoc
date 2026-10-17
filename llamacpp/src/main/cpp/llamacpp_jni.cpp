@@ -37,6 +37,9 @@ struct Session {
     int n_ctx = 0;
     std::vector<std::string> pending;   // 待投递的 token 文本
     std::mutex mu;
+    // KV 缓存复用的前缀（见 nativePrefill）：system prompt 每轮相同，
+    // 重复 prefill 是纯浪费。存 token 序列用于比对。
+    std::vector<llama_token> cached_prefix;
 };
 
 void dispatch_tokens(Session *s);
@@ -171,21 +174,51 @@ Java_com_naoacrtoc_llamacpp_LlamaBridge_nativePrefill(
     tokens.resize(n);
     const int n2 = n;
 
-    llama_memory_clear(llama_get_memory(s->ctx), true);
+    // ---- KV 缓存复用 ----
+    // system prompt（人格 + 历史里的早期轮次）每轮都一样，而实测
+    // prefill 1100ms 中绝大部分就是重复算这部分。
+    // 命中前缀时只 decode 增量部分，省下的时间直接变成首字延迟的改善。
+    size_t reuse = 0;
+    while (reuse < s->cached_prefix.size() && reuse < (size_t) n2 &&
+           s->cached_prefix[reuse] == tokens[reuse]) {
+        ++reuse;
+    }
+    // 至少要留下 8 个 token 重算，否则缓存管理开销大于收益
+    const size_t keep = (reuse >= 8) ? reuse : 0;
+    const bool partial_hit = keep > 0;
+    const int n_new = n2 - (int) keep;
 
-    const llama_pos pos = 0;
-    llama_batch batch = llama_batch_init(n2, 0, 1);
-    for (int i = 0; i < n2; ++i) {
-        common_batch_add(batch, tokens[i], pos + i, {0}, true);
+    if (!partial_hit) {
+        llama_memory_clear(llama_get_memory(s->ctx), true);
+    } else {
+        // 保留前缀的 KV，但要删掉上一轮**生成**出来的那些 token，
+        // 否则 KV 里残留的生成内容会让位置错乱、后续输出串味。
+        // p1 = -1 表示「从 keep 一直到末尾全部删除」。
+        llama_memory_seq_rm(llama_get_memory(s->ctx), 0, (llama_pos) keep, -1);
+    }
+
+    const llama_pos pos = (llama_pos) keep;
+    llama_batch batch = llama_batch_init(n_new, 0, 1);
+    // logits 只对**最后一个** token 打开。
+    //
+    // 生成阶段用的是 llama_sampler_sample(smpl, ctx, -1)，即只取最后一个位置的
+    // logits；前面 n2-1 个位置的 logits 算了也从不被读。
+    // 而 Qwen2.5 的输出头是 896 × 151936，对每个 token 都算一遍等于白做
+    // 约 136M 次乘加 —— 这就是 prefill 随 prompt 长度**完全线性**的主因之一。
+    // （实测：60 token prefill 1577ms，8 倍长 14314ms，恰好 9.1 倍。）
+    for (int i = 0; i < n_new; ++i) {
+        common_batch_add(batch, tokens[keep + i], pos + i, {0}, i == n_new - 1);
     }
 
     const int ret = llama_decode(s->ctx, batch);
     llama_batch_free(batch);
     if (ret != 0) {
-        LOGE("prefill decode 失败: %d (n_tokens=%d)", ret, n2);
+        LOGE("prefill decode 失败: %d (n_tokens=%d)", ret, n_new);
         return 4;
     }
-    LOGI("prefill OK: %d tokens", n2);
+    // 记住本次完整 token 序列，供下轮比对复用
+    s->cached_prefix = tokens;
+    LOGI("prefill OK: 共 %d token，本次新算 %d（复用前缀 %zu）", n2, n_new, keep);
     return 0;
 }
 

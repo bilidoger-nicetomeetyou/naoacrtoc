@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
+import com.naoacrtoc.core.util.AppLog
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -97,6 +98,58 @@ class MainActivity : ComponentActivity() {
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez pipelineprobe true
         if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("pipelineprobe", false) == true) {
             lifecycleScope.launch { com.naoacrtoc.app.speech.PipelineProbe.run(applicationContext) }
+        }
+
+        // 仅 Debug 构建：端到端实时对话（需要真实麦克风输入）
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez convtest true
+        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("convtest", false) == true) {
+            lifecycleScope.launch {
+                val e = com.naoacrtoc.app.conversation.ConversationEngine(
+                    context = applicationContext,
+                    scope = lifecycleScope,
+                    onState = { st -> AppLog.i("ConvTest", "状态 → $st") },
+                    onHeard = { AppLog.i("ConvTest", "听到: [$it]") },
+                    onAnswer = { AppLog.i("ConvTest", "回答: [$it]") },
+                )
+                if (e.init()) {
+                    AppLog.i("ConvTest", "引擎就绪，8 秒后自动开始一轮对话")
+                    kotlinx.coroutines.delay(8_000)
+                    e.startListening()
+                }
+            }
+        }
+
+        // 仅 Debug 构建：端到端链路（注入音频自举，无需真人说话）
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez convinject true --es q "你好"
+        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("convinject", false) == true) {
+            val q = intent?.getStringExtra("q") ?: "你好，你叫什么名字"
+            lifecycleScope.launch {
+                com.naoacrtoc.app.conversation.InjectedConversation(applicationContext).run(q)
+            }
+        }
+
+        // 仅 Debug 构建：prefill 性能探针（分辨冷启动 vs 批处理失效）
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez prefillprobe true
+        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("prefillprobe", false) == true) {
+            lifecycleScope.launch { com.naoacrtoc.app.speech.PrefillProbe.run(applicationContext) }
+        }
+
+        // 仅 Debug 构建：prefill 线程扩展性扫描
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez prefillthreads true
+        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("prefillthreads", false) == true) {
+            lifecycleScope.launch { com.naoacrtoc.app.speech.PrefillThreads.run(applicationContext) }
+        }
+
+        // 仅 Debug 构建：量化格式横向对比（KleidiAI 是否真能加速）
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez quantbench true
+        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("quantbench", false) == true) {
+            lifecycleScope.launch { com.naoacrtoc.app.speech.QuantBench.run(applicationContext) }
+        }
+
+        // 仅 Debug 构建：多轮对话 KV 前缀缓存验证
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez kvprobe true
+        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("kvprobe", false) == true) {
+            lifecycleScope.launch { com.naoacrtoc.app.speech.KvProbe.run(applicationContext) }
         }
 
         setContent {

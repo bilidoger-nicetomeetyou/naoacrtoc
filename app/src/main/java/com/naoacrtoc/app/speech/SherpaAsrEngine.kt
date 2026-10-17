@@ -68,7 +68,14 @@ class SherpaAsrEngine(
      * 若后续换用 Online 模型，可在此改为真流式。
      */
     override suspend fun accept(pcm: ShortArray): String {
-        // 累积在 finish 中统一处理；返回空表示"暂无增量"
+        // 只累积，不解码。
+        //
+        // 关键：sherpa 的 OfflineRecognizer 是**整段语义**，zipformer 的前置卷积
+        // 要求时间维至少若干帧。若按 VAD 的 20ms 帧逐次 acceptWaveform + decode，
+        // 首帧只有 320 采样（特征 {1,80}），卷积输入形状不合法会直接抛
+        // `Invalid input shape` —— 实测踩过。
+        //
+        // 因此：**整段音频在 finish() 里一次性送入**，VAD 只负责决定何时切段。
         buffer += pcm
         return ""
     }
@@ -79,6 +86,11 @@ class SherpaAsrEngine(
         val pcm = buffer
         buffer = ShortArray(0)
         if (pcm.isEmpty()) return@withContext ""
+        if (pcm.size < SAMPLE_RATE / 10) {
+            // 低于 100ms 时 zipformer 的 conv 仍可能形状不合法；给出可读原因
+            AppLog.w(TAG, "音频过短(${pcm.size} 采样 < 100ms)，跳过识别")
+            return@withContext ""
+        }
 
         s.acceptWaveform(shortsToFloats(pcm), SAMPLE_RATE)
         r.decode(s)

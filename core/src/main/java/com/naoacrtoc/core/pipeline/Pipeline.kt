@@ -77,9 +77,16 @@ data class PipelineDeps(
 
 /**
  * LLM 端口。core 不依赖 llamacpp 模块（保持依赖方向，见 01-framework-boundary）。
+ *
+ * `prompt` 由调用方用 [PromptBuilder] 构造后传入：
+ * core 负责"什么时候问"，人格由 [PromptBuilder] 负责"怎么问"，职责分离。
  */
 interface LlmPort {
-    suspend fun chat(userText: String, history: List<Turn>): AsyncText
+    suspend fun chat(
+        userText: String,
+        history: List<Turn>,
+        prompt: String,
+    ): AsyncText
 }
 
 /** 对话轮次 */
