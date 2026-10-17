@@ -8,6 +8,7 @@
     <string name="pet_error">⚠️ 出错了</string>
 
     <!-- 点击反馈：必须让用户立刻看到反应，否则会被当成「点了没反应」 -->
+    <string name="pet_loading">⏳ 正在加载模型…</string>
     <string name="pet_tapped">🐱 喵！</string>
     <string name="pet_tapped_off">😴 待机</string>
 

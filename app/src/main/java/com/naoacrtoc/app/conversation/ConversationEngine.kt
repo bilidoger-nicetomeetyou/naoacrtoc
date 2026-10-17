@@ -86,10 +86,10 @@ class ConversationEngine(
             vits.load(ttsDir)
             tts = vits
             rawTts = vits.raw()
-            llm = LlamaLlmPort(llmDir).also {
-                it.ensureLoaded()
-                it.warmUp(prompt)
-            }
+            // 注意：这里**不**调 warmUp —— 由调用方在 init 返回后串行调一次。
+            // 若 init 内部已预热、外部又并发预热，两个 prefill 争用同一
+            // llama context，实测报 llama_decode failed (ret=-1) 且损坏 KV cache。
+            llm = LlamaLlmPort(llmDir).also { it.ensureLoaded() }
 
             AppLog.i(TAG, "全部引擎就绪")
             true
@@ -99,6 +99,14 @@ class ConversationEngine(
             false
         }
     }
+
+    /** 预热 LLM 的 KV 前缀缓存（ADR-012 / F-13-3），供 Service 后台调用 */
+    suspend fun warmUp() = withContext(Dispatchers.IO) {
+        llm?.warmUp(prompt)
+    }
+
+    /** 当前是否正在对话（供点击做推一下说话/打断切换） */
+    fun isBusy(): Boolean = _state.value != PetState.IDLE
 
     /** 开始一轮对话：持续录音直到用户停止说话。 */
     fun startListening() {
@@ -119,22 +127,30 @@ class ConversationEngine(
             recordBuf.clear()
 
             // 阶段 1：录音直到静音 hold 结束
+            //
+            // 关键修正（实测缺陷）：原实现只在 `vad.isSpeech(frame)` 为真时
+            // 才把帧放进 recordBuf，静音帧被丢弃。后果有二：
+            //  1) 送给 ASR 的是**掐头去尾**的碎片，zipformer 缺了前后静音上下文，
+            //     识别率明显下降；
+            //  2) `recordBuf.isNotEmpty()` 实际含义变成「是否已检出语音」，
+            //     但监视协程又用它判断「用户是否在说话」，两个语义混在一起很脆弱。
+            //
+            // 改为：**全程录音**，VAD 只用来判断「一句话何时说完」。
+            // 这是标准的 push-to-talk 语义，也和注入门禁的行为一致。
+            var sawSpeech = false
+            var speechFrames = 0
             val finished = kotlinx.coroutines.suspendCancellableCoroutine { cont ->
                 cont.invokeOnCancellation { mic.stop() }
                 val ok = mic.start { frame ->
-                    if (vad.isSpeech(frame)) {
-                        recordBuf.add(frame)
-                    } else if (recordBuf.isNotEmpty()) {
-                        // 静音期间仍在喂 VAD，直到超过 hold 才结束
-                    }
+                    recordBuf.add(frame)              // 无条件保留（含前后静音）
+                    if (vad.isSpeech(frame)) { sawSpeech = true; speechFrames++ }
                 }
                 if (!ok) {
                     cont.resume(false) {}
                     return@suspendCancellableCoroutine
                 }
-                // 独立协程监视静音时长。
-                // 起始留一段"等待起音"窗口：否则 VAD 尚未适应环境噪声时
-                // 会把开头几百毫秒误判为静音，导致第一句直接被截断（实测踩过）。
+                // 独立协程监视：检测到语音后，连续静音达到 hold 才算说完。
+                // 起音前给 1.2s 窗口，避免 VAD 尚未适应环境噪声时误判静音（实测踩过）。
                 var silentMs = 0
                 val startedMs = System.currentTimeMillis()
                 scope.launch {
@@ -142,23 +158,27 @@ class ConversationEngine(
                         kotlinx.coroutines.delay(20)
                         silentMs = if (vad.isSpeechActive) 0 else silentMs + 20
                         val elapsed = System.currentTimeMillis() - startedMs
-                        val hasSpeech = recordBuf.isNotEmpty()
-                        // 起音前需要至少 1.2s 的窗口；起音后连续静音 900ms 才算说完
-                        val ready = elapsed >= 1200
-                        if (ready && hasSpeech && silentMs >= 900) {
+                        // 说完判定：连续静音 1200ms 才算结束。
+                        // 实测原值 800ms 太短 —— 中文短句中间的自然停顿
+                        // 很容易超过 800ms，导致一句话被切成两半、ASR 只拿到
+                        // 半句而返回空结果。
+                        if (elapsed >= 1200 && sawSpeech && silentMs >= 1200) {
                             cont.resume(true) {}
                             return@launch
                         }
-                        if (ready && elapsed >= 12_000) {   // 最多录 12s
-                            cont.resume(hasSpeech) {}
+                        if (elapsed >= 20_000) {          // 最多录 20s
+                            cont.resume(sawSpeech) {}
                             return@launch
                         }
                     }
                 }
             }
             mic.stop()
-            if (!finished || recordBuf.isEmpty()) {
-                AppLog.w(TAG, "未采集到有效语音")
+            if (!finished || recordBuf.isEmpty() || !sawSpeech) {
+                AppLog.w(
+                    TAG,
+                    "未采集到有效语音（sawSpeech=$sawSpeech 语音帧=$speechFrames 总帧=${recordBuf.size}）",
+                )
                 setState(PetState.IDLE)
                 return
             }
@@ -173,12 +193,25 @@ class ConversationEngine(
             asrEngine.accept(pcm)
             val text = asrEngine.finish().trim()
             if (text.isEmpty()) {
-                AppLog.w(TAG, "ASR 空结果")
+                // 空结果时把电平打出来：区分「没录到声音」与「录到了但识别不出」
+                var peak = 0
+                for (v in pcm) { val a = kotlin.math.abs(v.toInt()); if (a > peak) peak = a }
+                var acc = 0.0
+                for (v in pcm) acc += v.toDouble() * v.toDouble()
+                val rms = kotlin.math.sqrt(acc / pcm.size)
+                AppLog.w(
+                    TAG,
+                    "ASR 空结果：${pcm.size}采样(${"%.2f".format(pcm.size / 16000.0)}s) " +
+                        "peak=$peak rms=${"%.1f".format(rms)} 语音帧=$speechFrames",
+                )
                 setState(PetState.IDLE)
                 return
             }
             onHeard(text)
-            AppLog.i(TAG, "识别: [$text] (${pcm.size / 16000.0}s)")
+            AppLog.i(
+                TAG,
+                "识别: [$text] (${"%.2f".format(pcm.size / 16000.0)}s 语音帧=$speechFrames)",
+            )
 
             // 阶段 3：LLM 流式生成 + 句级 TTS 流水线
             setState(PetState.THINKING)

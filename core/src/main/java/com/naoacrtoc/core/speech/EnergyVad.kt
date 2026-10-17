@@ -39,8 +39,8 @@ class EnergyVad(
             return false
         }
 
-        // 只在"非语音"时更新基底，避免长语音把阈值抬上去
-        val threshold = maxOf(baseline * triggerRatio, MIN_FLOOR)
+        // 只在「非语音」时更新基底，避免长语音把阈值抬上去
+        val threshold = (baseline * triggerRatio).coerceIn(MIN_FLOOR, MAX_THRESHOLD)
         val speech = rms > threshold
 
         if (!speech) {
@@ -74,7 +74,19 @@ class EnergyVad(
     }
 
     companion object {
-        /** 绝对下限，防止全静音环境下阈值趋近 0 而任何噪声都触发 */
-        private const val MIN_FLOOR = 300f
+        /**
+         * 绝对下限，防止全静音环境下阈值趋近 0 而任何噪声都触发。
+         *
+         * 实测修正：一加5T 上 VOICE_RECOGNITION 采到的人声 RMS 只有 **~25**
+         * （avg 3.1），原值 300 比真实语音高一个数量级 —— VAD **永远不可能触发**，
+         * 表现为「点击宠物 → 录 15 秒 → 未采集到有效语音」。
+         *
+         * 改为 12：既高于环境底噪（实测 avg 3.1），又远低于真实语音（~25），
+         * 留出约 2 倍余量。真正起作用的仍是自适应基底 × triggerRatio。
+         */
+        private const val MIN_FLOOR = 12f
+
+        /** 触发倍数的兜底上界，避免强噪声把基底拉得过高导致灵敏度崩塌 */
+        private const val MAX_THRESHOLD = 900f
     }
 }

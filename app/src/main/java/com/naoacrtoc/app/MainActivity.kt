@@ -157,6 +157,33 @@ class MainActivity : ComponentActivity() {
         }
 
         // 仅 Debug 构建：悬浮窗生命周期压力测试（复现「点几下 → 黑屏」）
+        // 仅 Debug 构建：真实麦克风录音（两步闭环验证第一步）
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez micrecord true --ei sec 10
+        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("micrecord", false) == true) {
+            val sec = intent?.getIntExtra("sec", 10) ?: 10
+            val nm = intent?.getStringExtra("name") ?: "mic"
+            lifecycleScope.launch { com.naoacrtoc.app.speech.MicRecord.run(this@MainActivity, sec, nm) }
+        }
+
+        // 仅 Debug 构建：麦克风 AudioSource 选型（VOICE_RECOGNITION 可能过度预处理）
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez srctest true
+        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("srctest", false) == true) {
+            lifecycleScope.launch { com.naoacrtoc.app.speech.SrcTest.run(this@MainActivity) }
+        }
+
+        // 仅 Debug 构建：麦克风信号实测（区分「没声音」与「阈值太高」）
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez micprobe true
+        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("micprobe", false) == true) {
+            lifecycleScope.launch { com.naoacrtoc.app.speech.MicProbe.run(this@MainActivity) }
+        }
+
+        // 仅 Debug 构建：完整闭环门禁（注入音频，无需真人说话）
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez petloop true
+        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("petloop", false) == true) {
+            val wavN = intent?.getStringExtra("wav")
+            lifecycleScope.launch { com.naoacrtoc.app.pet.PetLoop.run(this@MainActivity, wavN) }
+        }
+
         // 前台路径重启风暴回归
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez petstorm true --ei n 8
         if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("petstorm", false) == true) {
@@ -212,19 +239,11 @@ class MainActivity : ComponentActivity() {
                             LaunchedEffect(Unit) {
                                 petRunning = PetService.isRunning.value
                             }
-                            // 点击悬浮窗 → 启动对话循环（无此回调则点击无反应，
-                            // 这正是此前「点几下没反应」体验的另一半原因）
-                            DisposableEffect(Unit) {
-                                PetService.onPetClicked = {
-                                    if (petRunning) {
-                                        Log.i("PetClick", "触发一轮对话")
-                                        runCatching {
-                                            startService(Intent(this@MainActivity, PetService::class.java))
-                                        }
-                                    }
-                                }
-                                onDispose { PetService.onPetClicked = null }
-                            }
+                            // 注意：点击处理已完全下沉到 PetService 自己
+                            // （handlePetTap → ConversationEngine）。
+                            // 这里**不再**注册任何点击回调 ——
+                            // Activity 可能长期存活而不销毁，注册的回调会
+                            // 变成「吃掉点击的空壳」，导致点了没反应（实测踩过）。
 
                             Button(
                                 onClick = {

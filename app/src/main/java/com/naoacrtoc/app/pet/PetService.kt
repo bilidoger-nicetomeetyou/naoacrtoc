@@ -20,12 +20,19 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.lifecycleScope
 import com.naoacrtoc.app.MainActivity
+import com.naoacrtoc.app.conversation.ConversationEngine
 import com.naoacrtoc.app.R
 import com.naoacrtoc.core.pipeline.PetState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /**
  * 桌面宠物前台服务（ADR-001 / F-01）。
@@ -44,6 +51,20 @@ class PetService : LifecycleService() {
 
     /** 是否已前台化。防止重复 startForeground 抛异常（ADR 见 onStartCommand） */
     private var isForeground = false
+
+    /** 真实对话引擎（首次点击时懒初始化） */
+    @Volatile
+    private var conversation: ConversationEngine? = null
+
+    /**
+     * 对话用协程作用域：**独立于 LifecycleService 的 lifecycleScope**。
+     *
+     * 实测缺陷：lifecycleScope 绑定生命周期，进入后台（桌面）后协程会被
+     * 挂起/取消，导致「点击宠物 → 什么都不发生」。前台服务的生命周期
+     * 由 startForeground 保证，不应受 Activity/Service 生命周期影响。
+     * 仅在 onDestroy 时显式 cancel。
+     */
+    private val convScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 
     /** 状态由 Service 持有，悬浮窗只是渲染器（F-01） */
@@ -170,23 +191,70 @@ class PetService : LifecycleService() {
      * 再尝试转发给管道。管道没接上也要让用户看得见。
      */
     private fun handlePetTap() {
-        // 1) 按状态机推进：IDLE → LISTENING；其它状态则回到 IDLE（打断）
-        val next = if (_state.value == PetState.IDLE) PetState.LISTENING else PetState.IDLE
-
-        // 2) 立刻给可见反馈，不依赖任何外部回调是否注册
-        val msg = if (next == PetState.LISTENING) R.string.pet_tapped else R.string.pet_tapped_off
-        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-        onPipelineState(next)
-
-        // 3) 再转发给管道（可能未注册，那时至少已有上面两步反馈）
-        val cb = onPetClicked
-        if (cb == null) {
-            Log.w(TAG, "onPetClicked 未注册：仅做 UI 反馈，未触发对话")
-        } else {
-            runCatching { cb() }.onFailure {
-                Log.e(TAG, "onPetClicked 回调异常: ${it.message}", it)
-            }
+        // 点击语义：**推一下说话**（push-to-talk）
+        //   IDLE   → 开始一轮完整对话（录音 → 识别 → 回答 → 朗读）
+        //   其它态 → 打断，回到待机（barge-in）
+        //
+        // 模型加载很重（GGUF 469MB，实测首帧 ~2s），绝不能放在点击的同步路径上，
+        // 否则点击会卡住主线程 → ANR。这里只在首次点击时异步初始化。
+        if (_state.value != PetState.IDLE) {
+            conversation?.abort()
+            onPipelineState(PetState.IDLE)
+            Toast.makeText(this, R.string.pet_tapped_off, Toast.LENGTH_SHORT).show()
+            return
         }
+
+        startConversationOrToggle()
+    }
+
+    /**
+     * 启动（或打断）一轮真实对话。
+     *
+     * 引擎初始化是重量级 IO（加载 4 个模型），必须放后台线程，
+     * 且**不能**阻塞点击事件，否则主线程 ANR。
+     */
+    private fun startConversationOrToggle() {
+        val existing = conversation
+        if (existing == null) {
+            Toast.makeText(this, R.string.pet_loading, Toast.LENGTH_SHORT).show()
+            convScope.launch {
+                // 首次初始化（后台线程）
+                val ok = ensureConversationReady()
+                if (!ok) {
+                    onPipelineState(PetState.ERROR)
+                    Toast.makeText(this@PetService, R.string.pet_error, Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+                conversation?.startListening()
+            }
+            return
+        }
+        if (existing.isBusy()) existing.abort() else existing.startListening()
+    }
+
+    /** 幂等初始化对话引擎（供点击与注入路径共用） */
+    private suspend fun ensureConversationReady(): Boolean {
+        conversation?.let { return true }
+        val engine = ConversationEngine(
+            context = applicationContext,
+            scope = convScope,
+            onState = { st -> onPipelineState(st) },
+            onHeard = { text -> Log.i(TAG, "听到: [$text]") },
+            onAnswer = { text -> Log.i(TAG, "回答: [$text]") },
+        )
+        if (!engine.init()) return false
+        conversation = engine
+        // 预热 LLM 前缀（ADR-012 / F-13-3）：不预热首轮 prefill 2624ms、
+        // 首音频冲到 5.3s；预热后首轮 prefill 520ms、首音频 2001ms。
+        //
+        // 必须**串行且只做一次**：并发第二次 prefill 会与第一次争用同一
+        // llama context，实测报 llama_decode failed (ret=-1) 并连带
+        // 破坏 KV cache。
+        convScope.launch {
+            runCatching { engine.warmUp() }
+                .onFailure { Log.w(TAG, "预热失败: ${it.message}") }
+        }
+        return true
     }
 
     /** 幂等移除：重复调用、未挂载、窗口已死都不应抛异常 */
@@ -253,11 +321,20 @@ class PetService : LifecycleService() {
         }
     }
 
-    /** 状态迁移由管道调用，Service 只做转发与渲染 */
+    /**
+     * 状态迁移由管道调用，Service 只做转发与渲染。
+     *
+     * 关键：管道跑在后台线程，而 `petView.text = ...` 属于 View 操作，
+     * 只能在创建该 View 的线程（主线程）执行，否则抛
+     * `CalledFromWrongThreadException`（实测踩过，导致整轮对话中断）。
+     */
     fun onPipelineState(next: PetState) {
         _state.value = next
-        petView?.let { v ->
-            if (v is TextView) v.text = getString(stateLabel(next))
+        val v = petView as? TextView ?: return
+        val label = getString(stateLabel(next))
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            // View 可能已在两次调度之间被移除，这里再判一次
+            if (v.isAttachedToWindow || petView === v) v.text = label
         }
     }
 
@@ -272,6 +349,9 @@ class PetService : LifecycleService() {
     override fun onDestroy() {
         isForeground = false
         isRunning.value = false
+        convScope.cancel()
+        conversation?.release()
+        conversation = null
         removePetWindow()
         bubbleView?.let { runCatching { windowManager?.removeView(it) } }
         bubbleView = null
@@ -285,17 +365,6 @@ class PetService : LifecycleService() {
     override fun onBind(intent: Intent): IBinder? = null
 
     companion object {
-        /**
-         * 宠物被点击时回调。
-         *
-         * 必须是 **companion 级静态回调**：Service 由 Intent 启动，
-         * Activity 拿不到服务实例，只能通过静态入口注册回调。
-         * Service 只负责渲染与转发，不直接依赖管道实现（保持 ADR-001 边界）。
-         */
-        @Volatile
-        @JvmStatic
-        var onPetClicked: (() -> Unit)? = null
-
         /** 供 UI 观察服务是否在运行（Compose 按钮据此禁用"开启"） */
         @Volatile
         var isRunning: kotlinx.coroutines.flow.MutableStateFlow<Boolean> =

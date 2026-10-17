@@ -1,0 +1,272 @@
+package com.naoacrtoc.app.pet
+
+import androidx.activity.ComponentActivity
+import android.content.Context
+import android.util.Log
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import com.naoacrtoc.app.audio.MicCapture
+import com.naoacrtoc.app.audio.VoicePlayer
+import com.naoacrtoc.app.conversation.ConversationEngine
+import com.naoacrtoc.app.llm.LlamaLlmPort
+import com.naoacrtoc.app.speech.SherpaAsrEngine
+import com.naoacrtoc.app.speech.SherpaVitsTtsEngine
+import com.naoacrtoc.app.speech.SpeechSelfTest
+import com.naoacrtoc.app.speech.StreamingSynthesizer
+import com.naoacrtoc.core.pipeline.PetPromptBuilder
+import com.naoacrtoc.core.pipeline.PetState
+import com.naoacrtoc.core.pipeline.SentenceSplitter
+import com.naoacrtoc.core.pipeline.Turn
+import com.naoacrtoc.core.speech.EnergyVad
+import com.naoacrtoc.core.speech.TtsEngine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.math.abs
+
+/**
+ * 完整闭环门禁（无需真人说话）。
+ *
+ * 目标：验证「输入音频 → ASR → LLM → 句级流水线 → TTS → 实际写入 AudioTrack」
+ * 整条链路，而不只是各零件单测通过。
+ *
+ * 与 [ConversationEngine] 的差异：把**麦克风**替换成注入音频源，
+ * 但**其余环节完全复用生产代码路径**（同一个 ConversationEngine 无法注入
+ * 音频源，故此处逐环节复用生产类并保持相同调用顺序）。
+ *
+ * 之所以必须自动化：真人说话的闭环测试不可复现、无法作为门禁。
+ *
+ * 断言（结尾打印 PETLOOP_* 标记，供 grep）：
+ *  - G-10-001 引擎加载成功
+ *  - G-10-002 ASR 识别出非空文本
+ *  - G-10-003 LLM 产出非空回答
+ *  - G-10-004 句级切分产出 ≥1 句
+ *  - G-10-005 TTS 实际写入 AudioTrack（有播放字节数）
+ *  - G-10-006 端到端首音频延迟 < 4000ms
+ *
+ * 入口：`--ez petloop true`
+ */
+object PetLoop {
+
+    private const val TAG = "PetLoop"
+
+    suspend fun run(activity: ComponentActivity, wavName: String? = null) {
+        // 等待前台，否则 AudioTrack / 服务相关调用可能被限制
+        var waited = 0
+        while (activity.lifecycle.currentState != Lifecycle.State.RESUMED && waited < 5000) {
+            delay(100); waited += 100
+        }
+        val ctx: Context = activity.applicationContext
+        val scope = CoroutineScope(Dispatchers.IO)
+
+        val gates = LinkedHashMap<String, Boolean>()
+        var heard = ""
+        var answer = ""
+        var firstAudioMs = 0L
+        var playedBytes = 0
+        var sentenceCount = 0
+
+        val root = SpeechSelfTest.root(ctx)
+        val asrDir = SpeechSelfTest.asrDir(ctx)
+        val ttsDir = File(root, "tts/vits-aishell3")
+        val llmDir = File(root, "llm")
+
+        // 注入音频：不存在则用本机 VITS 自举（与 InjectedConversation 同思路）
+        val q = "你好，你叫什么名字"
+        // 指定 wav 时消费**真实麦克风录音**（MicRecord 产物）；
+        // 否则用 TTS 自举的合成音频。
+        val wav = File(root, "inject/${wavName ?: "loop"}.wav")
+        var asr: SherpaAsrEngine? = null
+        var vits: SherpaVitsTtsEngine? = null
+        var llm: LlamaLlmPort? = null
+        try {
+            if (!wav.isFile) {
+                Log.i(TAG, "自举注入音频: VTS 合成 [$q]")
+                val tmp = SherpaVitsTtsEngine()
+                tmp.load(ttsDir)
+                val raw8k = tmp.synthesize(q, null)
+                tmp.close()
+                wav.parentFile?.mkdirs()
+                wav.writeBytes(wavPcm16(resampleUp(raw8k, SherpaVitsTtsEngine.SAMPLE_RATE, 16_000), 16_000))
+            }
+            val pcm = readWav16k(wav)
+            Log.i(TAG, "注入音频 ${pcm.size} 采样 (${"%.2f".format(pcm.size / 16000.0)}s)")
+
+            // G-10-001 引擎加载
+            asr = SherpaAsrEngine().also { it.load(asrDir) }
+            vits = SherpaVitsTtsEngine().also { it.load(ttsDir) }
+            llm = LlamaLlmPort(llmDir).also { it.ensureLoaded() }
+            val prompt = PetPromptBuilder()
+            // 预热：与生产路径保持一致（PetService.init 也调 warmUp）。
+            // 不预热的话首轮 prefill 是 2624ms，首音频直接冲到 5.3s。
+            llm?.warmUp(prompt)
+            gates["G-10-001"] = true
+            Log.i(TAG, "PETLOOP 引擎就绪")
+
+            // G-10-002 ASR（走生产调用顺序：整段 accept → finish）
+            val t0 = System.currentTimeMillis()
+            asr.accept(pcm)
+            heard = asr.finish().trim()
+            val asrMs = System.currentTimeMillis() - t0
+            gates["G-10-002"] = heard.isNotEmpty()
+            Log.i(TAG, "PETLOOP ASR ${asrMs}ms → [$heard]")
+            if (heard.isEmpty()) { finish(gates, 0, 0, 0); return }
+
+            // G-10-003 + 004 + 005 LLM 流式 + 句级切分 + 流式 TTS 实际播放
+            val player = VoicePlayer()
+            val sentences = Channel<String>(Channel.BUFFERED)
+            val llmOut = StringBuilder()
+            val history = ArrayDeque<Turn>()
+            val p = prompt.build(heard, history.toList())
+            val splitter = SentenceSplitter()
+
+            val ttsT0 = System.currentTimeMillis()
+            var synthMs = 0L
+            val synthJob = CoroutineScope(Dispatchers.IO).launch {
+                var track: android.media.AudioTrack? = null
+                var pending = ArrayList<ShortArray>(8)
+                var totalSamples = 0
+                for (s in sentences) {
+                    if (s.isBlank()) continue
+                    sentenceCount++
+                    val st = System.currentTimeMillis()
+                    val chunks = ArrayList<ShortArray>(8)
+                    var sr = SherpaVitsTtsEngine.SAMPLE_RATE
+                    StreamingSynthesizer(vits.raw()!!).synthesize(s, 0, 1.0f,
+                        onFirstChunk = { c, r ->
+                            sr = r
+                            chunks.add(toShort(c))
+                            if (firstAudioMs == 0L) firstAudioMs = System.currentTimeMillis() - ttsT0
+                        },
+                        onChunk = { c, _ -> chunks.add(toShort(c)) },
+                    )
+                    synthMs += System.currentTimeMillis() - st
+                    val merged = mergeChunks(chunks)
+                    totalSamples += merged.size
+                    // 真实写入 AudioTrack（闭环的最后一段）
+                    val t = player.beginStream(sr)
+                    track = t
+                    t.write(merged, 0, merged.size)
+                    pending.clear()
+                    playedBytes += merged.size * 2
+                    Log.i(TAG, "PETLOOP 第${sentenceCount}句 已写入AudioTrack ${merged.size}样本 [${s.take(20)}]")
+                    // 等播完再放下一句，避免叠音
+                    delay(merged.size * 1000L / sr)
+                    player.stop()
+                    track = null
+                }
+                Log.i(TAG, "PETLOOP TTS 共播放 ${totalSamples} 样本")
+            }
+
+            val g0 = System.currentTimeMillis()
+            answer = llm.chat(heard, history.toList(), p).collect { token ->
+                llmOut.append(token)
+                splitter.push(token)?.let { sentences.trySend(it) }
+            }
+            val genMs = System.currentTimeMillis() - g0
+            splitter.finish()?.let { sentences.trySend(it) }
+            sentences.close()
+            synthJob.join()
+            val totalMs = System.currentTimeMillis() - ttsT0
+
+            gates["G-10-003"] = answer.isNotEmpty()
+            gates["G-10-004"] = sentenceCount >= 1
+            gates["G-10-005"] = playedBytes > 0
+            gates["G-10-006"] = firstAudioMs in 1..4000
+
+            Log.i(TAG, "PETLOOP 回答: [$answer]")
+            Log.i(TAG, "PETLOOP 耗时: 生成 ${genMs}ms 合成 ${synthMs}ms 首音频 ${firstAudioMs}ms 全量 ${totalMs}ms")
+            finish(gates, firstAudioMs, playedBytes, sentenceCount)
+        } catch (e: Throwable) {
+            Log.e(TAG, "PETLOOP FAIL ${e::class.java.simpleName}: ${e.message}", e)
+            finish(gates, firstAudioMs, playedBytes, sentenceCount)
+        } finally {
+            runCatching { asr?.close() }
+            runCatching { vits?.close() }
+            runCatching { llm?.release() }
+        }
+    }
+
+    private fun finish(gates: Map<String, Boolean>, firstAudio: Long, bytes: Int, sents: Int) {
+        val passed = gates.count { it.value }
+        Log.i(
+            TAG,
+            "=== PETLOOP_DONE passed=$passed/${gates.size} firstAudio=${firstAudio}ms bytes=$bytes sentences=$sents ===",
+        )
+        gates.forEach { (k, v) -> Log.i(TAG, "  $k = ${if (v) "PASS" else "FAIL"}") }
+    }
+
+    private fun mergeChunks(chunks: List<ShortArray>): ShortArray {
+        if (chunks.isEmpty()) return ShortArray(0)
+        val total = chunks.sumOf { it.size }
+        val out = ShortArray(total)
+        var off = 0
+        for (c in chunks) { c.copyInto(out, off); off += c.size }
+        return out
+    }
+
+    private fun toShort(f: FloatArray): ShortArray {
+        var peak = 0f
+        for (v in f) { val a = abs(v); if (a > peak) peak = a }
+        val gain = if (peak > 0f) 0.95f / peak else 1f
+        return ShortArray(f.size) {
+            (f[it] * gain * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+        }
+    }
+
+    /** 升采样 8k→16k（步长 0.5）。方向写反会让 CER 从 0.00 变 0.50（实测踩过） */
+    private fun resampleUp(input: ShortArray, srcSr: Int, dstSr: Int): ShortArray {
+        if (srcSr == dstSr) return input
+        val out = ShortArray((input.size.toLong() * dstSr / srcSr).toInt())
+        val step = srcSr.toDouble() / dstSr
+        for (i in out.indices) {
+            val pos = i * step
+            val idx = pos.toInt()
+            val frac = (pos - idx).toFloat()
+            val a = input.getOrElse(idx) { 0 }
+            val b = input.getOrElse(idx + 1) { a }
+            out[i] = (a + (b - a) * frac).toInt().coerceIn(-32768, 32767).toShort()
+        }
+        return out
+    }
+
+    private fun wavPcm16(pcm: ShortArray, sampleRate: Int): ByteArray {
+        val dataLen = pcm.size * 2
+        val bb = java.nio.ByteBuffer.allocate(44 + dataLen).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        bb.put("RIFF".toByteArray(Charsets.US_ASCII)); bb.putInt(36 + dataLen)
+        bb.put("WAVEfmt ".toByteArray(Charsets.US_ASCII)); bb.putInt(16)
+        bb.putShort(1); bb.putShort(1); bb.putInt(sampleRate)
+        bb.putInt(sampleRate * 2); bb.putShort(2); bb.putShort(16)
+        bb.put("data".toByteArray(Charsets.US_ASCII)); bb.putInt(dataLen)
+        pcm.forEach { bb.putShort(it) }
+        return bb.array()
+    }
+
+    private fun readWav16k(f: File): ShortArray {
+        val bytes = f.readBytes()
+        var pos = 12
+        var off = -1
+        var len = 0
+        while (pos + 8 <= bytes.size) {
+            val id = String(bytes, pos, 4, Charsets.US_ASCII)
+            val size = le32(bytes, pos + 4)
+            if (id == "data") { off = pos + 8; len = size; break }
+            pos += 8 + size + (size and 1)
+        }
+        require(off > 0) { "WAV 缺少 data chunk" }
+        val n = minOf(len, bytes.size - off) / 2
+        return ShortArray(n) { le16(bytes, off + it * 2) }
+    }
+
+    private fun le32(b: ByteArray, o: Int): Int =
+        (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8) or
+            ((b[o + 2].toInt() and 0xFF) shl 16) or ((b[o + 3].toInt() and 0xFF) shl 24)
+
+    private fun le16(b: ByteArray, o: Int): Short =
+        (((b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8)).toShort())
+}
