@@ -83,6 +83,30 @@ sherpa 模型的**必需文件**（缺一即 `ModelMissingException`）：
 最容易被忽略的是**规则 5（长度硬上限 120 字符）**——
 小模型经常输出无标点长句，没有兜底会导致 TTS 永远不出声。
 
+## 已实测的两项延迟优化（真机骁龙835）
+
+| 优化 | 效果 | 实现 |
+|---|---|---|
+| **流式合成**（`generateWithCallback`） | 首字延迟 3592ms → **1050ms**（降 70%，3.4×） | `StreamingSynthesizer` |
+| **句级流水线**（生成与合成重叠） | 3 句首句完成 8393ms → **1382ms**（降 84%，6×）；全量 8393ms → 3775ms | `VoicePipeline` 的 `ttsQueue` |
+
+> 句级流水线的收益**与模型是否输出多句无关**：小模型常常只说一句，
+> 但一旦有多句，串行等待会让首字延迟叠加全部合成时间。
+> 这是桌面宠物体感延迟的**主要来源**，比模型本身更值得优化。
+
+**实现要点**：LLM 的 token 回调是**非挂起**的（同步 JNI），
+不能在里面 `await` TTS。正确做法是回调只**入队**，
+由独立的 TTS 线程消费队列 —— 这正是 `VoicePipeline.ttsQueue` 的设计。
+在回调里 `runBlocking { tts.synthesize() }` 会阻塞 LLM 线程，
+把流水线退化回串行（实测会拖慢整体）。
+
+## JNI 陷阱（sherpa 流式回调）
+
+`generateWithCallback` 的回调签名是 `([F)Ljava/lang/Integer;`。
+必须传**具名类**（`AudioChunkCallback`）：
+Kotlin 的 lambda 会编译成 `ExternalSyntheticLambda0`，
+JNI 反射按类名查找会失败 → `NoSuchMethodError` 直接 abort 进程。
+
 ## 打断语义
 
 当前为「协作式中止」，已知两个缺口（ADR-008 待定）：

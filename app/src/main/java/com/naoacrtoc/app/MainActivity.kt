@@ -93,6 +93,12 @@ class MainActivity : ComponentActivity() {
             lifecycleScope.launch { com.naoacrtoc.app.speech.StreamTtsProbe.run(applicationContext) }
         }
 
+        // 仅 Debug 构建：句级流水线收益探针
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez pipelineprobe true
+        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("pipelineprobe", false) == true) {
+            lifecycleScope.launch { com.naoacrtoc.app.speech.PipelineProbe.run(applicationContext) }
+        }
+
         setContent {
             MaterialTheme {
                 Column(
