@@ -18,7 +18,7 @@ environment:
   ndk: 29.0.14206865
   cmake: 3.31.6
   sdk_platform: android-36
-  device: 无真机（x86_64 模拟器可用）
+  device: x86_64 模拟器 Medium_Phone_API_37.0（无真机）
   sudo_required: false
 
 network_matrix:
@@ -27,7 +27,7 @@ network_matrix:
   modelscope: OK (14MB/s)
   gitcode: OK (源码镜像首选)
   github_git: OK (协议可用，速率低)
-  github_releases: OK (需并发，单流易停滞)
+  github_releases: OK (需 8 路并发；单流易停滞；会周期性断流)
   huggingface: BLOCKED
   hf_mirror: BLOCKED
 
@@ -38,7 +38,6 @@ milestones:
     gates_total: 6
     gates_pass: 6
     gates_notrun: 0
-    notes: ADR-001..007 已签署；冻结面 F-01..F-08 已锁定
 
   - id: PROJECT-001
     title: 推理内核落地
@@ -46,14 +45,7 @@ milestones:
     gates_total: 10
     gates_pass: 6
     gates_notrun: 4
-    done:
-      - vendored llama.cpp b6999（gitcode 45s）
-      - KleidiAI v1.14.0 预置（MD5 校验通过）
-      - NDK 29 双 ABI 编译通过，产出 libkleidiai.so
-      - JNI 适配 b6999 API（3 处签名变更）
-      - APK 构建成功（94MB）
-    pending:
-      - 模拟器运行验证 G-01-001..004
+    notes: 原生编译全绿；G-01-001..004 需驱动真实推理，待接 llama.cpp 门面到管道
 
   - id: PROJECT-002
     title: 桌面宠物形态
@@ -62,26 +54,30 @@ milestones:
     gates_pass: 4
     gates_notrun: 2
     done:
-      - PetService 骨架（FGS microphone + 悬浮窗）
-      - 权限引导 UI
-      - AndroidManifest 冻结权限集合
-      - 模拟器验证：悬浮窗出现 [G-02-001]
-      - 模拟器验证：Home 后存活 [G-02-002]
-      - 模拟器验证：停止后清理 [G-02-005]
-      - 模拟器验证：FGS 类型 microphone [G-02-006]
+      - 悬浮窗 VISIBLE + Home 后存活 [G-02-001/002]
+      - 停止后零残留 [G-02-005]
+      - FGS types=0x00000080 microphone [G-02-006]
     pending:
       - SAW 顺序注入自检 [G-02-003]
       - 5 状态渲染接线 [G-02-004]
 
   - id: PROJECT-003
     title: 端到端语音管道
-    state: BLOCKED
-    blocked_by:
-      - sherpa-onnx AAR 下载中（GitHub Releases 限速）
-      - Kokoro TTS 模型下载中
+    state: IN_PROGRESS
     gates_total: 7
-    gates_pass: 0
-    gates_notrun: 7
+    gates_pass: 5
+    gates_notrun: 2
+    done:
+      - ASR zipformer-ctc-zh 加载并识别 [G-03-001]
+      - 双引擎 TTS 中英文均出音频 [G-03-002]
+      - 缺模型抛异常、零系统回落 [G-03-003]
+      - 句切分器 10/10 单测 [G-03-004]
+      - 引擎采样率各自正确 [G-03-006]
+      - TTS→ASR 闭环 CER 0.00/0.00/0.17 [G-03 前置]
+    pending:
+      - 连续 5 轮往返 [G-03-005]
+      - 三线程物理分离验证 [G-03-007]
+      - 接通 LlamaBridge 到 VoicePipeline（LlmPort 适配）
 
   - id: PROJECT-004
     title: 多语种与模型仓
@@ -99,17 +95,29 @@ milestones:
 
 totals:
   gates_total: 33
-  gates_pass: 10
-  gates_notrun: 23
+  gates_pass: 16
+  gates_notrun: 17
   gates_failed: 0
 
 assets:
-  llama_cpp: READY (tag b6999)
-  kleidiai: READY (v1.14.0, MD5 verified)
-  sherpa_aar: DOWNLOADING
-  kokoro_tts: DOWNLOADING
-  asr_zh_zipformer: READY
-  llm_qwen25_05b: READY
+  llama_cpp: READY (tag b6999, gitcode)
+  kleidiai: READY (v1.14.0, MD5 45e1106… verified)
+  sherpa_aar: READY (1.13.8, 50129134 bytes, 4 ABI)
+  llm_qwen25_05b: READY (469MB, ModelScope)
+  asr_zh_zipformer: READY (59MB, ModelScope)
+  tts_kokoro: READY (334MB tar, 已解包 384MB)
+  tts_vits_aishell3: READY (204MB + jieba dict 4.9MB)
+
+known_traps:
+  - "gradle wrapper 任务需访问 services.gradle.org（被墙）→ 用 tools/gradlew.sh"
+  - "AGP 9 禁用 org.jetbrains.kotlin.android，但 Compose 编译器插件仍需显式声明"
+  - "composeBOM 2026.09 要求 compileSdk 37，与冻结值 36 冲突 → 保持 2025.09.00"
+  - "OfflineModelConfig.tokens 在顶层，不在 ZipformerCtc 配置内"
+  - "VITS noiseScale 默认 0.667 导致闭环 CER 抖动 → 已调至 0.3"
+  - "adb push 目录会把属主改成 shell，应用无法穿越 → 推送后需 chmod -R o+rwX"
+  - "重装 App 会清空 /sdcard/Android/data/<pkg> → 推送必须在安装之后"
+  - "sherpa assetManager 可传 null（绝对路径加载模型），无需 Context"
+  - "下载器分段参数变化会产出静默损坏文件 → .meta 守卫 + 并发锁"
 
 open_risks: [R-05, R-07, R-08, R-09, R-10, R-11]
 

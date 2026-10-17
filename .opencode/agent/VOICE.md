@@ -17,14 +17,33 @@
 模型缺失 → 抛 `ModelMissingException`，进 `ERROR` 态，提示用户下载。
 **宁可功能不可用，也不能让行为依赖机型差异。**
 
-## 音频格式（不要改）
+## 音频格式（实测值，不要改）
 
 | 环节 | 采样率 | 位深 | 声道 |
 |---|---|---|---|
 | 录音 → VAD → ASR | 16kHz | 16bit | 单声道 |
-| TTS 输出 → AudioTrack | **24kHz** | 16bit | 单声道 |
+| VITS aishell3 输出 | **8kHz** | 16bit | 单声道 |
+| Kokoro multi-lang 输出 | **24kHz** | 16bit | 单声道 |
 
-Kokoro 输出固定 24kHz。**不要**把 AudioTrack 硬编码成 16k，否则会变调。
+> 两种引擎采样率**不同**（8k vs 24k）。AudioTrack 必须按引擎实际返回值构造，
+> 硬编码 16k 会变调。sherpa 的 `OfflineTts.sampleRate()` 会返回真实值，
+> 启动时已记录到 log（`TTS 就绪: ... sr=8000/24000`）。
+
+## 已实测的引擎事实
+
+| 引擎 | 采样率 | 音色数 | 实测 |
+|---|---|---|---|
+| `sherpa-zipformer-ctc-zh` | 16k | — | 加载 OK，闭环 CER 0.00~0.17 |
+| `sherpa-vits-zh-aishell3` | 8k | 174 | 中/英均出音频 |
+| `sherpa-kokoro-multilang-v1_0` | 24k | 54 | 中(sid=47)/英(sid=5) 按语种自动路由 |
+
+## 必须保留的两个配置细节
+
+1. **`OfflineModelConfig.tokens`**：zipformer-CTC 的 `tokens.txt` 路径要挂在
+   `OfflineModelConfig` 顶层，**不是** `OfflineZipformerCtcModelConfig` 里。
+   漏掉会在 sherpa 校验期报 `tokens: '' does not exist`。
+2. **VITS `noiseScale` 降到 0.3**：sherpa 默认 0.667，同一句每次合成波形不同，
+   基于合成音频的识别测试 CER 会在 0.00↔0.50 间抖动。降噪后测试可稳定复现。
 
 ## 模型资产
 

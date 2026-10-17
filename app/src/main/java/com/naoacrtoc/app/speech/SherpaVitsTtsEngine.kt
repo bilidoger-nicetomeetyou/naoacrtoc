@@ -56,6 +56,10 @@ class SherpaVitsTtsEngine(
                 ruleFars = File(modelDir, "rule.far").absolutePath,
                 maxNumSentences = 1,
             )
+            // 降低采样噪声：sherpa 默认 noiseScale=0.667，同一句每次合成波形不同，
+            // 会让基于合成音频的识别测试在 CER 上大幅抖动（实测 0.00↔0.50）。
+            vits.noiseScale = 0.3f
+            vits.noiseScaleW = 0.3f
             tts = OfflineTts(null, cfg)
             AppLog.i(
                 TAG,
