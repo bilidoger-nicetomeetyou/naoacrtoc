@@ -1,0 +1,126 @@
+package com.naoacrtoc.app
+
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.naoacrtoc.app.pet.PetService
+
+class MainActivity : ComponentActivity() {
+
+    private var hasOverlay by mutableStateOf(false)
+    private var hasMic by mutableStateOf(false)
+
+    private val overlayLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            hasOverlay = Settings.canDrawOverlays(this)
+        }
+
+    private val micLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            hasMic = granted
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        hasOverlay = Settings.canDrawOverlays(this)
+        hasMic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+        setContent {
+            MaterialTheme {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Text("naoacrtoc 桌面宠物", style = MaterialTheme.typography.headlineSmall)
+                    Text("完全离线语音对话 · llama.cpp + sherpa-onnx")
+
+                    Card(Modifier.fillMaxSize()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            PermissionRow(
+                                "悬浮窗权限", hasOverlay,
+                                "系统悬浮窗权限",
+                                onRequest = {
+                                    overlayLauncher.launch(
+                                        Intent(
+                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                            Uri.parse("package:$packageName"),
+                                        )
+                                    )
+                                },
+                            )
+                            PermissionRow(
+                                "麦克风权限", hasMic,
+                                "语音输入权限",
+                                onRequest = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+                            )
+
+                            Spacer(Modifier.height(8.dp))
+
+                            Button(
+                                onClick = { startService(Intent(this@MainActivity, PetService::class.java)) },
+                                enabled = hasOverlay && hasMic,
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                Text(if (hasOverlay && hasMic) "开启桌面宠物" else "请先授予权限")
+                            }
+
+                            OutlinedButton(
+                                onClick = { stopService(Intent(this@MainActivity, PetService::class.java)) },
+                                modifier = Modifier.fillMaxSize(),
+                            ) { Text("停止") }
+
+                            Text(
+                                "注意：启动顺序固定为「悬浮窗可见 → 前台服务」，\n" +
+                                    "这是 Android 15+ 的硬约束（ADR-001）。",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun PermissionRow(
+        title: String,
+        granted: Boolean,
+        desc: String,
+        onRequest: () -> Unit,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("$title：${if (granted) "已授予" else "未授予"}")
+                Text(desc, style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(Modifier.width(8.dp))
+            if (!granted) OutlinedButton(onClick = onRequest) { Text("授予") }
+        }
+    }
+}

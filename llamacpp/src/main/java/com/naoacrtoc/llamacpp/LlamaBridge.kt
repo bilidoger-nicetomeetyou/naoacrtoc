@@ -1,0 +1,124 @@
+package com.naoacrtoc.llamacpp
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+
+/**
+ * llama.cpp 的 Kotlin 门面。
+ *
+ * 线程契约（ADR-002 / F-04，违反即门禁 G-01-003 失败）：
+ *  - [loadModel] / [prefill] / [generate] **禁止在主线程调用**
+ *  - 同一时刻只允许一个推理请求在途，调用方必须串行化
+ *  - 必须由 [llamaThread] 这样的专属线程驱动
+ */
+class LlamaBridge {
+
+    @Volatile
+    private var handle: Long = 0L
+
+    @Volatile
+    private var nCtx: Int = DEFAULT_N_CTX
+
+    @Volatile
+    var isLoaded: Boolean = false
+        private set
+
+    /** token 流回调桥（需为全局引用，由 native 长期持有） */
+    private object TokenBridge {
+        @Volatile
+        var sink: ((String) -> Unit)? = null
+
+        @JvmStatic
+        fun onToken(piece: String) {
+            sink?.invoke(piece)
+        }
+    }
+
+    fun loadModel(path: String, nCtx: Int, nThreads: Int): Result<Unit> {
+        require(offMainThread()) { "禁止在主线程加载模型（ADR-002 F-04）" }
+        return runCatching {
+            nativeInit()
+            nativeSetTokenCallback(TokenBridge)
+            val h = nativeLoadModel(path, nCtx, nThreads)
+            check(h != 0L) { "模型加载失败: $path" }
+            handle = h
+            this.nCtx = nCtx
+            isLoaded = true
+        }
+    }
+
+    fun unload() {
+        if (handle != 0L) {
+            nativeFreeModel(handle)
+            handle = 0L
+            isLoaded = false
+        }
+    }
+
+    fun prefill(prompt: String): Boolean {
+        require(offMainThread()) { "禁止在主线程 prefill（ADR-002 F-04）" }
+        if (handle == 0L) return false
+        return nativePrefill(handle, prompt)
+    }
+
+    /**
+     * 同步生成，返回完整文本；token 同时经 [onToken] 流出。
+     */
+    fun generate(
+        maxTokens: Int = 256,
+        stopTokenId: Int = -1,
+        temperature: Float = 0.7f,
+        topK: Int = 40,
+        onToken: (String) -> Unit,
+    ): String {
+        require(offMainThread()) { "禁止在主线程生成（ADR-002 F-04）" }
+        if (handle == 0L) return ""
+        TokenBridge.sink = onToken
+        return try {
+            nativeGenerate(handle, maxTokens, stopTokenId, temperature, topK)
+        } finally {
+            TokenBridge.sink = null
+        }
+    }
+
+    /** 释放回调的全局引用，避免 JNI 引用泄漏 */
+    fun releaseCallback() {
+        nativeReleaseCallback()
+        TokenBridge.sink = null
+    }
+
+    fun tokenCount(text: String): Int =
+        if (handle == 0L) 0 else nativeTokenCount(handle, text)
+
+    fun contextSize(): Int = nCtx
+
+    // ---- JNI ----
+    private external fun nativeInit()
+    private external fun nativeLoadModel(path: String, nCtx: Int, nThreads: Int): Long
+    private external fun nativeFreeModel(handle: Long)
+    private external fun nativeSetTokenCallback(callback: Any)
+    private external fun nativeReleaseCallback()
+    private external fun nativePrefill(handle: Long, prompt: String): Boolean
+    private external fun nativeGenerate(
+        handle: Long,
+        maxTokens: Int,
+        stopTokenId: Int,
+        temperature: Float,
+        topK: Int,
+    ): String
+
+    private external fun nativeIsEog(handle: Long, token: Int): Boolean
+    private external fun nativeTokenCount(handle: Long, text: String): Int
+
+    companion object {
+        const val DEFAULT_N_CTX = 2048
+
+        init {
+            System.loadLibrary("naoacrtoc_llamacpp")
+        }
+
+        /** 主线程判定：门禁 G-01-003 的运行时依据 */
+        private fun offMainThread(): Boolean =
+            android.os.Looper.getMainLooper() != android.os.Looper.myLooper()
+    }
+}

@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">naoacrtoc 宠物</string>
+
+    <string name="pet_idle">🐱 待机中</string>
+    <string name="pet_listening">👂 在听…</string>
+    <string name="pet_thinking">🤔 思考中…</string>
+    <string name="pet_speaking">💬 说话中…</string>
+    <string name="pet_error">⚠️ 出错了</string>
+
+    <string name="notif_channel">桌面宠物常驻</string>
+    <string name="notif_title">桌面宠物运行中</string>
+    <string name="notif_text">点按以打开设置</string>
+</resources>

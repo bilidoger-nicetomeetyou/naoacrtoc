@@ -1,0 +1,112 @@
+# naoacrtoc 全局进度
+#
+# 字段说明：
+#   state: DRAFT | IN_PROGRESS | DELIVERED | GATED | BLOCKED
+#   gates_total / gates_pass / gates_notrun 必须与 05-risk-and-gates.md 一致
+#
+# 每次交付后由 ARCH 更新。禁止手改 state 而不更新门禁实测。
+
+project: naoacrtoc
+baseline: PROJECT-000
+updated: 2026-10-17
+
+environment:
+  os: Linux 7.0.0-38-generic x86_64
+  jdk: Temurin 26.0.2.1
+  gradle: 9.6.0
+  agp: 9.4.1
+  ndk: 29.0.14206865
+  cmake: 3.31.6
+  sdk_platform: android-36
+  device: 无真机（x86_64 模拟器可用）
+  sudo_required: false
+
+network_matrix:
+  google_maven: OK
+  maven_central: OK
+  modelscope: OK (14MB/s)
+  gitcode: OK (源码镜像首选)
+  github_git: OK (协议可用，速率低)
+  github_releases: OK (需并发，单流易停滞)
+  huggingface: BLOCKED
+  hf_mirror: BLOCKED
+
+milestones:
+  - id: PROJECT-000
+    title: 架构基线
+    state: DELIVERED
+    gates_total: 6
+    gates_pass: 6
+    gates_notrun: 0
+    notes: ADR-001..007 已签署；冻结面 F-01..F-08 已锁定
+
+  - id: PROJECT-001
+    title: 推理内核落地
+    state: IN_PROGRESS
+    gates_total: 10
+    gates_pass: 6
+    gates_notrun: 4
+    done:
+      - vendored llama.cpp b6999（gitcode 45s）
+      - KleidiAI v1.14.0 预置（MD5 校验通过）
+      - NDK 29 双 ABI 编译通过，产出 libkleidiai.so
+      - JNI 适配 b6999 API（3 处签名变更）
+      - APK 构建成功（94MB）
+    pending:
+      - 模拟器运行验证 G-01-001..004
+
+  - id: PROJECT-002
+    title: 桌面宠物形态
+    state: IN_PROGRESS
+    gates_total: 5
+    gates_pass: 0
+    gates_notrun: 5
+    done:
+      - PetService 骨架（FGS microphone + 悬浮窗）
+      - 权限引导 UI
+      - AndroidManifest 冻结权限集合
+    pending:
+      - 模拟器验证悬浮窗与 SAW 顺序
+      - 状态渲染
+
+  - id: PROJECT-003
+    title: 端到端语音管道
+    state: BLOCKED
+    blocked_by:
+      - sherpa-onnx AAR 下载中（GitHub Releases 限速）
+      - Kokoro TTS 模型下载中
+    gates_total: 7
+    gates_pass: 0
+    gates_notrun: 7
+
+  - id: PROJECT-004
+    title: 多语种与模型仓
+    state: DRAFT
+    gates_total: 5
+    gates_pass: 0
+    gates_notrun: 5
+
+  - id: PROJECT-005
+    title: 加固与稳定性
+    state: DRAFT
+    gates_total: 5
+    gates_pass: 0
+    gates_notrun: 5
+
+totals:
+  gates_total: 32
+  gates_pass: 6
+  gates_notrun: 26
+  gates_failed: 0
+
+assets:
+  llama_cpp: READY (tag b6999)
+  kleidiai: READY (v1.14.0, MD5 verified)
+  sherpa_aar: DOWNLOADING
+  kokoro_tts: DOWNLOADING
+  asr_zh_zipformer: READY
+  llm_qwen25_05b: READY
+
+open_risks: [R-05, R-07, R-08, R-09, R-10, R-11]
+
+pending_adrs: [ADR-008, ADR-009]

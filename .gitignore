@@ -1,0 +1,24 @@
+# ── 构建产物 ──
+build/
+.cxx/
+.gradle/
+local.properties
+*.apk
+*.aab
+
+# ── 第三方源码（由 tools/vendor-llama.sh 拉取，不入库）──
+third_party/llama.cpp/
+
+# ── 模型资产（体积大，由 tools/fetch-models.sh 拉取）──
+models/**
+!models/.gitkeep
+
+# ── 下载器中间产物 ──
+*.parts/
+*.done
+logs/
+
+# ── IDE ──
+.idea/
+*.iml
+.kotlin/

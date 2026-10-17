@@ -1,0 +1,104 @@
+# FROZEN — naoacrtoc 架构基线
+
+# 冻结面定义。每项由 ADR 引入，变更需新 ADR 替代 + ARCH/SEC/QA 三签。
+# 状态：ACTIVE（生效）| SUPERSEDED（被替代，保留记录）
+
+meta:
+  baseline: PROJECT-000
+  created: 2026-10-17
+  last_verified: 2026-10-17
+  verified_by: ARCH
+  lock_file: framework/freeze/freeze.lock
+
+frozen:
+
+  - id: F-01
+    title: 悬浮窗 + microphone 前台服务为唯一常驻形态
+    source_adr: ADR-001
+    status: ACTIVE
+    clauses:
+      - 悬浮窗必须使用 TYPE_APPLICATION_OVERLAY
+      - 启动顺序固定：添加悬浮窗 → 确认可见 → startForeground
+      - 状态机由 Service 持有，悬浮窗只渲染
+      - 常驻窗口必须 FLAG_NOT_TOUCHABLE
+    gates: [G-02-001, G-02-002, G-02-003]
+
+  - id: F-02
+    title: 禁止系统 TTS / 系统 ASR
+    source_adr: ADR-006
+    status: ACTIVE
+    clauses:
+      - 禁止 import android.speech.tts.TextToSpeech
+      - 禁止 import android.speech.SpeechRecognizer
+      - 模型缺失必须显式失败，禁止静默回落
+    gates: [G-00-004, G-03-003]
+    user_confirmed: true
+
+  - id: F-03
+    title: 权限集合固定为 5 项
+    source_adr: ADR-001
+    status: ACTIVE
+    clauses:
+      - SYSTEM_ALERT_WINDOW
+      - RECORD_AUDIO
+      - FOREGROUND_SERVICE
+      - FOREGROUND_SERVICE_MICROPHONE
+      - POST_NOTIFICATIONS
+      - 不得追加第六项
+    gates: [G-05-004]
+
+  - id: F-04
+    title: 推理线程模型
+    source_adr: ADR-002
+    status: ACTIVE
+    clauses:
+      - llama.cpp 绑定单一专属原生线程
+      - ASR 与 TTS 使用彼此独立的工作线程
+      - 禁止主线程调用任何 JNI / 推理接口
+      - JNI 回调必须经 Handler 切回指定线程
+    gates: [G-01-003, G-03-007]
+
+  - id: F-05
+    title: llama.cpp 自编译与编译配置
+    source_adr: ADR-003
+    status: ACTIVE
+    clauses:
+      - 源码 vendored，pin tag b6999，禁止跟踪 master
+      - GGML_CPU_KLEIDIAI=ON（仅 arm64-v8a）
+      - GGML_NATIVE=OFF（强制）
+      - GGML_BACKEND_DL=OFF
+      - ABI 仅 arm64-v8a 与 x86_64
+      - NDK 29.x，CMake 3.31.6
+    gates: [G-00-001, G-00-002]
+
+  - id: F-06
+    title: 语音运行时为 sherpa-onnx 官方预编译 AAR
+    source_adr: ADR-004
+    status: ACTIVE
+    clauses:
+      - 使用官方 AAR 1.13.8，不自编译
+      - 模型运行时从磁盘加载，不打包进 APK
+      - 业务层必须经 AsrEngine / TtsEngine 接口
+    gates: [G-00-003, G-03-001, G-03-002]
+
+  - id: F-07
+    title: 模型源分层与供应链
+    source_adr: ADR-005
+    status: ACTIVE
+    clauses:
+      - 优先级：ModelScope → GitHub Releases → SAF 导入 → HuggingFace（默认关闭）
+      - 构建期禁止 HuggingFace
+      - 模型必须记录来源与 SHA-256 并校验
+      - 下载器必须支持续传、并发、重试、空间预检
+    gates: [G-00-005, G-04-004, G-04-005]
+
+  - id: F-08
+    title: 语种路由与热切换
+    source_adr: ADR-007
+    status: ACTIVE
+    clauses:
+      - 语种以 Profile（zh/en/...）建模
+      - ASR 必须先判定语种再路由，禁止硬编码中文默认
+      - TTS 按输出文本实际语种选音色
+      - 热切换在当前请求完成后生效，不打断
+    gates: [G-04-001, G-04-002, G-04-003]
