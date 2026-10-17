@@ -49,13 +49,27 @@ for f in models/tts/vits-aishell3/model.onnx models/tts/vits-aishell3/lexicon.tx
 done
 push_if_exists models/tts/vits-aishell3/dict/jieba.dict.txt "$EXT/tts/vits-aishell3/dict"
 
-echo "TTS (Kokoro multi-lang):"
-if [ -d models/tts/kokoro-multi-lang-v1_0 ]; then
-  adb_s push models/tts/kokoro-multi-lang-v1_0/. "$EXT/tts/kokoro-multi-lang-v1_0/" >/dev/null 2>&1 \
-    && echo "  ✓ kokoro 目录" || echo "  ✗ kokoro 推送失败"
-else
-  echo "  - kokoro 未解压，跳过"
-fi
+echo "TTS (Kokoro):"
+for d in kokoro-multi-lang-v1_0 kokoro-int8-multi-lang-v1_1; do
+  if [ -d "models/tts/$d" ]; then
+    adb_s shell mkdir -p "$EXT/tts/$d" 2>/dev/null
+    adb_s push "models/tts/$d/." "$EXT/tts/$d/" >/dev/null 2>&1 \
+      && echo "  ✓ $d" || echo "  ✗ $d 推送失败"
+  else
+    echo "  - $d 未解压，跳过"
+  fi
+done
+
+echo "TTS (Supertonic / Pocket):"
+for d in sherpa-onnx-supertonic-tts-int8-2026-03-06 sherpa-onnx-pocket-tts-int8-2026-01-26; do
+  if [ -d "models/tts/$d" ]; then
+    adb_s shell mkdir -p "$EXT/tts/$d" 2>/dev/null
+    adb_s push "models/tts/$d/." "$EXT/tts/$d/" >/dev/null 2>&1 \
+      && echo "  ✓ $d" || echo "  ✗ $d 推送失败"
+  else
+    echo "  - $d 未解压，跳过"
+  fi
+done
 
 echo "LLM:"
 push_if_exists models/llm/qwen2.5-0.5b-instruct-q4_k_m.gguf "$EXT/llm"

@@ -38,6 +38,8 @@ object TtsBench {
         bench("VITS-zh", File(root, "vits-aishell3"), ZH, EN, ::buildVits)
         // 2. Kokoro multi-lang v1_0（fp32，310MB，已知慢）
         bench("KOKORO", File(root, "kokoro-multi-lang-v1_0"), ZH, EN, ::buildKokoro)
+        // 2b. Kokoro int8 诊断：逐参数排查 NaN 来源
+        diagInt8(File(root, "kokoro-int8-multi-lang-v1_1"))
         // 3. Supertonic int8（宣称 167× 实时）
         bench(
             "SUPERTONIC",
@@ -76,6 +78,53 @@ object TtsBench {
             model = OfflineTtsModelConfig(
                 kokoro = com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig(
                     model = f(dir, "model.onnx"),
+                    voices = f(dir, "voices.bin"),
+                    tokens = f(dir, "tokens.txt"),
+                    dataDir = f(dir, "espeak-ng-data"),
+                    lexicon = f(dir, "lexicon-zh.txt"),
+                ),
+            ),
+            ruleFsts = listOf("date-zh.fst", "number-zh.fst", "phone-zh.fst")
+                .map { File(dir, it).absolutePath }.filter { File(it).exists() }
+                .joinToString(","),
+            maxNumSentences = 1,
+        ),
+    )
+
+    /**
+     * int8 NaN 诊断：单变量对照，判断是「引擎整体不兼容」还是「某个参数问题」。
+     */
+    private suspend fun diagInt8(dir: File) {
+        if (!dir.isDirectory) return
+        try {
+            val tts = buildKokoroInt8(dir)
+            AppLog.i(TAG, "KOKORO-int8 加载成功 sr=${tts.sampleRate()} spk=${tts.numSpeakers()}")
+            for ((label, txt, sid) in listOf(
+                Triple("sid=3 中文短句", "今天天气很好", 3),
+                Triple("sid=0 英文短句", "hello there", 0),
+                Triple("sid=50 中文长句", "小米的核心价值观是什么答案是真诚热爱", 50),
+            )) {
+                val a = tts.generate(txt, sid, 1.0f)
+                val f = a.samples
+                var nan = 0; var mx = 0f
+                for (v in f) { if (v.isNaN() || v.isInfinite()) nan++; else if (kotlin.math.abs(v) > mx) mx = kotlin.math.abs(v) }
+                AppLog.i(
+                    TAG,
+                    "int8 $label: 样本=${f.size} NaN/Inf=$nan 峰值=${"%.4f".format(mx)} " +
+                        if (nan > 0) "→ 输出损坏" else "→ 正常",
+                )
+            }
+        } catch (e: Throwable) {
+            AppLog.e(TAG, "int8 诊断异常 ${e::class.java.simpleName}: ${e.message}")
+        }
+    }
+
+    private fun buildKokoroInt8(dir: File) = OfflineTts(
+        null,
+        OfflineTtsConfig(
+            model = OfflineTtsModelConfig(
+                kokoro = com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig(
+                    model = f(dir, "model.int8.onnx"),
                     voices = f(dir, "voices.bin"),
                     tokens = f(dir, "tokens.txt"),
                     dataDir = f(dir, "espeak-ng-data"),
@@ -142,17 +191,23 @@ object TtsBench {
             val speakers = tts.numSpeakers()
 
             val engine = tts
-            fun time(text: String): Triple<Long, Int, Double> {
-                synth(engine, text, 0)                     // 预热
+            // Kokoro v1.1-zh 的音色分区：0-2 英文女声 / 3-57 中文女声 / 58-102 中文男声。
+            // 中文必须用 sid >= 3，否则会落到英文音色上——对纯中文会产出 NaN/空音频。
+            val zhSid = if (speakers > 54) 3 else 0
+            val enSid = 0
+            fun time(text: String, sid: Int): Triple<Long, Int, Double> {
+                synth(engine, text, sid)                  // 预热
                 val t0 = System.currentTimeMillis()
-                val p = synth(engine, text, 0)
+                val p = synth(engine, text, sid)
                 val ms = System.currentTimeMillis() - t0
+                if (p.isEmpty()) return Triple(ms, 0, Double.NaN)
                 val audioSec = p.size.toDouble() / sr
                 return Triple(ms, p.size, ms / 1000.0 / audioSec)
             }
 
-            val (zhMs, zhN, zhRtf) = time(zh)
-            val (enMs, enN, enRtf) = time(en)
+            val (zhMs, zhN, zhRtf) = time(zh, zhSid)
+            val (enMs, enN, enRtf) = time(en, enSid)
+            AppLog.i(TAG, "$name 使用 sid: ZH=$zhSid EN=$enSid（共 $speakers 音色）")
             val zhOk = hasAudio(zhN, sr)
             val enOk = hasAudio(enN, sr)
 
@@ -174,10 +229,19 @@ object TtsBench {
         val a = tts.generate(text, sid, 1.0f)
         val f = a.samples
         var peak = 0f
-        for (v in f) { val absV = abs(v); if (absV > peak) peak = absV }
-        val gain = if (peak > 0f) 0.95f / peak else 1f
+        var bad = 0
+        for (v in f) {
+            if (v.isNaN() || v.isInfinite()) { bad++; continue }
+            val absV = abs(v); if (absV > peak) peak = absV
+        }
+        // 全 NaN/峰值异常时不要硬转：roundToInt(NaN) 会抛 IllegalArgumentException
+        // 并把整轮评测打断。这里显式短路，让上层看到"空音频"而不是崩溃。
+        if (peak <= 0f || bad > f.size / 4) return ShortArray(0)
+        val gain = 0.95f / peak
         return ShortArray(f.size) {
-            (f[it] * gain * 32767f).roundToInt().coerceIn(-32768, 32767).toShort()
+            val v = f[it]
+            if (v.isNaN() || v.isInfinite()) 0
+            else (v * gain * 32767f).roundToInt().coerceIn(-32768, 32767).toShort()
         }
     }
 
