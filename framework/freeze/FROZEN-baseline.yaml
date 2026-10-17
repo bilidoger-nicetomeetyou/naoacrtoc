@@ -71,6 +71,29 @@ frozen:
       - NDK 29.x，CMake 3.31.6
     gates: [G-00-001, G-00-002]
 
+  - id: F-13
+    title: 推理路径性能义务
+    source_adr: ADR-012
+    status: ACTIVE
+    clauses:
+      - prefill 必须启用 KV 前缀缓存复用，禁止重算相同前缀
+      - batch 的 logits 只对最后一个 token 打开
+      - 前台服务启动必须执行预热 prefill
+      - prefill 与 generate 的线程数分别测量、分别取值
+      - 推理路径门禁必须同时给出 prefill 与 generate 两个数字
+    gates: [G-08-001, G-08-002, G-08-003]
+    measured_on: 一加5T / 骁龙835
+
+  - id: F-14
+    title: 推理热路径接线要求
+    source_adr: ADR-012
+    status: ACTIVE
+    clauses:
+      - LlmPort.chat 的 token 回调必须真正驱动下游流，禁止只累积
+      - 原生非挂起回调与挂起下游之间必须用 Channel 桥接，禁止回调内阻塞
+      - 端到端链路必须有可自动复现的注入音频门禁，不得依赖真人说话
+    gates: [G-08-003, G-08-004]
+
   - id: F-11
     title: 延迟优化义务
     source_adr: ADR-011

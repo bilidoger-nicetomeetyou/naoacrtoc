@@ -105,6 +105,25 @@
 | G-07-002 | 句级流水线降低首句等待 | 3 句串行 8393ms → 流水 **1382ms**（降 84%，6×） | **PASS** |
 | G-07-003 | 流水线不降低总吞吐 | 串行 8393ms vs 流水全量 3775ms | **PASS** |
 
+### G-08 接线与 prefill 优化（ADR-012 引入）
+
+| 编号 | 断言 | 实测 | 结果 |
+|---|---|---|---|
+| G-08-001 | 第 2 轮 prefill < 第 1 轮 0.7 倍 | 1294ms → 562ms（0.43×） | **PASS** |
+| G-08-002 | 预热后首轮 prefill < 800ms | **520ms** | **PASS** |
+| G-08-003 | 端到端首音频延迟 < 4000ms | **3384ms**（前 6930ms） | **PASS** |
+| G-08-004 | KV 复用后多轮答案无串味 | 4 轮上下文连贯（人工核对） | **PASS** |
+
+复现命令（全部单条adb，无真人参与）：
+
+```bash
+D=d5b395cf
+adb -s $D install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s $D shell am start -n com.naoacrtoc.app/.MainActivity --ez kvprobe true       # G-08-001/004
+adb -s $D shell am start -n com.naoacrtoc.app/.MainActivity --ez convinject true   # G-08-002/003
+adb -s $D logcat -d | grep -E "KvProbe|InjectConv|LlamaPort"
+```
+
 线程数扫描（LLM）：
 
 | nThreads | prefill | 生成 |

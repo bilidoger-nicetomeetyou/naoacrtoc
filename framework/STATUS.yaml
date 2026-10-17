@@ -104,6 +104,20 @@ milestones:
       - Kokoro RTF 7.66 判定不可用并降级 [G-06-003]
       - ASR RTF 0.15 [G-06-004]
 
+  - id: PROJECT-008
+    title: LlmPort 接线与 prefill 优化（ADR-012）
+    state: DELIVERED
+    gates_total: 4
+    gates_pass: 4
+    gates_notrun: 0
+    done:
+      - LlamaLlmPort 接线 + 端到端实时循环 [F-14]
+      - logits 只算最后一个: 1577→1196ms
+      - KV 前缀缓存: 1294→562ms
+      - 启动预热: 首轮 3077→520ms
+      - 首音频延迟 6930→3384ms [G-08-003]
+    conclusion: prefill 曾是比 generate 大 3 倍的隐性瓶颈，三项优化后首轮即命中缓存
+
   - id: PROJECT-007
     title: 引擎横评与延迟优化（ADR-010 / ADR-011）
     state: DELIVERED
@@ -134,8 +148,8 @@ milestones:
     gates_notrun: 5
 
 totals:
-  gates_total: 44
-  gates_pass: 31
+  gates_total: 48
+  gates_pass: 35
   gates_notrun: 13
   gates_failed: 0
   injection_checks: 2
@@ -173,7 +187,8 @@ known_traps:
 
 open_risks: [R-07, R-08, R-09, R-10, R-11, R-13]
 external_blockers: [R-14]  # sherpa-onnx Kokoro int8 全 NaN（上游 issue #1923/#2236）
+open_questions: [R-15]  # KleidiAI 对 Q4_K_M 空转，实测 Q4_0 仅快 5%
 closed_risks: [R-01, R-02, R-03, R-05, R-06, R-12]
 
 pending_adrs: [ADR-008, ADR-009]
-adopted_adrs: [ADR-010, ADR-011]
+adopted_adrs: [ADR-010, ADR-011, ADR-012]
