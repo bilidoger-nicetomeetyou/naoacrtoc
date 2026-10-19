@@ -134,26 +134,24 @@ class SherpaAsrEngine(
             for (s in pcm) mean += s.toDouble()
             mean /= pcm.size
 
-            // 输入增益归一化（实测必需）。
+            // 输入增益归一化 —— 这是「真人说话识别不出」的直接原因。
             //
-            // 现象：TTS 合成音频能被识别，真实麦克风音频一律返回空。
-            // 实测量级差异（同一台设备、同一模型）：
-            //   TTS 合成   rms ≈ 2000，peak ≈ 29000（接近满幅）
-            //   麦克风实录 rms ≈ 20，  peak ≈ 600（偏离满幅 ~100 倍）
-            // zipformer 的 fbank 在极低能量输入下特征退化 → 出不了字。
+            // AcousticLoopback 回环测试给出决定性对比（同一台设备、同一模型）：
+            //   回环（扬声器→麦克风）: peak=18292 rms=3060 → 逐字识别成功
+            //   真人轻声实录:peak=153  rms=9.8   → 识别为空
+            // 差距 120 倍以上。zipformer 的 fbank 在这种低能量输入下特征退化。
             //
-            // 处理：先去掉直流，再按峰值把信号拉到 TARGET_PEAK 附近。
-            // 只在峰值**低于**目标时放大，避免把已经满幅的 TTS 音频削顶。
-            var peak = 0.0
-            for (x in pcm) {
-                val v = (x - mean).let { if (it < 0) -it else it }.toDouble()
-                if (v > peak) peak = v
+            // 原实现用固定上限 MAX_GAIN=40，实测需要 128~193 倍 —— 不够，
+            // 所以轻声说话始终识别不出来。
+            //
+            // 现在改为**按底噪自适应**：
+            //   取信号的低分位当底噪（避开人声本身），要求人声段至少高出
+            //   底噪 MIN_SNR_DB，并用分位数估计的「人声能量」决定增益，
+            //   而不是只看峰值 —— 峰值会被偶发爆音带偏，导致增益算得过小。
+            val (gain, why) = computeGain(pcm, mean)
+            if (gain != 1.0) {
+                AppLog.i(TAG, "输入增益 ${"%.1f".format(gain)}× ($why) peak=${peakOf(pcm)}")
             }
-            val gain = when {
-                peak < 1.0 -> 1.0                       // 静音，不放大噪声
-                peak < TARGET_PEAK -> TARGET_PEAK / peak // 小声 → 拉上来
-                else -> 1.0                              // 已够大 → 不动
-            }.coerceAtMost(MAX_GAIN)
 
             for (i in pcm.indices) {
                 out[i] = (((pcm[i] - mean) * gain) / 32768.0).toFloat()
@@ -165,7 +163,65 @@ class SherpaAsrEngine(
         /** 目标峰值（相对满幅）。取 0.6 留足余量，避免增益后削顶 */
         private const val TARGET_PEAK = 0.6 * 32768.0
 
-        /** 最大放大倍数，防止极端静音时把底噪放大成噪声海 */
-        private const val MAX_GAIN = 40.0
+        /** 最大放大倍数：防止极端静音时把底噪放大成噪声海 */
+        private const val MAX_GAIN = 400.0
+
+        /** 要求人声段至少高出底噪的倍数（按能量平方比） */
+        private const val MIN_SNR = 12.0
+
+        private fun peakOf(p: ShortArray): Int {
+            var m = 0
+            for (v in p) { val a = kotlin.math.abs(v.toInt()); if (a > m) m = a }
+            return m
+        }
+
+        /**
+         * 按底噪自适应计算增益。
+         *
+         * 用「人声能量分位数」而非峰值：峰值易被爆音带偏，
+         * 而稳态的人声会让峰值和 RMS 同量级，用分位数更稳。
+         */
+        private fun computeGain(pcm: ShortArray, mean: Double): Pair<Double, String> {
+            if (pcm.isEmpty()) return 1.0 to "空输入"
+            // 20ms 帧的 RMS，取分位数
+            val frame = 320
+            val frames = ArrayList<Double>(pcm.size / frame + 1)
+            var i = 0
+            while (i + frame <= pcm.size) {
+                var acc = 0.0
+                for (k in i until i + frame) {
+                    val d = pcm[k] - mean
+                    acc += d * d
+                }
+                frames.add(kotlin.math.sqrt(acc / frame))
+                i += frame
+            }
+            if (frames.size < 5) {
+                // 太短，退回峰值法
+                var peak = 0.0
+                for (x in pcm) {
+                    val d = (x - mean).let { if (it < 0) -it else it }.toDouble()
+                    if (d > peak) peak = d
+                }
+                if (peak < 1.0) return 1.0 to "静音"
+                val g = (TARGET_PEAK / peak).coerceAtMost(MAX_GAIN)
+                return g to "短输入，按峰值"
+            }
+            val sorted = frames.sorted()
+            fun pct(p: Double) = sorted[(sorted.size * p).toInt().coerceIn(0, sorted.size - 1)]
+            val noise = pct(0.20).coerceAtLeast(0.5)   // 底噪：20 分位
+            val voice = pct(0.90)                      // 人声：90 分位
+            if (voice < MIN_SNR * noise) {
+                // 信噪比不足：按底噪抬高到目标信噪比
+                val want = MIN_SNR * noise * 4
+                val g = (want / voice).coerceAtMost(MAX_GAIN)
+                return g to "信噪比不足(voice=${"%.0f".format(voice)} noise=${"%.0f".format(noise)})"
+            }
+            val peak = peakOf(pcm).toDouble()
+            return when {
+                peak < TARGET_PEAK -> (TARGET_PEAK / peak).coerceAtMost(MAX_GAIN) to "峰值偏低"
+                else -> 1.0 to "电平正常"
+            }
+        }
     }
 }

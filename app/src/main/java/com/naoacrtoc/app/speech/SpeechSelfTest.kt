@@ -49,9 +49,20 @@ object SpeechSelfTest {
     fun root(ctx: Context): File {
         val external = ctx.getExternalFilesDir(null)?.let { File(it, "models") }
         val internal = ModelInstaller.internalRoot(ctx)
-        if (external != null && external.isDirectory && external.list()?.isNotEmpty() == true) return external
-        if (internal.isDirectory && internal.list()?.isNotEmpty() == true) return internal
+        // 判据必须是「**有模型子目录**」，而不是「目录非空」。
+        // 实测缺陷：外部目录里只放了一个测试用的 inject/xxx.wav，
+        // 目录非空判断就成立 → 解析到外部 → 但外部没有模型 →
+        // 报 ModelMissingException，而内部目录里明明装好了全套模型。
+        if (hasModels(external)) return external!!
+        if (hasModels(internal)) return internal
         return external ?: internal
+    }
+
+    /** 该目录是否含可用的模型（至少 asr/ 或 llm/ 子目录） */
+    private fun hasModels(dir: File?): Boolean {
+        if (dir == null || !dir.isDirectory) return false
+        return File(dir, "asr").isDirectory || File(dir, "llm").isDirectory ||
+            File(dir, "tts").isDirectory
     }
 
     /** 自检前确保目录树存在（应用创建的目录属主正确，shell 才能推送进去） */

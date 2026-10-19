@@ -157,6 +157,13 @@ class MainActivity : ComponentActivity() {
         }
 
         // 仅 Debug 构建：悬浮窗生命周期压力测试（复现「点几下 → 黑屏」）
+        // 仅 Debug 构建：声学回环测试（手机自播自录，判定 ASR 对真实录音是否可用）
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez loopback true
+        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("loopback", false) == true) {
+            val say = intent?.getStringExtra("say") ?: "你好你叫什么名字"
+            lifecycleScope.launch { com.naoacrtoc.app.speech.AcousticLoopback.run(this@MainActivity, say) }
+        }
+
         // 仅 Debug 构建：VAD 阈值实测校准（不再猜阈值）
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez vadcal true
         if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("vadcal", false) == true) {
