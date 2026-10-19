@@ -166,14 +166,18 @@ object PetLoop {
                     // 主增益停在 -inf dB —— 即「写入成功但数学无声」；
                     // 持有焦点的轨道被框架补到流音量（实测 -20dB，可闻）。
                     player.requestFocus(activity)
-                    val t = player.beginStream(sr)
+                    // 升采样到 16k（避开 OnePlus 8k DIRECT 路由，见 PcmResample）
+                    val upSr = if (sr <= 16000) 16000 else sr
+                    val up = com.naoacrtoc.core.util.PcmResample.linearShort(merged, sr, upSr)
+                    val t = player.beginStream(upSr)
                     track = t
-                    t.write(merged, 0, merged.size)
+                    t.write(up, 0, up.size)
+                    player.kick()
                     pending.clear()
-                    playedBytes += merged.size * 2
-                    Log.i(TAG, "PETLOOP 第${sentenceCount}句 已写入AudioTrack ${merged.size}样本 [${s.take(20)}]")
+                    playedBytes += up.size * 2
+                    Log.i(TAG, "PETLOOP 第${sentenceCount}句 已写入AudioTrack ${up.size}样本(${upSr}Hz) [${s.take(20)}]")
                     // 等播完再放下一句，避免叠音
-                    delay(merged.size * 1000L / sr)
+                    delay(up.size * 1000L / upSr)
                     player.stop()
                     player.releaseFocus(activity)
                     track = null

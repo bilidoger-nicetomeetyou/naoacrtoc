@@ -160,6 +160,9 @@ class ConversationEngine(
         }
     }
 
+    /** 判定说完后额外录制的尾部静音（给 zipformer 判断句子边界用） */
+    private val TAIL_SILENCE_MS = 400L
+
     private suspend fun runSession(injected: String? = null) {
         val asrEngine = asr ?: run { setState(PetState.ERROR); return }
         val ttsEngine = tts ?: run { setState(PetState.ERROR); return }
@@ -374,29 +377,60 @@ class ConversationEngine(
      * 流式合成并播放：首块音频一到就开始播（F-11）。
      * rawTts 为空时回退到阻塞式播放。
      */
+    /**
+     * 合成并播放一句回答（STATIC 模式：整句合成 → 一次性播放）。
+     *
+     * ## 为什么不用流式首播（实测 2026-10-19 一加5T）
+     *  AudioTrack「play() 后立即/稍后写数据 + 缓冲非满」的流式轨道,
+     *  在该机 AudioFlinger 会以 **BUFFER TIMEOUT** 被踢出活跃列表
+     *  （AudioFlinger: BUFFER TIMEOUT: remove(N) from active list），
+     *  播放头恒 0 → 用户整个句无声。已验证：
+     *   - STATIC（先写满缓冲再 play）在本机所有姿势下物理发声；
+     *   - STREAM 停滞率在生产姿势（后台+悬浮窗）接近 100%。
+     *  代价 = 每句等合成完成再播（首音频延迟 +0.5~1s），可靠性换取。
+     */
     private suspend fun synthesizeAndPlay(
         engine: TtsEngine,
         raw: com.k2fsa.sherpa.onnx.OfflineTts?,
         sentence: String,
     ) = withContext(Dispatchers.IO) {
         setState(PetState.SPEAKING)
-        // 播放前申请音频焦点：被其他应用占着焦点时 AudioTrack 会
-        // 「收到帧但不发声」（实测现象之一）
+        // 播放前申请音频焦点
         player.requestFocus(context)
         try {
             if (raw != null && engine is SherpaVitsTtsEngine) {
+                val chunks = ArrayList<ShortArray>(16)
+                var rawSr = SherpaVitsTtsEngine.SAMPLE_RATE
+                val outSr = if (rawSr <= 16000) 16000 else rawSr
                 StreamingSynthesizer(raw).synthesize(
                     text = sentence,
                     sid = 0,
                     speed = 1.0f,
-                    onFirstChunk = { chunk, sr -> beginAndFeed(chunk, sr) },
-                    onChunk = { chunk, _ -> appendToTrack(chunk) },
+                    onFirstChunk = { chunk, sr ->
+                        rawSr = sr
+                        chunks.add(toShort(com.naoacrtoc.core.util.PcmResample.linearFloat(chunk, sr, outSr)))
+                    },
+                    onChunk = { chunk, sr ->
+                        chunks.add(toShort(com.naoacrtoc.core.util.PcmResample.linearFloat(chunk, sr, outSr)))
+                    },
                 )
-                finishTrack()
+                val merged = mergeShort(chunks)
+                if (merged.isEmpty()) {
+                    AppLog.w(TAG, "TTS 返回空音频: [$sentence]")
+                    return@withContext
+                }
+                AppLog.i(TAG, "TTS 合成完成: ${merged.size}样本 @$outSr")
+                player.play(merged, outSr)
+                kotlinx.coroutines.delay(merged.size * 1000L / outSr)
+                player.stop()
             } else {
                 val pcm = engine.synthesize(sentence, null)
-                player.play(pcm, sampleRateOf(engine))
-                kotlinx.coroutines.delay(pcm.size * 1000L / sampleRateOf(engine))
+                val rawSr = sampleRateOf(engine)
+                val outSr = if (rawSr <= 16000) 16000 else rawSr
+                val up = com.naoacrtoc.core.util.PcmResample.linearShort(pcm, rawSr, outSr)
+                player.play(up, outSr)
+                kotlinx.coroutines.delay(up.size * 1000L / outSr)
+                player.stop()
             }
         } catch (e: Throwable) {
             AppLog.e(TAG, "TTS 失败: ${e.message}")
@@ -405,78 +439,6 @@ class ConversationEngine(
         }
     }
 
-    private var currentTrack: android.media.AudioTrack? = null
-    private var playedFrames = 0
-
-    /** 判定说完后额外录制的尾部静音（给 zipformer 判断句子边界用） */
-    private val TAIL_SILENCE_MS = 400L
-    private var pendingChunks = ArrayList<ShortArray>(8)
-
-    private fun beginAndFeed(chunk: FloatArray, sr: Int) {
-        val t = player.beginStream(sr)
-        currentTrack = t
-        pendingChunks.clear()
-        val pcm = toShort(chunk)
-        playedFrames += pcm.size
-        AppLog.i(
-            TAG,
-            "开始播放: sr=$sr 首块=${pcm.size}样本 state=${t.state} " +
-                "playState=${t.playState} peak=${peakOf(pcm)}",
-        )
-        pendingChunks.add(pcm)
-        flushPending(t)
-    }
-
-    private fun appendToTrack(chunk: FloatArray) {
-        val t = currentTrack ?: return
-        pendingChunks.add(toShort(chunk))
-        flushPending(t)
-    }
-
-    private fun flushPending(t: android.media.AudioTrack) {
-        if (pendingChunks.isEmpty()) return
-        val pcm = pendingChunks.removeAt(0)
-        if (pcm.isNotEmpty()) {
-            val n = t.write(pcm, 0, pcm.size)
-            AppLog.i(TAG, "写入 AudioTrack ${pcm.size} 样本 → 返回 $n state=${t.state} playState=${t.playState}")
-        }
-    }
-
-    private fun peakOf(p: ShortArray): Int {
-        var m = 0
-        for (v in p) { val a = kotlin.math.abs(v.toInt()); if (a > m) m = a }
-        return m
-    }
-
-    private fun finishTrack() {
-        val t = currentTrack ?: return
-        while (pendingChunks.isNotEmpty()) flushPending(t)
-        // 等播放头走完「实际写入的帧数」，而不是缓冲区总大小。
-        //
-        // 实测缺陷：原来等 `head >= bufferSizeInFrames`（32768），
-        // 但实际只写入了 ~28.6k 帧 —— 条件永远不满足，
-        // **每次都空等 20 秒超时**（日志上表现为写入完成后恒定 ~21.7s 才返回）。
-        // 超时后 stop() 立即释放轨道，用户听到的是被截断的声音或无声。
-        val writtenFrames = playedFrames
-        var waited = 0
-        var lastHead = -1
-        while (t.playbackHeadPosition < writtenFrames && waited < 20_000) {
-            Thread.sleep(20); waited += 20
-            val head = t.playbackHeadPosition
-            if (head != lastHead && waited % 500 == 0) {
-                AppLog.i(TAG, "播放头: $head/$writtenFrames (${waited}ms)")
-                lastHead = head
-            }
-        }
-        val finalHead = t.playbackHeadPosition
-        AppLog.i(
-            TAG,
-            "播放收尾: head=$finalHead/$writtenFrames 等待=${waited}ms " +
-                if (finalHead >= writtenFrames) "（正常走完）" else "（**超时未走完 → 播放头停滞**）",
-        )
-        player.stop()
-        currentTrack = null
-    }
 
     private fun toShort(f: FloatArray): ShortArray {
         var peak = 0f
@@ -487,6 +449,16 @@ class ConversationEngine(
         }
     }
 
+    /** 多块 PCM 拼接（STATIC 全句播放用） */
+    private fun mergeShort(chunks: List<ShortArray>): ShortArray {
+        val total = chunks.sumOf { it.size }
+        if (total == 0) return ShortArray(0)
+        val out = ShortArray(total)
+        var off = 0
+        for (c in chunks) { c.copyInto(out, off); off += c.size }
+        return out
+    }
+
     private fun sampleRateOf(engine: TtsEngine): Int =
         if (engine is SherpaVitsTtsEngine) SherpaVitsTtsEngine.SAMPLE_RATE
         else SherpaKokoroTtsEngine.SAMPLE_RATE
@@ -495,7 +467,6 @@ class ConversationEngine(
     fun abort() {
         llm?.abort()
         player.stop()
-        currentTrack = null
         sessionJob?.cancel()
         // 立刻停采集，不能等协程取消生效（协程可能卡在 read 里）
         mic.stop()

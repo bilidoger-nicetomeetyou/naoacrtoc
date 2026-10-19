@@ -223,3 +223,42 @@ adb shell am start -n com.naoacrtoc.app/.MainActivity --ez pet_autostart true --
 ```
 `ConversationEngine.startWithText` 跳过录音/ASR 直接进 LLM→TTS→播放，
 `PetService` 的注入探针会等预加载完成再跑。
+
+
+## 播放终极结论（2026-10-19）：TTS 一律 STATIC 全句播放，流式首播在本机不可靠
+
+**OnePlus 5T AudioFlinger 实测**：AudioTrack `start()` 后 ~1.0s 若播放头仍为 0，
+flinger 会把该轨道踢出活跃列表：
+```
+AudioFlinger: BUFFER TIMEOUT: remove(N) from active list on thread AudioOut_1D
+APM_AudioPolicyManager: stopOutput() ...
+```
+- 该轨道此后**永远无声**（写入成功、playState=PLAYING、head=0 直到 20s 超时）。
+- 生产姿势（app 后台 + 悬浮窗）下停滞率实测 ~100%；前台探针路径 ~30%。
+- 与 CONTIONT_TYPE/采样率无关（8k/16k、MUSIC/SPEECH 均复现）。
+- 未解开的 OEM 内部混杂（VR mode / deep-buffer 路由时序），放弃流式首播。
+
+**现行方案**（ConversationEngine.synthesizeAndPlay）：
+1. StreamingSynthesizer 全句合成（回调只是收集 16k 上采样 PCM）
+2. `player.play(merged, 16000)`（MODE_STATIC：先写满缓冲再 start）
+3. `delay(时长)` 后 stop —— 取消安全（delay 是协作式的，barge-in 可中断）
+
+**回环验证链**（必须 MIC 拾到才算数，其它证据一律不算）：
+- AcousticLoopback 已改为走 `player.play`（STATIC）路径；
+  前台/后台（HOME）均 PASS（peak≈22000，逐字识别）。
+- 生产注入 ×4：`TTS 合成完成: n样本 @16000 → 回答`，全部正常出声。
+- G-10-001..006 回归 PASS。
+
+**代码要点**
+- `VoicePlayer.beginStream` 不再内部 `play()`（空轨道 start 是 BUFFER TIMEOUT 诱因），
+  改为数据写入后 `kick()`（城市间保留给探针用）。
+- 流式探测断言（保留在 finishTrack 里删除前的日志）：播放头/写入返回值/收尾。
+- `PcmResample`（core/util）：VITS 8k → 16k，绕开 8kHz DIRECT 线程匹配
+  （AUDIO_DEVICE_NONE DIRECT 线程会把 8k 轨道黑掉）。
+
+**探针注册**（全部 BuildConfig.DEBUG）：
+```bash
+adb shell am start -n com.naoacrtoc.app/.MainActivity --ez pet_autostart true --es petsay "文本"
+# 注意：必须冷启动（force-stop 后 am start）。对已运行 Activity 的 am start
+# 只会 onNewIntent，探针代码在 onCreate 读 intent，不会触发。
+```

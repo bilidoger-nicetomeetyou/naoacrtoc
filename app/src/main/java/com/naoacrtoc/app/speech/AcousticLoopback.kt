@@ -108,8 +108,8 @@ object AcousticLoopback {
             // 「生产路径是否物理发声」，而不是探针自建路径。
             val vp = com.naoacrtoc.app.audio.VoicePlayer()
             vp.requestFocus(activity)
-            val track = vp.beginStream(SR)
-            track.write(playback, 0, playback.size)
+            // 走 STATIC（player.play）路径，验证 ConversationEngine 兜底重播的发声表现
+            vp.play(playback, SR)
             Thread.sleep(playback.size * 1000L / SR + 600)   // 播完 + 尾巴
 
             recording.set(false)

@@ -117,8 +117,11 @@ class InjectedConversation(
                     val synthMs = System.currentTimeMillis() - st
                     synthTotalMs += synthMs
                     val merged = merge(chunks, stream)
+                    // 升采样到 16k（避开 OnePlus 8k DIRECT 路由，见 PcmResample）
+                    val upSr = if (sr <= 16000) 16000 else sr
+                    val up = com.naoacrtoc.core.util.PcmResample.linearShort(merged, sr, upSr)
                     playedSamples += merged.size
-                    player.play(merged, sr)
+                    player.play(up, upSr)
                     AppLog.i(
                         TAG,
                         "  ▸ 第${sentenceCount.get()}句 合成 ${synthMs}ms 音频 ${"%.2f".format(merged.size / sr.toDouble())}s " +

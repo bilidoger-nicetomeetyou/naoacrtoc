@@ -110,6 +110,8 @@ class VoicePlayer {
 
     private var track: AudioTrack? = null
     private val playing = AtomicBoolean(false)
+    /** 是否已 kick 过（AudioTrack.start 只应在首块数据入缓冲后调用一次） */
+    private val started = AtomicBoolean(false)
 
     /** 音频焦点请求句柄（API 26+） */
     private var focusRequest: android.media.AudioFocusRequest? = null
@@ -198,6 +200,8 @@ class VoicePlayer {
 
     /**
      * 流式播放：创建轨道后可以多次 [append]，配合合成回调实现边合成边播。
+     *
+     * **必须先写数据、后 [kick] 启动**（见 kick 注释）——不能在这里 play()。
      */
     @SuppressLint("MissingPermission")
     fun beginStream(sampleRate: Int): AudioTrack {
@@ -220,14 +224,32 @@ class VoicePlayer {
             .setBufferSizeInBytes(64 * 1024)
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
-        t.play()
+        // 注意：不在此处 play()。空轨道上 start() 会让 AudioFlinger 把轨道
+        // 以 BUFFER TIMEOUT 踢出活跃列表（实测日志：
+        //   AudioFlinger: BUFFER TIMEOUT: remove(159) from active list
+        // 且该轨道在 flinger 侧从未获得音量（G dB -inf）→ 播放头永远为 0）。
         track = t
-        playing.set(true)
+        started.set(false)
         return t
     }
 
+    /**
+     * 在第一块数据写入 AudioTrack 缓冲后调用，真正 start 播放。
+     * 「先填缓冲、再 start」是所有主流播放器的做法，
+     * 能避开 OEM AudioFlinger 的 BUFFER TIMEOUT 淘汰机制。
+     */
+    fun kick() {
+        val t = track ?: return
+        if (started.compareAndSet(false, true)) {
+            runCatching { t.play() }
+                .onFailure { com.naoacrtoc.core.util.AppLog.w(TAG, "kick 失败: ${it.message}") }
+        }
+        playing.set(true)
+    }
+
     fun stop() {
-        if (!playing.getAndSet(false)) return
+        playing.set(false)
+        started.set(false)
         runCatching {
             track?.stop()
             track?.release()
