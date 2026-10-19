@@ -258,6 +258,25 @@ class PetService : LifecycleService() {
      * 再尝试转发给管道。管道没接上也要让用户看得见。
      */
     private fun handlePetTap() {
+        // 权限自愈：pm clear 会撤销 RECORD_AUDIO；被撤销后点击宠物会
+        // 「录音 0 秒即结束、无任何反馈」。这里显式检测并拉起
+        // MainActivity 申请权限（本服务是前台服务 + 可见悬浮窗，
+        // 属后台启动 Activity 的豁免场景；实测可用——见 20:54 现场日志修复）。
+        if (!hasMicPermission()) {
+            Log.w(TAG, "缺少录音权限，拉起权限申请")
+            Toast.makeText(this, R.string.need_mic_permission, Toast.LENGTH_LONG).show()
+            runCatching {
+                startActivity(
+                    Intent(this, com.naoacrtoc.app.MainActivity::class.java)
+                        .addFlags(
+                            android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                                or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                        ),
+                )
+            }
+            return
+        }
+
         // 点击语义：**推一下说话**（push-to-talk）
         //   IDLE   → 开始一轮完整对话（录音 → 识别 → 回答 → 朗读）
         //   其它态 → 打断，回到待机（barge-in）
@@ -347,6 +366,11 @@ class PetService : LifecycleService() {
             conversation?.startWithText(text)
         }
     }
+
+    private fun hasMicPermission(): Boolean =
+        androidx.core.content.ContextCompat.checkSelfPermission(
+            this, android.Manifest.permission.RECORD_AUDIO,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
     /** 幂等初始化对话引擎（供点击与注入路径共用） */
     private suspend fun ensureConversationReady(): Boolean =

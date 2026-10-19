@@ -12,6 +12,7 @@
     <string name="pet_loading">⏳ 正在加载模型…</string>
     <string name="pet_tapped">🐱 喵！</string>
     <string name="pet_tapped_off">😴 待机</string>
+    <string name="need_mic_permission">🎤 需要麦克风权限（清除数据后要先授权）</string>
 
     <string name="notif_channel">桌面宠物常驻</string>
     <string name="notif_title">桌面宠物运行中</string>

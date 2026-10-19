@@ -51,17 +51,54 @@ class MainActivity : ComponentActivity() {
     private val micLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             hasMic = granted
+            // 授权成功 → 继续原本「启动即开宠物 + 转后台」的启动链
+            // （pm clear 会撤销 RECORD_AUDIO，这时自动启动链会在权限这里断掉）
+            if (granted && Settings.canDrawOverlays(this) && !PetService.isRunning.value) {
+                autoStartPet()
+            }
         }
 
     override fun onResume() {
         super.onResume()
         // 从「悬浮窗权限」设置页返回时补启动（首次进入时还没权限）
         val overlayNow = Settings.canDrawOverlays(this)
-        if (overlayNow && !hasOverlay) {
-            hasOverlay = true
+        val micNow = checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (micNow && !hasMic) {
+            hasMic = true
+        }
+        if (hasOverlay != overlayNow) hasOverlay = overlayNow
+        // 权限补齐后补启动宠物（照应 pm clear / 设置页手动授权两条路径）
+        if (overlayNow && micNow && !PetService.isRunning.value) {
             autoStartPet()
+            return
+        }
+        // 麦克风仍缺：重新发起授权请求。
+        // 实测：权限对话框无人响应 ~15s 会被系统收回，用户回到应用缩略图后
+        // 不在点应用就没第二次机会了 —— 必须在 onResume 重拉。
+        // 节流 5s，防止系统在授权对话框一闪而过时反复弹窗。
+        if (overlayNow && !micNow && !PetService.isRunning.value) {
+            ensureMicGranted()
         }
     }
+
+    /**
+     * 发起麦克风授权（带 5s 节流）。
+     *
+     * 【实测缺陷】onCreate 与紧随的 onResume 都会走到这里，
+     * 连发两次 RequestPermission 会让第二个请求顶掉第一个，
+     * 对话框直接消失（权限留下未授权状态）—— 节流是必须的。
+     */
+    private fun ensureMicGranted() {
+        if (hasMic) return
+        val now = System.currentTimeMillis()
+        if (now - lastPermissionPromptMs < PERMISSION_PROMPT_THROTTLE_MS) return
+        lastPermissionPromptMs = now
+        micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    private var lastPermissionPromptMs = 0L
+    private val PERMISSION_PROMPT_THROTTLE_MS = 5_000L
 
     /**
      * 自动启动桌面宠物。
@@ -99,8 +136,13 @@ class MainActivity : ComponentActivity() {
         // 启动即开启桌面宠物：授予了悬浮窗权限就自动起服务，
         // 服务内部会后台预加载模型（PetService.startPreloading）。
         // 没有权限时先跳系统设置让用户开，回来后 onResume 再自动启动。
+        // 【实测缺陷】pm clear（清除数据）会**同时撤销 RECORD_AUDIO 与
+        // SYSTEM_ALERT_WINDOW**。只检查悬浮窗会让应用在无麦克风权限时
+        // 照常启动 → 点击宠物后录音 0 秒即失败，用户看到「一直待机、
+        // 点击没反应」。这里麦克风缺失时先申请，授权走 launcher 回调。
         if (hasOverlay && !PetService.isRunning.value) {
-            autoStartPet()
+            if (hasMic) autoStartPet()
+            else ensureMicGranted()
         }
 
         // 仅 Debug 构建：门禁 G-02 的机器可测入口
