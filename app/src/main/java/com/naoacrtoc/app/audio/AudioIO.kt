@@ -1,6 +1,7 @@
 package com.naoacrtoc.app.audio
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
@@ -109,6 +110,61 @@ class VoicePlayer {
 
     private var track: AudioTrack? = null
     private val playing = AtomicBoolean(false)
+
+    /** 音频焦点请求句柄（API 26+） */
+    private var focusRequest: android.media.AudioFocusRequest? = null
+
+    /**
+     * 请求音频焦点。
+     *
+     * 必须显式申请：若其他应用（音乐/视频/通话）持有焦点，
+     * AudioTrack 仍会「成功接收帧」（日志可见 frames delivered）
+     * 但**实际不发声** —— 实测「说话中但没有声音」的一种成因。
+     *
+     * @param context 任意 Context（用 applicationContext 避免泄漏）
+     */
+    fun requestFocus(context: Context) {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+            ?: return
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                val req = android.media.AudioFocusRequest.Builder(
+                    android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK,
+                )
+                    .setAudioAttributes(
+                        android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build(),
+                    )
+                    .setOnAudioFocusChangeListener { }
+                    .build()
+                focusRequest = req
+                am.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(
+                    null, android.media.AudioManager.STREAM_MUSIC,
+                    android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK,
+                )
+            }
+        } catch (e: Throwable) {
+            com.naoacrtoc.core.util.AppLog.w("VoicePlayer", "请求音频焦点失败: ${e.message}")
+        }
+    }
+
+    fun releaseFocus(context: Context) {
+        runCatching {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                focusRequest?.let { am.abandonAudioFocusRequest(it) }
+                focusRequest = null
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(null)
+            }
+        }
+    }
 
     val isPlaying: Boolean get() = playing.get()
 

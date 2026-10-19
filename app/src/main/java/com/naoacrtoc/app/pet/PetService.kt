@@ -32,6 +32,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -73,6 +74,9 @@ class PetService : LifecycleService() {
 
     /** 预热只做一次（AtomicBoolean：两个调用方都可能触发预热） */
     private val warmupDone = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** 引擎初始化互斥：保证同一时刻只构建一个 ConversationEngine */
+    private val initMutex = kotlinx.coroutines.sync.Mutex()
 
 
     /** 状态由 Service 持有，悬浮窗只是渲染器（F-01） */
@@ -317,19 +321,27 @@ class PetService : LifecycleService() {
     }
 
     /** 幂等初始化对话引擎（供点击与注入路径共用） */
-    private suspend fun ensureConversationReady(): Boolean {
-        conversation?.let { return true }
-        val engine = ConversationEngine(
-            context = applicationContext,
-            scope = convScope,
-            onState = { st -> onPipelineState(st) },
-            onHeard = { text -> Log.i(TAG, "听到: [$text]") },
-            onAnswer = { text -> Log.i(TAG, "回答: [$text]") },
-        )
-        if (!engine.init()) return false
-        conversation = engine
-        return true
-    }
+    private suspend fun ensureConversationReady(): Boolean =
+        initMutex.withLock {
+            // 必须在锁内做「检查 → 加载 → 赋值」，否则并发调用会各建一个引擎。
+            //
+            // 实测缺陷：原本是 `conversation?.let { return true }` 然后
+            // `engine.init()`（约 19 秒）最后才赋值。期间 conversation 仍为
+            // null，所有并发的点击/预加载调用都通过检查 →
+            // 实测一次点击启动了 3 个引擎（3 × ~1GB 内存），
+            // 彼此争用 sherpa/llama 原生资源，表现为「说话中但没声音」。
+            conversation?.let { return@withLock true }
+            val engine = ConversationEngine(
+                context = applicationContext,
+                scope = convScope,
+                onState = { st -> onPipelineState(st) },
+                onHeard = { text -> Log.i(TAG, "听到: [$text]") },
+                onAnswer = { text -> Log.i(TAG, "回答: [$text]") },
+            )
+            if (!engine.init()) return@withLock false
+            conversation = engine
+            true
+        }
 
     /** 幂等移除：重复调用、未挂载、窗口已死都不应抛异常 */
     private fun removePetWindow() {

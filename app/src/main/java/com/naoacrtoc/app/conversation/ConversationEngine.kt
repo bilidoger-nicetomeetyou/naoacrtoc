@@ -343,6 +343,9 @@ class ConversationEngine(
         sentence: String,
     ) = withContext(Dispatchers.IO) {
         setState(PetState.SPEAKING)
+        // 播放前申请音频焦点：被其他应用占着焦点时 AudioTrack 会
+        // 「收到帧但不发声」（实测现象之一）
+        player.requestFocus(context)
         try {
             if (raw != null && engine is SherpaVitsTtsEngine) {
                 StreamingSynthesizer(raw).synthesize(
@@ -360,17 +363,27 @@ class ConversationEngine(
             }
         } catch (e: Throwable) {
             AppLog.e(TAG, "TTS 失败: ${e.message}")
+        } finally {
+            player.releaseFocus(context)
         }
     }
 
     private var currentTrack: android.media.AudioTrack? = null
+    private var playedFrames = 0
     private var pendingChunks = ArrayList<ShortArray>(8)
 
     private fun beginAndFeed(chunk: FloatArray, sr: Int) {
         val t = player.beginStream(sr)
         currentTrack = t
         pendingChunks.clear()
-        pendingChunks.add(toShort(chunk))
+        val pcm = toShort(chunk)
+        playedFrames += pcm.size
+        AppLog.i(
+            TAG,
+            "开始播放: sr=$sr 首块=${pcm.size}样本 state=${t.state} " +
+                "playState=${t.playState} peak=${peakOf(pcm)}",
+        )
+        pendingChunks.add(pcm)
         flushPending(t)
     }
 
@@ -383,7 +396,16 @@ class ConversationEngine(
     private fun flushPending(t: android.media.AudioTrack) {
         if (pendingChunks.isEmpty()) return
         val pcm = pendingChunks.removeAt(0)
-        if (pcm.isNotEmpty()) t.write(pcm, 0, pcm.size)
+        if (pcm.isNotEmpty()) {
+            val n = t.write(pcm, 0, pcm.size)
+            AppLog.i(TAG, "写入 AudioTrack ${pcm.size} 样本 → 返回 $n state=${t.state} playState=${t.playState}")
+        }
+    }
+
+    private fun peakOf(p: ShortArray): Int {
+        var m = 0
+        for (v in p) { val a = kotlin.math.abs(v.toInt()); if (a > m) m = a }
+        return m
     }
 
     private fun finishTrack() {
