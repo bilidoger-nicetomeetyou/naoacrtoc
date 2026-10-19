@@ -202,6 +202,12 @@ class MainActivity : ComponentActivity() {
         }
 
         // 仅 Debug 构建：悬浮窗生命周期压力测试（复现「点几下 → 黑屏」）
+        // 仅 Debug 构建：小模型退化测试（首个 token 即 EOS → 空回答）
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez degenerate true
+        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("degenerate", false) == true) {
+            lifecycleScope.launch { com.naoacrtoc.app.speech.DegenerateProbe.run(applicationContext) }
+        }
+
         // 仅 Debug 构建：声学回环测试（手机自播自录，判定 ASR 对真实录音是否可用）
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez loopback true
         if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("loopback", false) == true) {

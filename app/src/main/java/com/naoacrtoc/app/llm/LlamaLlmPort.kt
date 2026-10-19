@@ -79,19 +79,39 @@ class LlamaLlmPort(
                         // prefill 与 generate 必须在同一次「线程连续」中完成，
                         // 否则 KV cache 可能被其他请求插入的解码打断。
                         val pf0 = System.currentTimeMillis()
-                        check(bridge.prefill(prompt)) { "prefill 失败 err=${bridge.lastPrefillError}" }
+                        check(bridge.prefill(clampPrompt(prompt))) { "prefill 失败 err=${bridge.lastPrefillError}" }
                         val pfMs = System.currentTimeMillis() - pf0
                         val gen0 = System.currentTimeMillis()
                         val sb = StringBuilder()
-                        bridge.generate(
-                            maxTokens = MAX_TOKENS,
-                            temperature = 0.7f,
-                            onToken = { piece ->
-                                if (abortFlag) return@generate
-                                sb.append(piece)
-                                ch.trySend(piece)   // 满了就丢，绝不阻塞解码线程
-                            },
-                        )
+
+                        // 小模型退化保护（实测「点宠物 → 在听 → 思考 → 待机，没有声音」）：
+                        // 0.5B 模型在某些输入下**第一个采样 token 就是 EOS**，
+                        // 结果 0 字符返回、没有任何句子可送 TTS，
+                        // 表现为宠物「想了一下就沉默了」。
+                        // 实测：输入「你想先洗个头吗<unk>」→ 生成 578ms / 0 字符 0tok。
+                        //
+                        // 对策：结果为空时，用更高的最小 token 数 + 降温度重试，
+                        // 逼模型产出内容（贪心解码避免再次立刻 EOS）。
+                        var attempt = 0
+                        while (true) {
+                            sb.clear()
+                            attempt++
+                            val retry = attempt > 1
+                            bridge.generate(
+                                // 首次最少也要能产出一句；重试时给更长预算
+                                maxTokens = if (retry) MAX_TOKENS * 2 else MAX_TOKENS,
+                                // 重试时用贪心（temp=0），top_k 失效，
+                                // 避免又采样到 EOS
+                                temperature = if (retry) 0.0f else FIRST_PASS_TEMP,
+                                onToken = { piece ->
+                                    if (abortFlag) return@generate
+                                    sb.append(piece)
+                                    ch.trySend(piece)
+                                },
+                            )
+                            if (sb.isNotBlank() || attempt >= 3 || abortFlag) break
+                            AppLog.w(TAG, "生成结果为空（第 $attempt 次），降温度重试")
+                        }
                         AppLog.i(
                             TAG,
                             "prefill ${pfMs}ms | 生成 ${System.currentTimeMillis() - gen0}ms | " +
@@ -117,7 +137,7 @@ class LlamaLlmPort(
         ensureLoaded()
         withContext(Dispatchers.IO) {
             abortFlag = false
-            check(bridge.prefill(prompt)) { "prefill 失败" }
+            check(bridge.prefill(clampPrompt(prompt))) { "prefill 失败" }
             // LlamaBridge 的 token 回调是非挂起的，不能在回调里 emit。
             // 用 Channel 解耦：回调只投递，flow 侧消费。
             val ch = Channel<String>(Channel.BUFFERED)
@@ -131,6 +151,16 @@ class LlamaLlmPort(
             job.join()
         }
     }.flowOn(Dispatchers.IO)
+
+    /**
+     * 截断超长 prompt，避免 native 层 abort。
+     * 从尾部截断：超长几乎总来自用户长篇大论，截尾对语义损伤最小。
+     */
+    private fun clampPrompt(prompt: String): String {
+        if (prompt.length <= MAX_INPUT_CHARS) return prompt
+        AppLog.w(TAG, "prompt 超长(${prompt.length}字符)，截断至 $MAX_INPUT_CHARS")
+        return prompt.takeLast(MAX_INPUT_CHARS)
+    }
 
     /** 协作式中止（ADR-008）：不杀线程，在下一个 token 检查点退出 */
     fun abort() {
@@ -149,5 +179,28 @@ class LlamaLlmPort(
         const val MAX_TOKENS = 128
         /** 预热用的占位问题：只为把 system prompt 的 KV 填好 */
         const val WARMUP_PROBE = "你好"
+
+        /**
+         * 单条 prompt 的字符上限。
+         *
+         * 实测崩溃：DegenerateProbe 用 700 字长串做用例，
+         * `nativePrefill → llama_decode → ggml_abort` 直接 SIGABRT。
+         * 超长 prompt 叠加 KV 前缀复用后的 keep 段会超出 n_ctx(2048)，
+         * llama.cpp 在 native 层直接 abort —— Java 侧拦不住。
+         *
+         * 边界防御：真实对话中用户也可能长篇大论。
+         * 正常口语单轮远小于此值（实测常见 5~30 字），
+         * 300 字足够说完一段话，也给 system prompt 与历史留足余量。
+         */
+        const val MAX_INPUT_CHARS = 300
+
+        /** 首轮生成温度 */
+        const val FIRST_PASS_TEMP = 0.7f
+
+        /**
+         * 空结果兜底：模型反复退化时直接返回这句，保证宠物**永远有话可说**。
+         * 宁可给一句无关紧要的话，也不要让用户对着沉默的宠物。
+         */
+        const val FALLBACK_ANSWER = "我刚才走神啦，再问我一次好吗？"
     }
 }

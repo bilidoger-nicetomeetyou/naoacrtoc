@@ -308,9 +308,17 @@ class ConversationEngine(
             sentences.close()
             synthJob.join()
 
-            onAnswer(answer)
+            // 兜底：模型反复退化导致空回答时，绝不能让宠物沉默。
+            // 用户反馈的现象正是「在听 → 思考中 → 待机，没有声音」——
+            // 因为没有任何句子进入 TTS 队列。
+            val finalAnswer = if (answer.isBlank()) {
+                AppLog.w(TAG, "LLM 返回空，使用兜底回答")
+                LlamaLlmPort.FALLBACK_ANSWER
+            } else answer
+
+            onAnswer(finalAnswer)
             history.addLast(Turn(Turn.Role.USER, text))
-            history.addLast(Turn(Turn.Role.ASSISTANT, answer))
+            history.addLast(Turn(Turn.Role.ASSISTANT, finalAnswer))
             while (history.size > 8) history.removeFirst()
 
             setState(PetState.IDLE)

@@ -125,3 +125,41 @@ KleidiAI 仅在 arm64 生效，x86_64 模拟器的速度**不代表**真机性�
 ## 关联
 
 ADR-002、ADR-003、ADR-007、`AGENTS.md` §5
+
+## 小模型退化：首个 token 即 EOS → 空回答 → 宠物沉默
+
+**现象**：点宠物 →「在听」→「思考中」→「待机」，**没有任何声音**。
+
+**根因**（真实对话日志）：
+```
+ASR → [你想先洗个头吗<unk>]          13.16s 录音（来自环境声音）
+LLM → 生成 578ms | 0 字符 0tok      ← 首个采样 token 就是 EOS
+```
+空回答 ⇒ 没有任何句子进入 TTS 队列 ⇒ **必然无声**。
+状态机全程正常，所以看起来「什么都没发生」。
+
+**两道防线**：
+
+1. `LlamaLlmPort.collect()`：结果为空时用 **greedy（temp=0）+ 2× token 预算**
+   重试，最多 3 次。贪心解码避免再次立刻 EOS。
+2. `ConversationEngine`：仍为空则用 `FALLBACK_ANSWER` 兜底。
+   **宁可说一句无关紧要的话，也不能让用户对着沉默的宠物。**
+
+**回归**：`DegenerateProbe`（`--ez degenerate true`），8 个真实退化诱因
+（含 `<unk>` 噪声串、纯标点、超长串、纯字母数字），断言零空回答。
+
+## ⚠ 超长 prompt 会在 native 层 abort（Java 拦不住）
+
+**现象**：`--ez degenerate` 第 5 个用例（700 字长串）直接 SIGABRT：
+```
+nativePrefill → llama_context::decode → ggml_abort
+```
+超长 prompt 叠加 KV 前缀复用后的 `keep` 段会超出 `n_ctx(2048)`，
+llama.cpp 在 native 层断言失败 —— **没有异常、没有返回值，进程直接死**。
+
+**防御**：`LlamaLlmPort.clampPrompt()` 在 Kotlin 侧把 prompt 截到
+`MAX_INPUT_CHARS = 300`（从尾部截，超长几乎总来自用户长篇大论）。
+正常口语单轮实测 5~30 字，300 字有充足余量。
+
+**教训**：凡是「native 层可能断言失败」的地方，都必须在 Java 侧
+做长度/范围边界检查 —— native 崩溃是进程级的，Java 完全无法恢复。
