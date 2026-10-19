@@ -192,3 +192,11 @@ closed_risks: [R-01, R-02, R-03, R-05, R-06, R-12]
 
 pending_adrs: [ADR-008, ADR-009]
 adopted_adrs: [ADR-010, ADR-011, ADR-012]
+# 2026-10-19 22:30 BUILD/CO 构建会话
+# - R-16 生产 VAD 换 Silero（sherpa-onnx 分段器, th=0.75/minSpeech=0.3s），
+#   退化保留 EnergyVad；8s 无语音提前结束（替代 20s 硬等待）。
+# - assets/vad/silero_vad.onnx 入包（643KB v5）。
+# - G-10 门禁回归 6/6 PASS（bytes=104604 首音频 2320ms）。
+# - 回环 ASR 逐字 PASS；PM-clear 权限自愈链真机通过（b102b3d）。
+# - 已知残留：远场故事音连续大声叙述仍可能触发 VAD（物理局限），
+#   ASR 空结果兜底仍在；Silero 概率时间线探针 --ez vadab 保留取证能力。
