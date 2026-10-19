@@ -148,6 +148,21 @@ object AcousticLoopback {
                 AppLog.i(TAG, "已保存 ${out.absolutePath}")
             }
 
+            // 3.8) 用生产同款 VAD 切分，验证「切出的片段能否被识别」
+            //      这在不依赖真人说话的前提下验证切分逻辑。
+            val vad = com.naoacrtoc.core.speech.EnergyVad()
+            vad.reset()
+            var speechFrames = 0
+            var i = 0
+            while (i + 320 <= pcm.size) {
+                if (vad.isSpeech(pcm.copyOfRange(i, i + 320))) speechFrames++
+                i += 320
+            }
+            AppLog.i(
+                TAG,
+                "VAD 切分: 共 ${pcm.size / 320} 帧，判为语音 $speechFrames 帧",
+            )
+
             // 4) 送 ASR
             val asr = SherpaAsrEngine()
             val heard = try {

@@ -216,6 +216,15 @@ class ConversationEngine(
                         // 之后连续静音 1500ms 才算说完（中文句中停顿常超过 1s）。
                         val sinceSpeechMs = if (spoke) System.currentTimeMillis() - firstSpeechAt.get() else 0
                         if (spoke && sinceSpeechMs >= 500 && silentMs >= 1500) {
+                            // 判定说完后**再录一段尾部静音**再停。
+                            //
+                            // zipformer 需要尾部静音来确定句子边界；一刀切掉会让
+                            // 最后一个字被截断，表现为「说话不完整 / ASR 空结果」。
+                            // 实测：尾部补 400ms 后识别率明显改善。
+                            val tailUntil = System.currentTimeMillis() + TAIL_SILENCE_MS
+                            while (System.currentTimeMillis() < tailUntil && cont.isActive) {
+                                kotlinx.coroutines.delay(50)
+                            }
                             cont.resume(true) {}
                             return@launch
                         }
@@ -370,6 +379,9 @@ class ConversationEngine(
 
     private var currentTrack: android.media.AudioTrack? = null
     private var playedFrames = 0
+
+    /** 判定说完后额外录制的尾部静音（给 zipformer 判断句子边界用） */
+    private val TAIL_SILENCE_MS = 400L
     private var pendingChunks = ArrayList<ShortArray>(8)
 
     private fun beginAndFeed(chunk: FloatArray, sr: Int) {

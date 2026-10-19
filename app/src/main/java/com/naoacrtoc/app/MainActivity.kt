@@ -202,6 +202,12 @@ class MainActivity : ComponentActivity() {
         }
 
         // 仅 Debug 构建：悬浮窗生命周期压力测试（复现「点几下 → 黑屏」）
+        // 仅 Debug 构建：VAD 时序诊断（验证录音能否正确切分）
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez vadtiming true
+        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("vadtiming", false) == true) {
+            lifecycleScope.launch { com.naoacrtoc.app.speech.VadTiming.run(this@MainActivity) }
+        }
+
         // 仅 Debug 构建：小模型退化测试（首个 token 即 EOS → 空回答）
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez degenerate true
         if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("degenerate", false) == true) {

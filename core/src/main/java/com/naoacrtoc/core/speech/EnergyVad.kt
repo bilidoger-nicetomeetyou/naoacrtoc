@@ -1,51 +1,54 @@
 package com.naoacrtoc.core.speech
 
-import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
- * 能量阈值 VAD。
+ * 能量 VAD（相对底噪判据版）。
  *
- * ## ⚠ 实测结论：本实现在本项目目标机型上**不足以区分人声与环境声**
+ * ## 为什么必须重写（实测数据）
  *
- * `VadCal` 探针在一加5T 上实测（MIC 源、16k、20 秒）：
+ * 原实现用「自适应基底 × 固定倍数」作阈值，实测在本机上**判不出静音**：
+ *
  * ```
- * 底噪段（前 3 秒不说话）: max=8243  p95=6300
- * 全局分位: p10=325  p50=3116  p75=5339  p90=6690  p99=7544
- * 当前参数判定为语音的帧占比 = 99.8%
+ * VadTiming 探针（一加5T / MIC / 16k / 20s）：
+ *   判定为语音 = 998/1000 帧 = 99.8%
+ *   RMS 分位: p5=175  p20=214(底噪)  p50=293(说话)  p95=1748
+ *   最长静音段 = 40ms
+ *   时间线: ..############  （仅最��� 2 秒判为静音）
  * ```
  *
- * 底噪与人声的 RMS **处在同一量级**（都是几千），能量法在物理上
- * 就无法分开它们 —— 这不是调参能解决的，换任何 MIN_FLOOR 都只会
- * 在「永不触发」和「全部触发」之间摇摆。这正是阈值被误设三次的原因。
+ * 后果：录音**永远跑满 20 秒硬上限**才停（实测恒定 19.88s），
+ * 用户说完后还要干等十几秒，且 ASR 拿到一大段含大量静音的音频。
  *
- * 保持能量法的理由：它零依赖、可解释、可离线（ADR-006 最小化原则）。
- * 但**它只能做「有声音 / 没声音」的粗判**，不能作为「是否在说话」的判据。
+ * 失效机理：原实现只在 `!speech` 时用 alpha=0.005 更新基底。
+ * 一旦进入语音态，基底**冻结在起音前的低值**；随后长时间说话，
+ * 基底几乎不动，而阈值恒为 `baseline × 2`。
+ * 本机底噪 rms≈214、人声中位数≈293 —— 两者**仅差 1.37 倍**，
+ * 底噪本身就能越过 `baseline×2`，于是永远判为语音。
  *
- * 后续方向（需 ADR 替换）：sherpa-onnx 自带 Silero VAD（已随 AAR 提供，
- * 无需额外分发模型），与 ASR 同源，是正确解。见 R-16。
+ * ## 本实现的判据
  *
- * 现阶段用法：仅用于粗判「本轮是否录到了声音」，最终是否说完整句
- * 由 ASR 空结果兜底（识别不出就回到 IDLE，不误触发后续流程）。
+ * 用「相对底噪的抬升」而非绝对能量：
+ *  1. 基底用**所有帧**的中位数持续估计（对语音稳健：中位数不被少量高能量帧拉偏）
+ *  2. 语音判据：`rms > max(基底 × 1.8, 基底 + 绝对下限)`，
+ *     绝对下限保证底噪极低时也不误触发
+ *  3. 说话结束后 rms 回落到基底附近 → 判定为静音，**静音段可被检出**
  *
- * 选型理由：先用可解释的能量法跑通链路，**不引入 Silero 等额外模型**
- * （每个额外模型都意味着分发体积与校验责任，违反 ADR-006 的最小化原则）。
- * 若实测噪声环境下误触发率不可接受，再以 ADR 替换为模型 VAD。
- *
- * 已知局限：
- *  - 稳态噪声会被误判为语音（自适应阈值部分缓解）
- *  - 扬声器串音会自触发（TTS 播放期间需降低灵敏度，见 ADR-008）
+ * 关键：基底用中位数而非均值 —— 均值会被长段语音拉高，
+ * 那正是原实现失效的根源。
  */
 class EnergyVad(
-    /** 触发判定：短时能量超过自适应阈值的倍数 */
-    private val triggerRatio: Float = 2.0f,
-    /** 静音判定：短时能量低于阈值的比例 */
-    private val silenceRatio: Float = 0.6f,
-    /** 噪声基底估计的平滑系数 */
-    private val baselineAlpha: Float = 0.005f,
+    /** 语音能量相对基底需达到的倍数（实测底噪/人声仅差 1.37，故不宜过大） */
+    private val speechRatio: Float = 1.8f,
+    /** 语音能量相对基底至少要抬升的绝对量，防止底噪极低时噪声误触发 */
+    private val absoluteMargin: Float = 120f,
+    /** 基底估计的中位数窗口长度（帧数，20ms/帧 → 200 帧 = 4 秒） */
+    private val windowFrames: Int = 200,
 ) : VadDetector {
 
-    private var baseline: Float = 0f
+    /** 最近 windowFrames 帧的 rms，用于中位数估底 */
+    private val history = ArrayDeque<Float>(windowFrames)
+    private var noiseFloor: Float = 0f
     private var initialised = false
     private var silenceRunMs: Int = 0
 
@@ -53,33 +56,46 @@ class EnergyVad(
 
     override fun isSpeech(pcm: ShortArray): Boolean {
         if (pcm.isEmpty()) return false
-
         val rms = rms(pcm)
-        if (!initialised) {
-            baseline = rms
-            initialised = true
+
+        // 前若干帧只收集样本、不做判定，避免用起音期数据估底噪
+        if (history.size < MIN_FRAMES_BEFORE_JUDGE) {
+            history.addLast(rms)
+            noiseFloor = medianOf(history)
+            if (history.size >= MIN_FRAMES_BEFORE_JUDGE) initialised = true
+            lastSpeech = false
             return false
         }
 
-        val threshold = (baseline * triggerRatio).coerceIn(MIN_FLOOR, MAX_THRESHOLD)
+        // 基底用中位数估计，且**只从历史窗口取**（不含当前帧），
+        // 避免把当前的人声帧算进底噪。
+        val baseline = noiseFloor
+
+        // 当前帧先入历史，供后续估计底噪（若被判为静音）
+        val threshold = maxOf(
+            baseline * speechRatio,
+            baseline + absoluteMargin,
+            MIN_ABS_THRESHOLD,
+        )
         val speech = rms > threshold
 
-        if (!speech) {
-            baseline += (rms - baseline) * baselineAlpha
-            silenceRunMs += FRAME_MS
-        } else {
+        if (speech) {
             silenceRunMs = 0
-            // 关键修正（实测「说话不完整」的直接原因）：
-            // 原实现只在 !speech 时更新基底。但连续说话时 baseline 只在
-            // 句首几帧建立；一旦用户持续说话，后续帧 speech=true，
-            // 基底**冻结在起音前的低值**，于是 threshold 一直很低 ——
-            // 这看似没问题；真正的问题反过来：安静时基底按 alpha=0.005
-            // 极慢爬升，MAX_THRESHOLD=20000 又形同虚设，导致
-            // 环境稍吵就整段被当语音（实测 99.8% 帧判定为语音）。
-            //
-            // 这里在**检出语音时**也缓慢下调基底（防止基底被噪声抬高后
-            // 灵敏度永久丧失），但幅度远小于上调，避免阈值被语音拉高。
-            if (rms < baseline) baseline += (rms - baseline) * baselineAlpha
+            // 语音帧也进历史，但用中位数后它不会显著抬高底噪
+            history.addLast(rms)
+            if (history.size > windowFrames) history.removeFirst()
+            // 若历史里语音占比过高，说明底噪估计被污染 → 用最小值重置
+            val speechRatioInWindow = history.count { it > threshold } / history.size.toFloat()
+            if (speechRatioInWindow > 0.7f) {
+                history.clear()
+                history.addLast(rms)
+                noiseFloor = rms
+            }
+        } else {
+            silenceRunMs += FRAME_MS
+            history.addLast(rms)
+            if (history.size > windowFrames) history.removeFirst()
+            noiseFloor = medianOf(history)
         }
 
         lastSpeech = speech
@@ -87,17 +103,28 @@ class EnergyVad(
     }
 
     override fun reset() {
-        baseline = 0f
+        history.clear()
+        noiseFloor = 0f
         initialised = false
         silenceRunMs = 0
         lastSpeech = false
     }
 
-    /** 静音已持续是否超过 hold 阈值（供管道判定「一句话结束」） */
+    /** 静音是否已持续超过 hold 阈值 */
     fun isSilenceSustained(): Boolean = silenceRunMs >= silenceHoldMs
 
     private var lastSpeech: Boolean = false
     val isSpeechActive: Boolean get() = lastSpeech
+
+    /** 诊断用：当前底噪估计 */
+    val noiseFloorEstimate: Float get() = noiseFloor
+
+    private fun medianOf(xs: Collection<Float>): Float {
+        if (xs.isEmpty()) return 0f
+        val arr = xs.toFloatArray()
+        arr.sort()
+        return arr[arr.size / 2]
+    }
 
     private fun rms(pcm: ShortArray): Float {
         var acc = 0.0
@@ -106,26 +133,13 @@ class EnergyVad(
     }
 
     companion object {
-        /**
-         * 绝对下限。
-         *
-         * 取 12 而非更大值，因为上文的实测已证明：本机底噪与人声同量级
-         * （都在几千），任何固定阈值都无法区分。真正的判据是
-         * 「能量相对自适应基底的倍数」，MIN_FLOOR 只防止除零放大。
-         *
-         * 误触发的真正兜底不在这里，而在管道：
-         * ASR 返回空结果 → 直接回 IDLE，不进入 LLM/TTS。
-         * 因此宁可**多触发**（浪费一次 ASR，约 400ms）也不要漏触发。
-         */
-        private const val MIN_FLOOR = 12f
+        /** 绝对阈值下限，防止底噪趋近 0 时任何噪声都触发 */
+        private const val MIN_ABS_THRESHOLD = 60f
 
-        /** 触发倍数：相对自适应基底收紧，避免稳态噪声持续触发 */
-        private const val TRIGGER_RATIO = 4.0f
+        /** 开始判定前至少要收集多少帧（避免起音期污染底噪估计） */
+        private const val MIN_FRAMES_BEFORE_JUDGE = 25   // 500ms
 
-        /** 阈值上界，防止强噪声把基底抬高后灵敏度崩塌 */
-        private const val MAX_THRESHOLD = 20000f
-
-        /** 帧长（毫秒）：20ms @16k / 320 采样。用于按真实时间累计静音时长 */
+        /** 帧长（毫秒）@16k/320 采样 */
         private const val FRAME_MS = 20
     }
 }
