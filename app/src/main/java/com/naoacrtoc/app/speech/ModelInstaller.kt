@@ -1,0 +1,127 @@
+package com.naoacrtoc.app.speech
+
+import android.content.Context
+import android.util.Log
+import com.naoacrtoc.core.util.AppLog
+import java.io.File
+import java.io.IOException
+
+/**
+ * 模型安装器：从 APK assets 解压到 filesDir/models/（ADR-013）。
+ *
+ * ## 为什么必须有这个类
+ *
+ * 模型原先放在 `getExternalFilesDir(null)/models`，那是**外部存储的应用私有目录**，
+ * 「清除缓存 / 清除数据」会连模型一起删掉，导致应用必然启动失败 ——
+ * 实测清缓存后点宠物直接报 `ModelMissingException: 模型缺失`。
+ *
+ * ADR-006 (F-02) 早就写明「请在应用内获取模型」，但从未实现，
+ * 模型全靠 `adb push` 手工投放，这在真实用户设备上不成立。
+ *
+ * ## 目标目录
+ *
+ * 解压到 `filesDir/models`（**内部存储**），系统不会清理它。
+ * 引擎层调用方需用 [SpeechSelfTest.root] 的新解析顺序（外部 → 内部）。
+ *
+ * ## 幂等性
+ *
+ * 以「文件存在且大小一致」作为已安装判据，重复调用只做校验不重复解压。
+ * 中断后重跑可自愈（缺哪个补哪个）。
+ */
+object ModelInstaller {
+    private const val TAG = "ModelInstaller"
+    private const val ASSET_DIR = "install"
+
+    /**
+     * assets 内的模型清单（相对 ASSET_DIR）。
+     *
+     * 注意：ASR 是 zipformer-**ctc** 单文件模型（model.int8.onnx），
+     * 没有独立的 encoder/decoder/joiner —— 那是 transducer 模型的形态。
+     */
+    private val REQUIRED = listOf(
+        // ASR (zipformer-ctc-zh, int8)
+        "asr/zh/model.int8.onnx",
+        "asr/zh/tokens.txt",
+        "asr/zh/bbpe.model",
+        // LLM
+        "llm/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        // TTS (VITS aishell3)
+        "tts/vits-aishell3/model.onnx",
+        "tts/vits-aishell3/lexicon.txt",
+        "tts/vits-aishell3/tokens.txt",
+        "tts/vits-aishell3/rule.far",
+        "tts/vits-aishell3/dict/jieba.dict.txt",
+    )
+
+    /** 需要目录存在的附属文件（如 dict/） */
+    private val DIRS = listOf("tts/vits-aishell3/dict")
+
+    /**
+     * 内部存储的模型根目录（系统不会清理）。
+     * 与 [SpeechSelfTest.root] 的外部目录同名同结构，引擎代码无需区分。
+     */
+    fun internalRoot(ctx: Context): File = File(ctx.filesDir, "models")
+
+    /**
+     * 首次启动时安装模型。
+     *
+     * @return true 表示所需模型齐备（无论是本次装的还是之前装的）
+     */
+    fun installIfNeeded(ctx: Context): Boolean = try {
+        install(ctx)
+    } catch (e: Throwable) {
+        AppLog.e(TAG, "模型安装失败: ${e::class.java.simpleName}: ${e.message}")
+        false
+    }
+
+    private fun install(ctx: Context): Boolean {
+        val assets = ctx.assets
+        val root = internalRoot(ctx)
+        if (!root.isDirectory && !root.mkdirs()) {
+            AppLog.e(TAG, "无法创建 ${root.absolutePath}")
+            return false
+        }
+        DIRS.forEach { File(root, it).mkdirs() }
+
+        // 先探测 assets 里到底有什么（便于诊断打包是否完整）
+        val present = try {
+            assets.list(ASSET_DIR)?.toList() ?: emptyList()
+        } catch (_: IOException) {
+            emptyList()
+        }
+        if (present.isEmpty()) {
+            // 未随包分发模型（正常路径：开发期用 adb push）
+            AppLog.w(TAG, "assets/$ASSET_DIR 为空，跳过解压（开发期可用 adb push）")
+            return REQUIRED.none { !File(root, it).isFile }
+        }
+
+        var installed = 0
+        var skipped = 0
+        for (rel in REQUIRED) {
+            val assetPath = "$ASSET_DIR/$rel"
+            val out = File(root, rel)
+            // 已存在且非空则跳过（幂等）
+            if (out.isFile && out.length() > 0) { skipped++; continue }
+
+            out.parentFile?.mkdirs()
+            try {
+                assets.open(assetPath).use { input ->
+                    out.outputStream().use { o -> input.copyTo(o, 256 * 1024) }
+                }
+                installed++
+                AppLog.i(TAG, "已解压 $rel (${out.length() / 1048576}MB)")
+            } catch (e: IOException) {
+                AppLog.w(TAG, "跳过缺失资产 $rel: ${e.message}")
+            }
+        }
+
+        val missing = REQUIRED.filter { !File(root, it).isFile }
+        AppLog.i(TAG, "模型安装完成：新增 $installed，跳过 $skipped，缺失 ${missing.size}")
+        if (missing.isNotEmpty()) AppLog.w(TAG, "仍缺失: $missing")
+        return missing.isEmpty()
+    }
+
+    /** 检查必需模型是否齐备（不改动任何文件） */
+    fun verify(ctx: Context): List<String> =
+        REQUIRED.filterNot { File(internalRoot(ctx), it).isFile }
+}

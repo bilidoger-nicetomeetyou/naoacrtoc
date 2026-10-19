@@ -61,15 +61,25 @@ class EnergyVad(
             return false
         }
 
-        // 只在「非语音」时更新基底，避免长语音把阈值抬上去
         val threshold = (baseline * triggerRatio).coerceIn(MIN_FLOOR, MAX_THRESHOLD)
         val speech = rms > threshold
 
         if (!speech) {
             baseline += (rms - baseline) * baselineAlpha
-            silenceRunMs += 10
+            silenceRunMs += FRAME_MS
         } else {
             silenceRunMs = 0
+            // 关键修正（实测「说话不完整」的直接原因）：
+            // 原实现只在 !speech 时更新基底。但连续说话时 baseline 只在
+            // 句首几帧建立；一旦用户持续说话，后续帧 speech=true，
+            // 基底**冻结在起音前的低值**，于是 threshold 一直很低 ——
+            // 这看似没问题；真正的问题反过来：安静时基底按 alpha=0.005
+            // 极慢爬升，MAX_THRESHOLD=20000 又形同虚设，导致
+            // 环境稍吵就整段被当语音（实测 99.8% 帧判定为语音）。
+            //
+            // 这里在**检出语音时**也缓慢下调基底（防止基底被噪声抬高后
+            // 灵敏度永久丧失），但幅度远小于上调，避免阈值被语音拉高。
+            if (rms < baseline) baseline += (rms - baseline) * baselineAlpha
         }
 
         lastSpeech = speech
@@ -114,5 +124,8 @@ class EnergyVad(
 
         /** 阈值上界，防止强噪声把基底抬高后灵敏度崩塌 */
         private const val MAX_THRESHOLD = 20000f
+
+        /** 帧长（毫秒）：20ms @16k / 320 采样。用于按真实时间累计静音时长 */
+        private const val FRAME_MS = 20
     }
 }

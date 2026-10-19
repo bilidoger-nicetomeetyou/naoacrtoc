@@ -133,8 +133,39 @@ class SherpaAsrEngine(
             var mean = 0.0
             for (s in pcm) mean += s.toDouble()
             mean /= pcm.size
-            for (i in pcm.indices) out[i] = ((pcm[i] - mean) / 32768.0).toFloat()
+
+            // 输入增益归一化（实测必需）。
+            //
+            // 现象：TTS 合成音频能被识别，真实麦克风音频一律返回空。
+            // 实测量级差异（同一台设备、同一模型）：
+            //   TTS 合成   rms ≈ 2000，peak ≈ 29000（接近满幅）
+            //   麦克风实录 rms ≈ 20，  peak ≈ 600（偏离满幅 ~100 倍）
+            // zipformer 的 fbank 在极低能量输入下特征退化 → 出不了字。
+            //
+            // 处理：先去掉直流，再按峰值把信号拉到 TARGET_PEAK 附近。
+            // 只在峰值**低于**目标时放大，避免把已经满幅的 TTS 音频削顶。
+            var peak = 0.0
+            for (x in pcm) {
+                val v = (x - mean).let { if (it < 0) -it else it }.toDouble()
+                if (v > peak) peak = v
+            }
+            val gain = when {
+                peak < 1.0 -> 1.0                       // 静音，不放大噪声
+                peak < TARGET_PEAK -> TARGET_PEAK / peak // 小声 → 拉上来
+                else -> 1.0                              // 已够大 → 不动
+            }.coerceAtMost(MAX_GAIN)
+
+            for (i in pcm.indices) {
+                out[i] = (((pcm[i] - mean) * gain) / 32768.0).toFloat()
+                    .coerceIn(-1.0f, 1.0f)
+            }
             return out
         }
+
+        /** 目标峰值（相对满幅）。取 0.6 留足余量，避免增益后削顶 */
+        private const val TARGET_PEAK = 0.6 * 32768.0
+
+        /** 最大放大倍数，防止极端静音时把底噪放大成噪声海 */
+        private const val MAX_GAIN = 40.0
     }
 }

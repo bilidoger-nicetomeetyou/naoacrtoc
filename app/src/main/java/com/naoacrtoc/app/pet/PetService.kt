@@ -23,6 +23,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.lifecycleScope
 import com.naoacrtoc.app.MainActivity
 import com.naoacrtoc.app.conversation.ConversationEngine
+import com.naoacrtoc.app.speech.ModelInstaller
 import com.naoacrtoc.app.R
 import com.naoacrtoc.core.pipeline.PetState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -218,11 +219,24 @@ class PetService : LifecycleService() {
         if (existing == null) {
             Toast.makeText(this, R.string.pet_loading, Toast.LENGTH_SHORT).show()
             convScope.launch {
+                // 先确保模型就位：清缓存/清数据后外部目录会被删空，
+                // 这里从 assets 重新解压到 filesDir（ADR-013）
+                val installed = ModelInstaller.installIfNeeded(this@PetService)
+                if (!installed) {
+                    val missing = ModelInstaller.verify(this@PetService)
+                    Log.w(TAG, "模型不完整，缺失 ${missing.size} 项: ${missing.take(3)}")
+                }
                 // 首次初始化（后台线程）
                 val ok = ensureConversationReady()
                 if (!ok) {
                     onPipelineState(PetState.ERROR)
-                    Toast.makeText(this@PetService, R.string.pet_error, Toast.LENGTH_LONG).show()
+                    // Toast 必须在主线程：这里跑在 convScope(IO) 上，
+                    // 直接调会抛 CalledFromWrongThreadException 让服务崩溃
+                    // （实测：模型缺失时必崩，与模型问题叠加成「闪退」）
+                    val handler = android.os.Handler(android.os.Looper.getMainLooper())
+                    handler.post {
+                        Toast.makeText(this@PetService, R.string.pet_error, Toast.LENGTH_LONG).show()
+                    }
                     return@launch
                 }
                 conversation?.startListening()

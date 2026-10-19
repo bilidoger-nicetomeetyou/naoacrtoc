@@ -167,7 +167,10 @@ class ConversationEngine(
             // 这是标准的 push-to-talk 语义，也和注入门禁的行为一致。
             // 采集线程写、主协程读 —— 用 AtomicInteger 避免读到过期值，
             // 否则可能「明明录到了语音却判定为空」
+            val startedMsForLog = java.lang.System.currentTimeMillis()
             val sawSpeechFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+            // 首次检出语音的时刻：采集线程写、监视协程读，需原子可见
+            val firstSpeechAt = java.util.concurrent.atomic.AtomicLong(0)
             val speechCount = java.util.concurrent.atomic.AtomicInteger(0)
             val finished = kotlinx.coroutines.suspendCancellableCoroutine { cont ->
                 cont.invokeOnCancellation { mic.stop() }
@@ -175,7 +178,12 @@ class ConversationEngine(
                     // ArrayList 非线程安全：采集线程写、监视协程读.isNotEmpty()。
                     // 用 ConcurrentLinkedQueue 消除这个竞态。
                     recordBuf.add(frame)              // 无条件保留（含前后静音）
-                    if (vad.isSpeech(frame)) { sawSpeechFlag.set(true); speechCount.incrementAndGet() }
+                    if (vad.isSpeech(frame)) {
+                        if (sawSpeechFlag.compareAndSet(false, true)) {
+                            firstSpeechAt.set(System.currentTimeMillis())
+                        }
+                        speechCount.incrementAndGet()
+                    }
                 }
                 if (!ok) {
                     cont.resume(false) {}
@@ -190,16 +198,31 @@ class ConversationEngine(
                         kotlinx.coroutines.delay(20)
                         silentMs = if (vad.isSpeechActive) 0 else silentMs + 20
                         val elapsed = System.currentTimeMillis() - startedMs
-                        // 说完判定：连续静音 1200ms 才算结束。
-                        // 实测原值 800ms 太短 —— 中文短句中间的自然停顿
-                        // 很容易超过 800ms，导致一句话被切成两半、ASR 只拿到
-                        // 半句而返回空结果。
-                        if (elapsed >= 1200 && sawSpeechFlag.get() && silentMs >= 1200) {
+                        val spoke = sawSpeechFlag.get()
+
+                        // 说完判定只在**检测到语音之后**才启动倒计时。
+                        //
+                        // 实测缺陷：原实现用 `elapsed >= 1200` 作为前提，
+                        // 于是从开始录的第一秒就在累计 silentMs，
+                        // 一旦用户起音晚于 1.2 秒，判定立刻满足 →
+                        // 录音在 3.24 秒就结束，**首字被吃掉**，
+                        // 表现就是用户反馈的「说话不完整」。
+                        //
+                        // 正确语义：以「首次检出语音」为计时起点，
+                        // 之后连续静音 1500ms 才算说完（中文句中停顿常超过 1s）。
+                        val sinceSpeechMs = if (spoke) System.currentTimeMillis() - firstSpeechAt.get() else 0
+                        if (spoke && sinceSpeechMs >= 500 && silentMs >= 1500) {
                             cont.resume(true) {}
                             return@launch
                         }
-                        if (elapsed >= 20_000) {          // 最多录 20s
-                            cont.resume(sawSpeechFlag.get()) {}
+                        if (elapsed >= 20_000) {          // 硬上限 20s
+                            cont.resume(spoke) {}
+                            return@launch
+                        }
+                        // 首字保护：即使检测到语音，也先录满 1.5s，
+                        // 避免「刚说出第一个字就判定静音」的截断
+                        if (spoke && elapsed >= 1500 && sinceSpeechMs >= 500 && silentMs >= 1500) {
+                            cont.resume(true) {}
                             return@launch
                         }
                     }
@@ -208,6 +231,12 @@ class ConversationEngine(
             mic.stop()
             val sawSpeech = sawSpeechFlag.get()
             val speechFrames = speechCount.get()
+            AppLog.i(
+                TAG,
+                "录音诊断: 时长=${"%.2f".format(recordBuf.sumOf { it.size } / 16000.0)}s " +
+                    "首音延迟=${firstSpeechAt.get().let { if (it == 0L) -1 else it - startedMsForLog }}ms " +
+                    "语音帧=$speechFrames/总帧=${recordBuf.size}",
+            )
             if (!finished || recordBuf.isEmpty() || !sawSpeech) {
                 AppLog.w(
                     TAG,

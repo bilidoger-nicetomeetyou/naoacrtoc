@@ -25,3 +25,6 @@ logs/
 .kotlin/
 # 本地 Gradle 路径缓存
 .gradle-bin-path
+
+# 模型随 APK 分发（ADR-013）：仅产物，不入库（体积 737MB）
+app/src/main/assets/install/

@@ -26,6 +26,18 @@ android {
         buildConfig = true
     }
 
+    // 模型随 APK 分发（ADR-013）
+    //
+    // 背景：模型原先只存在于 getExternalFilesDir()，那是**应用外部私有目录**，
+    // 「清除缓存 / 清除数据」会连同模型一起删除 → 应用必然启动失败，
+    // 且 ADR-006 (F-02) 要求的「在应用内获取模型」从未实现。
+    //
+    // 方案：模型打进 assets/install/ ，首次启动解压到 filesDir/models/ 。
+    // filesDir 不会被系统清理，解压后与原目录同名结构，引擎层零改动。
+    androidResources {
+        noCompress += listOf("gguf", "onnx", "bin", "fst", "far", "dict")
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false

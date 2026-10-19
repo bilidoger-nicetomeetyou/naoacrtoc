@@ -35,7 +35,24 @@ object SpeechSelfTest {
 
     /** 应用专属外部目录根：无需任何运行时权限；必须用 getExternalFilesDir 拿，
      *  硬编码 /sdcard 路径在应用视角会被 FUSE 重定向而不可见（实测踩过）。 */
-    fun root(ctx: Context): File = File(ctx.getExternalFilesDir(null) ?: error("无外部目录"), "models")
+    /**
+     * 模型根目录解析（ADR-013）。
+     *
+     * 顺序：外部私有目录 → 内部 filesDir。
+     *  - 外部目录开发期由 `adb push` 投放，方便热更新
+     *  - 内部目录由 [ModelInstaller] 首次启动时从 assets 解压，
+     *    系统**不会**清理它，因此清缓存/清数据不会让应用失效
+     *
+     * 解析规则：外部目录里若已有对应内容就用外部的（便于调试覆盖），
+     * 否则回落到内部目录。两边都没有时返回外部目录，由调用方报缺失。
+     */
+    fun root(ctx: Context): File {
+        val external = ctx.getExternalFilesDir(null)?.let { File(it, "models") }
+        val internal = ModelInstaller.internalRoot(ctx)
+        if (external != null && external.isDirectory && external.list()?.isNotEmpty() == true) return external
+        if (internal.isDirectory && internal.list()?.isNotEmpty() == true) return internal
+        return external ?: internal
+    }
 
     /** 自检前确保目录树存在（应用创建的目录属主正确，shell 才能推送进去） */
     fun ensureDirs(ctx: Context) {
