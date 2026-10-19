@@ -53,10 +53,55 @@ class MainActivity : ComponentActivity() {
             hasMic = granted
         }
 
+    override fun onResume() {
+        super.onResume()
+        // 从「悬浮窗权限」设置页返回时补启动（首次进入时还没权限）
+        val overlayNow = Settings.canDrawOverlays(this)
+        if (overlayNow && !hasOverlay) {
+            hasOverlay = true
+            autoStartPet()
+        }
+    }
+
+    /**
+     * 自动启动桌面宠物。
+     *
+     * 前提是已授予 SYSTEM_ALERT_WINDOW —— 没有它 startForegroundService
+     * 会失败（实测报「服务未导出」或窗口添加异常）。
+     */
+    private fun autoStartPet() {
+        if (!Settings.canDrawOverlays(this)) {
+            // 去系统设置页开悬浮窗权限
+            runCatching {
+                startActivity(
+                    Intent(
+                        android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        android.net.Uri.parse("package:$packageName"),
+                    ),
+                )
+            }
+            return
+        }
+        runCatching {
+            startForegroundService(Intent(this, PetService::class.java))
+        }.onFailure {
+            Log.w("AutoStart", "启动失败: ${it.message}")
+        }
+        // 转后台：宠物已是悬浮窗，设置界面无需占据前台
+        moveTaskToBack(true)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         hasOverlay = Settings.canDrawOverlays(this)
         hasMic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+        // 启动即开启桌面宠物：授予了悬浮窗权限就自动起服务，
+        // 服务内部会后台预加载模型（PetService.startPreloading）。
+        // 没有权限时先跳系统设置让用户开，回来后 onResume 再自动启动。
+        if (hasOverlay && !PetService.isRunning.value) {
+            autoStartPet()
+        }
 
         // 仅 Debug 构建：门禁 G-02 的机器可测入口
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez pet_autostart true

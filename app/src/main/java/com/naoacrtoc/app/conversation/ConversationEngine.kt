@@ -113,7 +113,11 @@ class ConversationEngine(
 
     /** 预热 LLM 的 KV 前缀缓存（ADR-012 / F-13-3），供 Service 后台调用 */
     suspend fun warmUp() = withContext(Dispatchers.IO) {
-        llm?.warmUp(prompt)
+        // 必须持有同一把锁：llama.cpp 绑定单一 context，
+        // 预热与对话并发调用 prefill 会让 llama_batch_allocr::init 拿到
+        // 半初始化状态 → SIGSEGV（fault addr 0x0）。
+        // 崩溃栈：nativePrefill → llama_decode → llama_batch_allocr::init
+        sessionMutex.withLock { llm?.warmUp(prompt) }
     }
 
     /** 当前是否正在对话（供点击做推一下说话/打断切换） */

@@ -71,6 +71,9 @@ class PetService : LifecycleService() {
     /** 预加载任务（幂等，避免重复加载 730MB 模型） */
     private var preloadJob: Job? = null
 
+    /** 预热只做一次（AtomicBoolean：两个调用方都可能触发预热） */
+    private val warmupDone = java.util.concurrent.atomic.AtomicBoolean(false)
+
 
     /** 状态由 Service 持有，悬浮窗只是渲染器（F-01） */
     private val _state = MutableStateFlow(PetState.IDLE)
@@ -159,7 +162,10 @@ class PetService : LifecycleService() {
                 return@launch
             }
 
-            // 3) 预热 LLM 前缀缓存（ADR-012 / F-13-3）
+            // 3) 预热 LLM 前缀缓存（ADR-012 / F-13-3）：不预热首轮
+            //    prefill 2624ms、首音频 5.3s；预热后 520ms / 2001ms。
+            //    内部持有 sessionMutex，与用户对话串行，不会争用 context。
+            if (!warmupDone.compareAndSet(false, true)) return@launch
             runCatching { conversation?.warmUp() }
                 .onFailure { Log.w(TAG, "预热失败: ${it.message}") }
 
@@ -296,7 +302,14 @@ class PetService : LifecycleService() {
                     }
                     return@launch
                 }
-                conversation?.startListening()
+                // 预热（若预加载路径已做过则跳过）
+                convScope.launch {
+                    if (warmupDone.compareAndSet(false, true)) {
+                        runCatching { conversation?.warmUp() }
+                            .onFailure { Log.w(TAG, "预热失败: ${it.message}") }
+                    }
+                    conversation?.startListening()
+                }
             }
             return
         }
@@ -315,16 +328,6 @@ class PetService : LifecycleService() {
         )
         if (!engine.init()) return false
         conversation = engine
-        // 预热 LLM 前缀（ADR-012 / F-13-3）：不预热首轮 prefill 2624ms、
-        // 首音频冲到 5.3s；预热后首轮 prefill 520ms、首音频 2001ms。
-        //
-        // 必须**串行且只做一次**：并发第二次 prefill 会与第一次争用同一
-        // llama context，实测报 llama_decode failed (ret=-1) 并连带
-        // 破坏 KV cache。
-        convScope.launch {
-            runCatching { engine.warmUp() }
-                .onFailure { Log.w(TAG, "预热失败: ${it.message}") }
-        }
         return true
     }
 
