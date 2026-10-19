@@ -112,6 +112,15 @@ class PetService : LifecycleService() {
             // —— Debug 探针：注入文本驱动的生产会话（不依赖真人说话）——
             val say = if (com.naoacrtoc.app.BuildConfig.DEBUG) intent?.getStringExtra("petsay") else null
             if (say != null) startDebugSay(say)
+            // —— Debug 探针：扬声器重放 wav（声学上等价「用户开口」，走
+            //    真实录音→Silero→ASR→LLM→TTS→播放全链）——
+            if (com.naoacrtoc.app.BuildConfig.DEBUG &&
+                intent?.action == ACTION_DEBUG_REPLAY
+            ) {
+                convScope.launch {
+                    com.naoacrtoc.app.speech.VadProbe.replayWav(this@PetService, "inject/loopback.wav")
+                }
+            }
             return START_NOT_STICKY
         }
 
@@ -516,6 +525,9 @@ class PetService : LifecycleService() {
             private set
 
         fun windowCountForTest(): Int = windowsCreated
+
+        /** Debug 探针：扬声器重放 wav（cmd_replay） */
+        const val ACTION_DEBUG_REPLAY = "com.naoacrtoc.action.REPLAY"
 
         private const val TAG = "PetService"
         private const val CHANNEL_ID = "pet_channel"

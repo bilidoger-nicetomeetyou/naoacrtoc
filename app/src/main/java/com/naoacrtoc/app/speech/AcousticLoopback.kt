@@ -137,20 +137,29 @@ object AcousticLoopback {
                 AppLog.i(TAG, "已保存 ${out.absolutePath}")
             }
 
-            // 3.8) 用生产同款 VAD 切分，验证「切出的片段能否被识别」
-            //      这在不依赖真人说话的前提下验证切分逻辑。
-            val vad = com.naoacrtoc.core.speech.EnergyVad()
-            vad.reset()
-            var speechFrames = 0
+            // 3.8) 用生产 VAD 切分，验证「切出的片段能否被识别」
+            //      生产 = SileroVad（R-16 起替换 EnergyVad）：逐 32ms 窗
+            //      acceptWaveform 统计 isSpeechDetected 置位时长。
+            //      EnergyVad 保留计数作对照（体现能量法在故事音环境的误触率差异）。
+            val silero = runCatching {
+                com.naoacrtoc.app.speech.SileroVad(activity.assets)
+            }.getOrNull()
+            val energy = com.naoacrtoc.core.speech.EnergyVad()
+            var sileroFrames = 0
+            var energyFrames = 0
             var i = 0
             while (i + 320 <= pcm.size) {
-                if (vad.isSpeech(pcm.copyOfRange(i, i + 320))) speechFrames++
+                val fr = pcm.copyOfRange(i, i + 320)
+                if (silero?.isSpeech(fr) == true) sileroFrames++
+                if (energy.isSpeech(fr)) energyFrames++
                 i += 320
             }
             AppLog.i(
                 TAG,
-                "VAD 切分: 共 ${pcm.size / 320} 帧，判为语音 $speechFrames 帧",
+                "VAD 切分: Silero=${sileroFrames}/${pcm.size / 320} 帧置位，" +
+                    "Energy=${energyFrames} 帧判语音 (共 ${pcm.size / 320} 帧)",
             )
+            silero?.release()
 
             // 4) 送 ASR
             val asr = SherpaAsrEngine()

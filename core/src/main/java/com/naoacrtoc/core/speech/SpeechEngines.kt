@@ -74,6 +74,9 @@ interface VadDetector {
     /** 送入一帧 PCM，返回该帧是否包含语音 */
     fun isSpeech(pcm: ShortArray): Boolean
 
+    /** 当前是否处于语音态（监视协程轮询用；实现需与 isSpeech 状态一致） */
+    val isSpeechActive: Boolean
+
     /** 重置内部状态 */
     fun reset()
 

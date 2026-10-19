@@ -114,7 +114,7 @@ class EnergyVad(
     fun isSilenceSustained(): Boolean = silenceRunMs >= silenceHoldMs
 
     private var lastSpeech: Boolean = false
-    val isSpeechActive: Boolean get() = lastSpeech
+    override val isSpeechActive: Boolean get() = lastSpeech
 
     /** 诊断用：当前底噪估计 */
     val noiseFloorEstimate: Float get() = noiseFloor

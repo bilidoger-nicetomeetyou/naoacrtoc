@@ -56,7 +56,26 @@ class ConversationEngine(
 
     private val mic = MicCapture()
     private val player = VoicePlayer()
-    private val vad = EnergyVad()
+
+    /**
+     * VAD：生产用 Silero（神经判别），加载失败退化 EnergyVad（能量法）。
+     * lazy：首次取用（录音线程）时加载 onnx 模型，避免主线程构造开销。
+     * R-16 依据见 SileroVad 类注释（VadProbe 三轮实测）。
+     */
+    private val vad: com.naoacrtoc.core.speech.VadDetector by lazy {
+        try {
+            com.naoacrtoc.app.speech.SileroVad(context.assets).also {
+                AppLog.i(
+                    TAG,
+                    "VAD=Silero(th=${com.naoacrtoc.app.speech.SileroVad.THRESHOLD}, " +
+                        "minSpeech=${com.naoacrtoc.app.speech.SileroVad.MIN_SPEECH_S}s) 已启用",
+                )
+            }
+        } catch (e: Throwable) {
+            AppLog.e(TAG, "Silero VAD 加载失败，退化 EnergyVad: ${e.message}")
+            EnergyVad()
+        }
+    }
 
     private var asr: SherpaAsrEngine? = null
     private var tts: TtsEngine? = null
@@ -253,6 +272,14 @@ class ConversationEngine(
                                     kotlinx.coroutines.delay(50)
                                 }
                                 cont.resume(true) {}
+                                return@launch
+                            }
+                            // 8 秒仍无任何语音：提前放弃（Silero 判环境无语音）。
+                            // 原来只能干等 20s 硬上限；误触时用户盯着说话中状态 20s，
+                            // 实测很迷惑。tap→立刻说的正常姿势不受影响。
+                            if (!spoke && elapsed >= 8_000) {
+                                AppLog.w(TAG, "8s 未检出任何语音，提前结束录音")
+                                cont.resume(false) {}
                                 return@launch
                             }
                             if (elapsed >= 20_000) {          // 硬上限 20s

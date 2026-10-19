@@ -278,6 +278,13 @@ class MainActivity : ComponentActivity() {
             lifecycleScope.launch { com.naoacrtoc.app.speech.VadCal.run(this@MainActivity) }
         }
 
+        // 仅 Debug 构建：VAD A/B（Silero vs EnergyVad，R-16 取证）
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez vadab true
+        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("vadab", false) == true) {
+            val say = intent?.getStringExtra("say") ?: "你好你叫什么名字"
+            lifecycleScope.launch { com.naoacrtoc.app.speech.VadProbe.run(this@MainActivity, say) }
+        }
+
         // 仅 Debug 构建：真实麦克风录音（两步闭环验证第一步）
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez micrecord true --ei sec 10
         if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("micrecord", false) == true) {
