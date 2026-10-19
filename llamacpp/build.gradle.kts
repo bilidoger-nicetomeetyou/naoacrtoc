@@ -55,6 +55,42 @@ android {
         }
     }
 
+    // ⚠ 关键：AGP 9 下必须为每个变体显式声明 externalNativeBuild，
+    // 否则 debug 变体不编译 C++（mergeDebugNativeLibs = NO-SOURCE），
+    // 导致 **所有 native 代码改动在 debug APK 里完全失效** ——
+    // 表现为「改了 C++ 却毫无变化」，且很容易被误判成修复逻辑写错了。
+    // 实测：KV 前缀缓存的 3 处 native 修复因此一次都没生效，
+    // 崩溃现场与修复前完全一致。
+    buildTypes {
+        getByName("debug") {
+            isMinifyEnabled = false
+            externalNativeBuild {
+                cmake {
+                    // 关键：**必须用 Release 优化级别**，不能真的用 Debug。
+                    //
+                    // 实测：Debug（-O0）下 ggml 的 FP16 SIMD 内联不充分，
+                    // ggml_vec_dot_f16 累加溢出 →
+                    //   assertion "!isnan(sumf) && !isinf(sumf)" failed
+                    //   assertion "scale > 0.0f" failed (rms_norm)
+                    // → SIGABRT。Release 的优化恰好掩盖了这个问题，
+                    // 所以之前一直没暴露，直到给 debug 变体补上 native 构建。
+                    arguments += listOf(
+                        "-DCMAKE_BUILD_TYPE=Release",
+                        "-DCMAKE_CXX_FLAGS_RELEASE=-O3",
+                    )
+                }
+            }
+        }
+        getByName("release") {
+            isMinifyEnabled = false
+            externalNativeBuild {
+                cmake {
+                    arguments += listOf("-DCMAKE_BUILD_TYPE=Release")
+                }
+            }
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

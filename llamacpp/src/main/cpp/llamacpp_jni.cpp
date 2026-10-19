@@ -183,6 +183,39 @@ Java_com_naoacrtoc_llamacpp_LlamaBridge_nativePrefill(
            s->cached_prefix[reuse] == tokens[reuse]) {
         ++reuse;
     }
+
+    // **完全命中**（与上次 prompt 逐 token 相同）：无需 decode。
+    //
+    // 实测崩溃：启动预热 prefill 之后，第一次对话的 prompt 与预热用的
+    // prompt 完全一致 → keep == n2 → n_new == 0 →
+    // llama_batch_init(0,...) 得到空 batch → 推理图里 set_rows 拿不到
+    // 任何带 logits 的行 → ggml 断言失败 → SIGABRT。
+    // 现场：Fatal signal 6 in (openmp_worker)，栈顶
+    //       ggml_compute_forward_set_rows → ggml_abort。
+    //
+    // 这里只需把上一轮生成的 token 从 KV 里清掉，让采样能从正确位置继续。
+    //
+    // 注意**不能**直接跳过 decode：生成阶段用
+    // `llama_sampler_sample(smpl, ctx, -1)` 取最后一个位置的 logits，
+    // 那个 logits 是 prefill 的 decode 顺带算出来的。
+    // 跳过 decode 会让 ctx 里没有任何 logits → set_rows 断言失败 → SIGABRT。
+    //
+    // 所以这里仍然要 decode 最后一个 token（重建 logits），
+    // 只是不需要重算前面的部分。
+    if ((int) reuse == n2 && n2 > 0) {
+        llama_memory_seq_rm(llama_get_memory(s->ctx), 0, (llama_pos) n2, -1);
+        llama_batch lb = llama_batch_init(1, 0, 1);
+        common_batch_add(lb, tokens[n2 - 1], n2 - 1, {0}, true);
+        const int rc = llama_decode(s->ctx, lb);
+        llama_batch_free(lb);
+        if (rc != 0) {
+            LOGE("完全命中下重建 logits 失败: %d", rc);
+            return 4;
+        }
+        LOGI("prefill 完全命中前缀，仅重算末 token（共 %d token）", n2);
+        return 0;
+    }
+
     // 至少要留下 8 个 token 重算，否则缓存管理开销大于收益
     const size_t keep = (reuse >= 8) ? reuse : 0;
     const bool partial_hit = keep > 0;
@@ -198,6 +231,26 @@ Java_com_naoacrtoc_llamacpp_LlamaBridge_nativePrefill(
     }
 
     const llama_pos pos = (llama_pos) keep;
+    // 兜底：n_new 必须 >= 1，否则空 batch 会在 set_rows 处断言失败（SIGABRT）。
+    // 走到这里说明前缀比对逻辑有异常，直接强制全量重算——
+    // 注意不能递归调用 nativePrefill（prompt 的 GetStringUTFChars 已释放）。
+    if (n_new < 1) {
+        LOGE("prefill 空 batch，强制全量重算");
+        llama_memory_clear(llama_get_memory(s->ctx), true);
+        s->cached_prefix.clear();
+        llama_batch fb = llama_batch_init(n2, 0, 1);
+        for (int i = 0; i < n2; ++i) {
+            common_batch_add(fb, tokens[i], i, {0}, i == n2 - 1);
+        }
+        const int r2 = llama_decode(s->ctx, fb);
+        llama_batch_free(fb);
+        if (r2 != 0) {
+            LOGE("强制重算 decode 失败: %d", r2);
+            return 4;
+        }
+        s->cached_prefix = tokens;
+        return 0;
+    }
     llama_batch batch = llama_batch_init(n_new, 0, 1);
     // logits 只对**最后一个** token 打开。
     //

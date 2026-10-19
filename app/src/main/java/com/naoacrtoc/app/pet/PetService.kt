@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.asStateFlow
@@ -66,6 +67,9 @@ class PetService : LifecycleService() {
      * 仅在 onDestroy 时显式 cancel。
      */
     private val convScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** 预加载任务（幂等，避免重复加载 730MB 模型） */
+    private var preloadJob: Job? = null
 
 
     /** 状态由 Service 持有，悬浮窗只是渲染器（F-01） */
@@ -112,7 +116,56 @@ class PetService : LifecycleService() {
 
         // 步骤 3：前台化（异常必须在这里被吞掉）
         startForegroundCompat()
+
+        // 步骤 4：**启动即开始预热**，不等用户点击。
+        //
+        // 动机（用户反馈「启动应用马上自动加载模型」）：原先模型解压与
+        // 引擎加载都挂在首次点击上，实测首次对话要等约 25 秒
+        // （解压 730MB ≈ 10s + 三个引擎加载 ≈ 16s）。
+        // 那段时间里用户点下去只是看着宠物没反应，体验上等同于卡死。
+        //
+        // 改成服务一起来就后台加载，宠物窗显示「⏳ 加载中」，
+        // 加载完点击即答。加载在 convScope(IO) 上，不阻塞主线程。
+        startPreloading()
+
         return START_NOT_STICKY
+    }
+
+    /**
+     * 后台预加载：解压模型 → 加载引擎 → 预热 LLM。
+     *
+     * 幂等：重复调用不会重复加载（[preloadJob] 判空 + [conversation] 判空）。
+     * 失败只降级为「点击时再加载」，不阻断服务运行。
+     */
+    private fun startPreloading() {
+        if (preloadJob?.isActive == true) return
+        if (conversation != null) return   // 已加载完毕
+
+        preloadJob = convScope.launch {
+            val t0 = System.currentTimeMillis()
+            onPipelineState(PetState.LOADING)
+
+            // 1) 解压模型（首启约 10 秒）
+            if (!ModelInstaller.installIfNeeded(this@PetService)) {
+                val missing = ModelInstaller.verify(this@PetService)
+                Log.w(TAG, "模型不完整，缺失 ${missing.size} 项: ${missing.take(3)}")
+            }
+
+            // 2) 加载三个引擎（约 16 秒）
+            val ok = ensureConversationReady()
+            if (!ok) {
+                Log.e(TAG, "预加载失败，将在用户点击时重试")
+                onPipelineState(PetState.IDLE)
+                return@launch
+            }
+
+            // 3) 预热 LLM 前缀缓存（ADR-012 / F-13-3）
+            runCatching { conversation?.warmUp() }
+                .onFailure { Log.w(TAG, "预热失败: ${it.message}") }
+
+            Log.i(TAG, "预加载完成，耗时 ${System.currentTimeMillis() - t0}ms")
+            onPipelineState(PetState.IDLE)
+        }
     }
 
     /**
@@ -205,6 +258,11 @@ class PetService : LifecycleService() {
             return
         }
 
+        // 正在预热：告诉用户还要等多久，而不是让他以为点击无效
+        if (preloadJob?.isActive == true && conversation == null) {
+            Toast.makeText(this, R.string.pet_still_loading, Toast.LENGTH_SHORT).show()
+        }
+
         startConversationOrToggle()
     }
 
@@ -219,10 +277,9 @@ class PetService : LifecycleService() {
         if (existing == null) {
             Toast.makeText(this, R.string.pet_loading, Toast.LENGTH_SHORT).show()
             convScope.launch {
-                // 先确保模型就位：清缓存/清数据后外部目录会被删空，
-                // 这里从 assets 重新解压到 filesDir（ADR-013）
-                val installed = ModelInstaller.installIfNeeded(this@PetService)
-                if (!installed) {
+                // 模型通常已在 startPreloading() 里装好；这里是兜底
+                // （预热失败或用户先于预热完成就点了）。
+                if (!ModelInstaller.installIfNeeded(this@PetService)) {
                     val missing = ModelInstaller.verify(this@PetService)
                     Log.w(TAG, "模型不完整，缺失 ${missing.size} 项: ${missing.take(3)}")
                 }
@@ -353,6 +410,7 @@ class PetService : LifecycleService() {
     }
 
     private fun stateLabel(s: PetState): Int = when (s) {
+        PetState.LOADING -> R.string.pet_loading
         PetState.IDLE -> R.string.pet_idle
         PetState.LISTENING -> R.string.pet_listening
         PetState.THINKING -> R.string.pet_thinking
