@@ -245,7 +245,9 @@ class MainActivity : ComponentActivity() {
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez petloop true
         if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("petloop", false) == true) {
             val wavN = intent?.getStringExtra("wav")
-            lifecycleScope.launch { com.naoacrtoc.app.pet.PetLoop.run(this@MainActivity, wavN) }
+            val forcedQ = intent?.getStringExtra("q")
+            val fe = intent?.getBooleanExtra("forceempty", false) == true
+            lifecycleScope.launch { com.naoacrtoc.app.pet.PetLoop.run(this@MainActivity, wavN, forcedQ, fe) }
         }
 
         // 前台路径重启风暴回归

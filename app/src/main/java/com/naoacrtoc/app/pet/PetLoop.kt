@@ -55,7 +55,17 @@ object PetLoop {
 
     private const val TAG = "PetLoop"
 
-    suspend fun run(activity: ComponentActivity, wavName: String? = null) {
+    /**
+     * @param wavName 消费哪个音频（null = 用 TTS 自举）
+     * @param forcedUserText 非空时**跳过 ASR**，直接把该文本当作识别结果，
+     *        用来复现真实对话中触发 LLM 退化的输入（如「晚餐七点」）。
+     */
+    suspend fun run(
+        activity: ComponentActivity,
+        wavName: String? = null,
+        forcedUserText: String? = null,
+        forceEmptyLlm: Boolean = false,
+    ) {
         // 等待前台，否则 AudioTrack / 服务相关调用可能被限制
         var waited = 0
         while (activity.lifecycle.currentState != Lifecycle.State.RESUMED && waited < 5000) {
@@ -109,9 +119,11 @@ object PetLoop {
             Log.i(TAG, "PETLOOP 引擎就绪")
 
             // G-10-002 ASR（走生产调用顺序：整段 accept → finish）
+            // forcedUserText 非空时跳过 ASR，复现真实退化输入
             val t0 = System.currentTimeMillis()
-            asr.accept(pcm)
-            heard = asr.finish().trim()
+            heard = if (forcedUserText != null) forcedUserText else {
+                asr.accept(pcm); asr.finish().trim()
+            }
             val asrMs = System.currentTimeMillis() - t0
             gates["G-10-002"] = heard.isNotEmpty()
             Log.i(TAG, "PETLOOP ASR ${asrMs}ms → [$heard]")
@@ -164,22 +176,42 @@ object PetLoop {
             }
 
             val g0 = System.currentTimeMillis()
-            answer = llm.chat(heard, history.toList(), p).collect { token ->
+            answer = if (forceEmptyLlm) {
+                Log.w(TAG, "PETLOOP 强制 LLM 返回空，验证兜底路径")
+                ""   // 不 push 任何句子 → 复现「没有句子进入 TTS 队列」
+            } else llm.chat(heard, history.toList(), p).collect { token ->
                 llmOut.append(token)
                 splitter.push(token)?.let { sentences.trySend(it) }
             }
             val genMs = System.currentTimeMillis() - g0
             splitter.finish()?.let { sentences.trySend(it) }
+
+            // 与生产管道一致：兜底必须在 close 之前入队，否则不会被朗读
+            var finalOut = answer
+            if (finalOut.isBlank()) {
+                Log.w(TAG, "LLM 返回空，使用兜底回答并朗读")
+                sentences.trySend(com.naoacrtoc.app.llm.LlamaLlmPort.FALLBACK_ANSWER)
+                finalOut = com.naoacrtoc.app.llm.LlamaLlmPort.FALLBACK_ANSWER
+            }
+
             sentences.close()
             synthJob.join()
             val totalMs = System.currentTimeMillis() - ttsT0
 
             gates["G-10-003"] = answer.isNotEmpty()
+            if (forcedUserText != null) Log.i(TAG, "输入来源: 强制注入 [$forcedUserText]")
             gates["G-10-004"] = sentenceCount >= 1
+            // G-10-005:必须有音频实际写入 AudioTrack。
+            // 这是「在听→思考→待机但没有声音」的判据：即使 LLM 退化返回空，
+            // 兜底句子也必须被朗读（修复前兜底发生在 synthJob.join() 之后，
+            // 从未被消费 → 有回答文本但零音频）。
             gates["G-10-005"] = playedBytes > 0
+            if (playedBytes == 0) {
+                Log.e(TAG, "零音频输出：LLM=[${answer.take(30)}] 句子数=$sentenceCount")
+            }
             gates["G-10-006"] = firstAudioMs in 1..4000
 
-            Log.i(TAG, "PETLOOP 回答: [$answer]")
+            Log.i(TAG, "PETLOOP 回答: [$finalOut]")
             Log.i(TAG, "PETLOOP 耗时: 生成 ${genMs}ms 合成 ${synthMs}ms 首音频 ${firstAudioMs}ms 全量 ${totalMs}ms")
             finish(gates, firstAudioMs, playedBytes, sentenceCount)
         } catch (e: Throwable) {

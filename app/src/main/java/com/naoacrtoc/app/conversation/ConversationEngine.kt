@@ -305,16 +305,21 @@ class ConversationEngine(
                 splitter.push(token)?.let { sentences.trySend(it) }
             }
             splitter.finish()?.let { sentences.trySend(it) }
+
+            // 兜底必须在**关闭通道之前**入队，否则永远不会被朗读。
+            //
+            // 实测缺陷：兜底逻辑原本写在 synthJob.join() 之后，
+            // 此时 TTS 协程已退出，没有任何东西会消费新句子 ——
+            // 表现是「有回答文本、有兜底、就是没声音」。
+            val finalAnswer = if (answer.isBlank()) {
+                AppLog.w(TAG, "LLM 返回空，使用兜底回答并朗读")
+                sentences.trySend(LlamaLlmPort.FALLBACK_ANSWER)
+                LlamaLlmPort.FALLBACK_ANSWER
+            } else answer
+
             sentences.close()
             synthJob.join()
 
-            // 兜底：模型反复退化导致空回答时，绝不能让宠物沉默。
-            // 用户反馈的现象正是「在听 → 思考中 → 待机，没有声音」——
-            // 因为没有任何句子进入 TTS 队列。
-            val finalAnswer = if (answer.isBlank()) {
-                AppLog.w(TAG, "LLM 返回空，使用兜底回答")
-                LlamaLlmPort.FALLBACK_ANSWER
-            } else answer
 
             onAnswer(finalAnswer)
             history.addLast(Turn(Turn.Role.USER, text))
