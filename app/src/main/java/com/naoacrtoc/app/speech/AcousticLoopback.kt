@@ -103,31 +103,20 @@ object AcousticLoopback {
 
             // 3) 等录音线程起稳，再播放（避免把启动抖动录进来）
             Thread.sleep(300)
-            val track = AudioTrack.Builder()
-                .setAudioAttributes(
-                    android.media.AudioAttributes.Builder()
-                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build(),
-                )
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(SR)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                        .build(),
-                )
-                .setBufferSizeInBytes(playback.size * 2)
-                .setTransferMode(AudioTrack.MODE_STATIC)
-                .build()
+            // 改用**生产播放栈**（VoicePlayer 流式 writes，与 ConversationEngine
+            // 完全相同的 AudioTrack 构建/写入方式）。这样回环测出的是
+            // 「生产路径是否物理发声」，而不是探针自建路径。
+            val vp = com.naoacrtoc.app.audio.VoicePlayer()
+            vp.requestFocus(activity)
+            val track = vp.beginStream(SR)
             track.write(playback, 0, playback.size)
-            track.play()
             Thread.sleep(playback.size * 1000L / SR + 600)   // 播完 + 尾巴
 
             recording.set(false)
             recThread.join(2000)
             runCatching { rec.stop(); rec.release() }
-            track.stop(); track.release()
+            vp.stop()
+            vp.releaseFocus(activity)
 
             val total = collected.sumOf { it.size }
             val pcm = ShortArray(total)

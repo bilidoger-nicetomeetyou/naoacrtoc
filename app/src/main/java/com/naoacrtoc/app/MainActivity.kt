@@ -105,6 +105,15 @@ class MainActivity : ComponentActivity() {
 
         // 仅 Debug 构建：门禁 G-02 的机器可测入口
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez pet_autostart true
+        // Debug 注入文本驱动的生产会话：--es petsay "你好"（服务转发给 PetService）
+        if (com.naoacrtoc.app.BuildConfig.DEBUG) {
+            val petsay = intent?.getStringExtra("petsay")
+            if (!petsay.isNullOrEmpty()) {
+                startService(
+                    Intent(this, PetService::class.java).putExtra("petsay", petsay),
+                )
+            }
+        }
         if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("pet_autostart", false) == true) {
             startService(Intent(this, PetService::class.java))
         }

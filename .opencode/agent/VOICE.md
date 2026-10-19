@@ -182,3 +182,44 @@ zipformer 需要尾部静音确定句子边界，一刀切掉会让最后一个�
 `AcousticLoopback`（`--ez loopback true`）让手机自播自录，
 可在**不依赖真人说话**的前提下验证「VAD 切分 + ASR 识别」整条链路。
 真人说话的音量/时机不可控，回环测试的输入是完全已知的。
+
+
+## ⚠ AudioTrack 属性红线：CONTENT_TYPE_SPEECH 在 OnePlus 上会走 DIRECT 输出并丢音
+
+**实测证据链**（2026-10-19，一加5T）：
+
+1. `CONTENT_TYPE_SPEECH + USAGE_MEDIA` 的 AudioTrack 在 audio_flinger 中
+   出现 **8kHz type=1 (DIRECT) 输出线程**（AudioOut_F5/FD/105…），其中数条
+   `Output device: 0 (AUDIO_DEVICE_NONE)` —— 音频直接被丢弃，
+   还伴随 `AudioSystem-JNI: setParameters: -1`。
+   同属性轨道落在 AudioFlinger 轨道历史里 G dB = **-inf**（无声）。
+   改为 `CONTENT_TYPE_MUSIC` 后落在主 48kHz MIXER 线程、
+   `device: SPEAKER`、G dB = **-20**（可闻），不再创建 DIRECT。
+
+2. 「有时清晰有时无声」的竞态就是它：DIRECT 输出的 device 解析不保证，
+   落到 SPEAKER 线程就响，落到 NONE 线程就哑。
+   **剩余排查时，看 `dumpsys media.audio_flinger` 的轨道历史（AT::add/-inf）最直接。**
+
+3. 声学验证必须用**生产者栈**回环：`AcousticLoopback` 已改为
+   `VoicePlayer.beginStream(SR)+write`（与 ConversationEngine 同一构建器），
+   前台/后台（HOME）两种姿势都 PASS（麦克风拾到 peak≈22000，ASR 逐字）。
+   自建 AudioTrack 的回环再 PASS 也不能证明生产路径出声。
+
+## 「任何写入成功 ≠ 有声」的完整教训
+
+- AudioFlinger 接帧、播放头前进、playState=PLAYING 都可能发生而听不到
+  （-inf 增益 / device NONE 路由）。唯一可证标准是**麦克风拾到回放**。
+- `finishTrack` 修过的 bug：等的是 `bufferSizeInFrames` 而非实际写入帧数，
+  永远等不到 → 每轮空等 20s 超时后 stop()，可能截断尾部。
+  已改为等 `playedFrames` 并输出播放头日志。
+- 播放链路必须有日志（开始播放/写入返回值/播放头/收尾），
+  否则现场问题无从判断到哪一环。
+
+## Debug 注入入口（不依赖真人/环境）
+
+```bash
+# 文本驱动生产会话（真实 PetService 引擎 + 真实悬浮窗 + 真实播放路径）
+adb shell am start -n com.naoacrtoc.app/.MainActivity --ez pet_autostart true --es petsay "你好呀"
+```
+`ConversationEngine.startWithText` 跳过录音/ASR 直接进 LLM→TTS→播放，
+`PetService` 的注入探针会等预加载完成再跑。

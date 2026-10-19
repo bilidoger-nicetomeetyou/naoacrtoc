@@ -161,6 +161,11 @@ object PetLoop {
                     val merged = mergeChunks(chunks)
                     totalSamples += merged.size
                     // 真实写入 AudioTrack（闭环的最后一段）
+                    // 播放前申请音频焦点：与生产路径对齐。
+                    // 实测（AudioFlinger AT 轨道历史）：不持有焦点的轨道
+                    // 主增益停在 -inf dB —— 即「写入成功但数学无声」；
+                    // 持有焦点的轨道被框架补到流音量（实测 -20dB，可闻）。
+                    player.requestFocus(activity)
                     val t = player.beginStream(sr)
                     track = t
                     t.write(merged, 0, merged.size)
@@ -170,6 +175,7 @@ object PetLoop {
                     // 等播完再放下一句，避免叠音
                     delay(merged.size * 1000L / sr)
                     player.stop()
+                    player.releaseFocus(activity)
                     track = null
                 }
                 Log.i(TAG, "PETLOOP TTS 共播放 ${totalSamples} 样本")

@@ -147,116 +147,140 @@ class ConversationEngine(
         }
     }
 
-    private suspend fun runSession() {
+    /**
+     * 【仅 Debug】文本注入版对话：跳过录音/ASR，直接进 LLM → TTS → 播放。
+     * 用来在无真人在场的情况下复现生产路径的播放问题，
+     * 走的是与点击对话**完全相同**的引擎与会话逻辑。
+     */
+    fun startWithText(text: String) {
+        if (_state.value == PetState.SPEAKING) return
+        sessionJob?.cancel()
+        sessionJob = scope.launch {
+            sessionMutex.withLock { runSession(injected = text) }
+        }
+    }
+
+    private suspend fun runSession(injected: String? = null) {
         val asrEngine = asr ?: run { setState(PetState.ERROR); return }
         val ttsEngine = tts ?: run { setState(PetState.ERROR); return }
         val llmPort = llm ?: run { setState(PetState.ERROR); return }
 
         try {
-            setState(PetState.LISTENING)
-            asrEngine.reset()
-            vad.reset()
-            recordBuf.clear()
+            // —— Debug 注入路径：跳过录音与 ASR，直接用给定文本进入 LLM/TTS ——
+            // 用于不依赖真人说话、复现「说话中但无声」这类现场问题（仅 Debug）。
+            val text: String
+            val recordedPcmSize: Int
+            val recordedSpeechFrames: Int
+            if (injected != null) {
+                AppLog.i(TAG, "注入文本，跳过录音/ASR: [$injected]")
+                text = injected
+                recordedPcmSize = 0
+                recordedSpeechFrames = 0
+            } else {
+                setState(PetState.LISTENING)
+                asrEngine.reset()
+                vad.reset()
+                recordBuf.clear()
 
-            // 阶段 1：录音直到静音 hold 结束
-            //
-            // 关键修正（实测缺陷）：原实现只在 `vad.isSpeech(frame)` 为真时
-            // 才把帧放进 recordBuf，静音帧被丢弃。后果有二：
-            //  1) 送给 ASR 的是**掐头去尾**的碎片，zipformer 缺了前后静音上下文，
-            //     识别率明显下降；
-            //  2) `recordBuf.isNotEmpty()` 实际含义变成「是否已检出语音」，
-            //     但监视协程又用它判断「用户是否在说话」，两个语义混在一起很脆弱。
-            //
-            // 改为：**全程录音**，VAD 只用来判断「一句话何时说完」。
-            // 这是标准的 push-to-talk 语义，也和注入门禁的行为一致。
-            // 采集线程写、主协程读 —— 用 AtomicInteger 避免读到过期值，
-            // 否则可能「明明录到了语音却判定为空」
-            val startedMsForLog = java.lang.System.currentTimeMillis()
-            val sawSpeechFlag = java.util.concurrent.atomic.AtomicBoolean(false)
-            // 首次检出语音的时刻：采集线程写、监视协程读，需原子可见
-            val firstSpeechAt = java.util.concurrent.atomic.AtomicLong(0)
-            val speechCount = java.util.concurrent.atomic.AtomicInteger(0)
-            val finished = kotlinx.coroutines.suspendCancellableCoroutine { cont ->
-                cont.invokeOnCancellation { mic.stop() }
-                val ok = mic.start { frame ->
-                    // ArrayList 非线程安全：采集线程写、监视协程读.isNotEmpty()。
-                    // 用 ConcurrentLinkedQueue 消除这个竞态。
-                    recordBuf.add(frame)              // 无条件保留（含前后静音）
-                    if (vad.isSpeech(frame)) {
-                        if (sawSpeechFlag.compareAndSet(false, true)) {
-                            firstSpeechAt.set(System.currentTimeMillis())
-                        }
-                        speechCount.incrementAndGet()
-                    }
-                }
-                if (!ok) {
-                    cont.resume(false) {}
-                    return@suspendCancellableCoroutine
-                }
-                // 独立协程监视：检测到语音后，连续静音达到 hold 才算说完。
-                // 起音前给 1.2s 窗口，避免 VAD 尚未适应环境噪声时误判静音（实测踩过）。
-                var silentMs = 0
-                val startedMs = System.currentTimeMillis()
-                scope.launch {
-                    while (cont.isActive) {
-                        kotlinx.coroutines.delay(20)
-                        silentMs = if (vad.isSpeechActive) 0 else silentMs + 20
-                        val elapsed = System.currentTimeMillis() - startedMs
-                        val spoke = sawSpeechFlag.get()
-
-                        // 说完判定只在**检测到语音之后**才启动倒计时。
-                        //
-                        // 实测缺陷：原实现用 `elapsed >= 1200` 作为前提，
-                        // 于是从开始录的第一秒就在累计 silentMs，
-                        // 一旦用户起音晚于 1.2 秒，判定立刻满足 →
-                        // 录音在 3.24 秒就结束，**首字被吃掉**，
-                        // 表现就是用户反馈的「说话不完整」。
-                        //
-                        // 正确语义：以「首次检出语音」为计时起点，
-                        // 之后连续静音 1500ms 才算说完（中文句中停顿常超过 1s）。
-                        val sinceSpeechMs = if (spoke) System.currentTimeMillis() - firstSpeechAt.get() else 0
-                        if (spoke && sinceSpeechMs >= 500 && silentMs >= 1500) {
-                            // 判定说完后**再录一段尾部静音**再停。
-                            //
-                            // zipformer 需要尾部静音来确定句子边界；一刀切掉会让
-                            // 最后一个字被截断，表现为「说话不完整 / ASR 空结果」。
-                            // 实测：尾部补 400ms 后识别率明显改善。
-                            val tailUntil = System.currentTimeMillis() + TAIL_SILENCE_MS
-                            while (System.currentTimeMillis() < tailUntil && cont.isActive) {
-                                kotlinx.coroutines.delay(50)
+                // 阶段 1：录音直到静音 hold 结束
+                //
+                // 关键修正（实测缺陷）：原实现只在 `vad.isSpeech(frame)` 为真时
+                // 才把帧放进 recordBuf，静音帧被丢弃。后果有二：
+                //  1) 送给 ASR 的是**掐头去尾**的碎片，zipformer 缺了前后静音上下文，
+                //     识别率明显下降；
+                //  2) `recordBuf.isNotEmpty()` 实际含义变成「是否已检出语音」，
+                //     但监视协程又用它判断「用户是否在说话」，两个语义混在一起很脆弱。
+                //
+                // 改为：**全程录音**，VAD 只用来判断「一句话何时说完」。
+                // 这是标准的 push-to-talk 语义，也和注入门禁的行为一致。
+                // 采集线程写、主协程读 —— 用 AtomicInteger 避免读到过期值，
+                // 否则可能「明明录到了语音却判定为空」
+                val startedMsForLog = java.lang.System.currentTimeMillis()
+                val sawSpeechFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+                // 首次检出语音的时刻：采集线程写、监视协程读，需原子可见
+                val firstSpeechAt = java.util.concurrent.atomic.AtomicLong(0)
+                val speechCount = java.util.concurrent.atomic.AtomicInteger(0)
+                val finished = kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+                    cont.invokeOnCancellation { mic.stop() }
+                    val ok = mic.start { frame ->
+                        // ArrayList 非线程安全：采集线程写、监视协程读.isNotEmpty()。
+                        // 用 ConcurrentLinkedQueue 消除这个竞态。
+                        recordBuf.add(frame)              // 无条件保留（含前后静音）
+                        if (vad.isSpeech(frame)) {
+                            if (sawSpeechFlag.compareAndSet(false, true)) {
+                                firstSpeechAt.set(System.currentTimeMillis())
                             }
-                            cont.resume(true) {}
-                            return@launch
+                            speechCount.incrementAndGet()
                         }
-                        if (elapsed >= 20_000) {          // 硬上限 20s
-                            cont.resume(spoke) {}
-                            return@launch
-                        }
-                        // 首字保护：即使检测到语音，也先录满 1.5s，
-                        // 避免「刚说出第一个字就判定静音」的截断
-                        if (spoke && elapsed >= 1500 && sinceSpeechMs >= 500 && silentMs >= 1500) {
-                            cont.resume(true) {}
-                            return@launch
+                    }
+                    if (!ok) {
+                        cont.resume(false) {}
+                        return@suspendCancellableCoroutine
+                    }
+                    // 独立协程监视：检测到语音后，连续静音达到 hold 才算说完。
+                    // 起音前给 1.2s 窗口，避免 VAD 尚未适应环境噪声时误判静音（实测踩过）。
+                    var silentMs = 0
+                    val startedMs = System.currentTimeMillis()
+                    scope.launch {
+                        while (cont.isActive) {
+                            kotlinx.coroutines.delay(20)
+                            silentMs = if (vad.isSpeechActive) 0 else silentMs + 20
+                            val elapsed = System.currentTimeMillis() - startedMs
+                            val spoke = sawSpeechFlag.get()
+
+                            // 说完判定只在**检测到语音之后**才启动倒计时。
+                            //
+                            // 实测缺陷：原实现用 `elapsed >= 1200` 作为前提，
+                            // 于是从开始录的第一秒就在累计 silentMs，
+                            // 一旦用户起音晚于 1.2 秒，判定立刻满足 →
+                            // 录音在 3.24 秒就结束，**首字被吃掉**，
+                            // 表现就是用户反馈的「说话不完整」。
+                            //
+                            // 正确语义：以「首次检出语音」为计时起点，
+                            // 之后连续静音 1500ms 才算说完（中文句中停顿常超过 1s）。
+                            val sinceSpeechMs = if (spoke) System.currentTimeMillis() - firstSpeechAt.get() else 0
+                            if (spoke && sinceSpeechMs >= 500 && silentMs >= 1500) {
+                                // 判定说完后**再录一段尾部静音**再停。
+                                //
+                                // zipformer 需要尾部静音来确定句子边界；一刀切掉会让
+                                // 最后一个字被截断，表现为「说话不完整 / ASR 空结果」。
+                                // 实测：尾部补 400ms 后识别率明显改善。
+                                val tailUntil = System.currentTimeMillis() + TAIL_SILENCE_MS
+                                while (System.currentTimeMillis() < tailUntil && cont.isActive) {
+                                    kotlinx.coroutines.delay(50)
+                                }
+                                cont.resume(true) {}
+                                return@launch
+                            }
+                            if (elapsed >= 20_000) {          // 硬上限 20s
+                                cont.resume(spoke) {}
+                                return@launch
+                            }
+                            // 首字保护：即使检测到语音，也先录满 1.5s，
+                            // 避免「刚说出第一个字就判定静音」的截断
+                            if (spoke && elapsed >= 1500 && sinceSpeechMs >= 500 && silentMs >= 1500) {
+                                cont.resume(true) {}
+                                return@launch
+                            }
                         }
                     }
                 }
-            }
-            mic.stop()
-            val sawSpeech = sawSpeechFlag.get()
-            val speechFrames = speechCount.get()
-            AppLog.i(
-                TAG,
-                "录音诊断: 时长=${"%.2f".format(recordBuf.sumOf { it.size } / 16000.0)}s " +
-                    "首音延迟=${firstSpeechAt.get().let { if (it == 0L) -1 else it - startedMsForLog }}ms " +
-                    "语音帧=$speechFrames/总帧=${recordBuf.size}",
-            )
-            if (!finished || recordBuf.isEmpty() || !sawSpeech) {
-                AppLog.w(
+                mic.stop()
+                val sawSpeech = sawSpeechFlag.get()
+                val speechFrames = speechCount.get()
+                AppLog.i(
                     TAG,
-                    "未采集到有效语音（sawSpeech=$sawSpeech 语音帧=$speechFrames 总帧=${recordBuf.size}）",
+                    "录音诊断: 时长=${"%.2f".format(recordBuf.sumOf { it.size } / 16000.0)}s " +
+                        "首音延迟=${firstSpeechAt.get().let { if (it == 0L) -1 else it - startedMsForLog }}ms " +
+                        "语音帧=$speechFrames/总帧=${recordBuf.size}",
                 )
-                setState(PetState.IDLE)
-                return
+                if (!finished || recordBuf.isEmpty() || !sawSpeech) {
+                    AppLog.w(
+                        TAG,
+                        "未采集到有效语音（sawSpeech=$sawSpeech 语音帧=$speechFrames 总帧=${recordBuf.size}）",
+                    )
+                    setState(PetState.IDLE)
+                    return
             }
 
             // 阶段 2：ASR
@@ -267,7 +291,9 @@ class ConversationEngine(
             recordBuf.clear()
 
             asrEngine.accept(pcm)
-            val text = asrEngine.finish().trim()
+            text = asrEngine.finish().trim()
+            recordedPcmSize = pcm.size
+            recordedSpeechFrames = speechFrames
 
             // 能量 VAD 在本机无法区分人声与环境声（见 EnergyVad 类注释），
             // 因此**最终判据放在这里**：识别不出内容就立即回 IDLE，
@@ -288,11 +314,13 @@ class ConversationEngine(
                 setState(PetState.IDLE)
                 return
             }
+            }
+
             onHeard(text)
-            AppLog.i(
-                TAG,
-                "识别: [$text] (${"%.2f".format(pcm.size / 16000.0)}s 语音帧=$speechFrames)",
-            )
+            val audioMeta = if (injected == null)
+                "${"%.2f".format(recordedPcmSize / 16000.0)}s 语音帧=$recordedSpeechFrames"
+            else "注入"
+            AppLog.i(TAG, "识别: [$text] ($audioMeta)")
 
             // 阶段 3：LLM 流式生成 + 句级 TTS 流水线
             setState(PetState.THINKING)
@@ -423,12 +451,29 @@ class ConversationEngine(
     private fun finishTrack() {
         val t = currentTrack ?: return
         while (pendingChunks.isNotEmpty()) flushPending(t)
-        // 等播放完，避免截断
-        val written = t.bufferSizeInFrames
+        // 等播放头走完「实际写入的帧数」，而不是缓冲区总大小。
+        //
+        // 实测缺陷：原来等 `head >= bufferSizeInFrames`（32768），
+        // 但实际只写入了 ~28.6k 帧 —— 条件永远不满足，
+        // **每次都空等 20 秒超时**（日志上表现为写入完成后恒定 ~21.7s 才返回）。
+        // 超时后 stop() 立即释放轨道，用户听到的是被截断的声音或无声。
+        val writtenFrames = playedFrames
         var waited = 0
-        while (t.playbackHeadPosition < written && waited < 20_000) {
+        var lastHead = -1
+        while (t.playbackHeadPosition < writtenFrames && waited < 20_000) {
             Thread.sleep(20); waited += 20
+            val head = t.playbackHeadPosition
+            if (head != lastHead && waited % 500 == 0) {
+                AppLog.i(TAG, "播放头: $head/$writtenFrames (${waited}ms)")
+                lastHead = head
+            }
         }
+        val finalHead = t.playbackHeadPosition
+        AppLog.i(
+            TAG,
+            "播放收尾: head=$finalHead/$writtenFrames 等待=${waited}ms " +
+                if (finalHead >= writtenFrames) "（正常走完）" else "（**超时未走完 → 播放头停滞**）",
+        )
         player.stop()
         currentTrack = null
     }

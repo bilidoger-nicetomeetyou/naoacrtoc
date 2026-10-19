@@ -109,6 +109,9 @@ class PetService : LifecycleService() {
         if (isForeground) {
             // 已经前台化，只补窗口即可（用户可能又点了一次）
             ensurePetWindow()
+            // —— Debug 探针：注入文本驱动的生产会话（不依赖真人说话）——
+            val say = if (com.naoacrtoc.app.BuildConfig.DEBUG) intent?.getStringExtra("petsay") else null
+            if (say != null) startDebugSay(say)
             return START_NOT_STICKY
         }
 
@@ -318,6 +321,31 @@ class PetService : LifecycleService() {
             return
         }
         if (existing.isBusy()) existing.abort() else existing.startListening()
+    }
+
+    /**
+     * 【仅 Debug】用注入文本跑一轮生产会话（真实 PetService 引擎，
+     * 真实悬浮窗状态、真实播放路径），用于复现用户现场问题。
+     * 依赖引擎已就绪：未就绪时直接报错返回。
+     */
+    private fun startDebugSay(text: String) {
+        Log.i(TAG, "[Probe] 注入生产会话: [$text]")
+        convScope.launch {
+            // 预加载进行中：等它完成（ConversationEngine 由 preloadJob 建，
+            // 这里抢建会导致双引擎 / 模型未解压完）
+            while (conversation == null && preloadJob?.isActive == true) {
+                kotlinx.coroutines.delay(500)
+            }
+            if (!ensureConversationReady()) {
+                Log.e(TAG, "[Probe] 注入失败：引擎未就绪")
+                return@launch
+            }
+            if (warmupDone.compareAndSet(false, true)) {
+                runCatching { conversation?.warmUp() }
+                    .onFailure { Log.w(TAG, "[Probe] 预热失败: ${it.message}") }
+            }
+            conversation?.startWithText(text)
+        }
     }
 
     /** 幂等初始化对话引擎（供点击与注入路径共用） */
