@@ -72,6 +72,23 @@ IDLE / LISTENING / THINKING / SPEAKING / ERROR
 - 被系统杀死后重启时，必须能自行重建悬浮窗（`ensurePetWindow` 幂等）。
 - **不要**用 `START_REDELIVER_INTENT`，intent 里没有需要恢复的数据。
 
+## 权限链（pm clear 实测，2026-10-19）
+
+- `pm clear`（清除数据）会撤销 `RECORD_AUDIO` 运行时权限；
+  `SYSTEM_ALERT_WINDOW` 在一加5T/API29 上**不被撤销**（实测窗口仍可加）。
+- 撤销后的症状极具迷惑性：点击宠物 → 录音 0.00s → 会话 <100ms 静默回 IDLE，
+  用户看到「一直待机、点击没反应」。判据是 logcat
+  `AudioPolicyIntefaceImpl: getInputForAttr permission denied`。
+- 自愈链（已落地 b102b3d）：
+  1. MainActivity onCreate/onResume 统一走 `ensureMicGranted`（5s 节流）。
+  2. **必须节流**：onCreate 后紧接 onResume 会双发 RequestPermission，
+     第二个请求把第一个顶掉，对话框直接消失（实测）。
+  3. 权限对话框无人响应会被系统收回——onResume 需重拉。
+  4. 授权回调成功 → 自动开宠物 + moveTaskToBack。
+  5. PetService 点击路径兜底：无权限时 Toast + 拉起 MainActivity
+     （前台服务+可见悬浮窗满足后台 Activity 启动豁免，实测可拉起）。
+- 全链真机验证：pm clear → 启动 → 授权 → 模型自解压（ADR-013）→ 点击对话成功。
+
 ## 已知风险
 
 - 国产 ROM 的后台限制（自启动/省电策略）会导致 FGS 被杀。
