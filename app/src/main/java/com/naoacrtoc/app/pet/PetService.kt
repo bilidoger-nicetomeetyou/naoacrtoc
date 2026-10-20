@@ -275,10 +275,21 @@ class PetService : LifecycleService() {
             Log.i(TAG, "宠物被点击")
             handlePetTap()
         }
-        // 长按 → 设置/对话窗口（onLongClick 返回 true 消费事件，不会误触 click）
+        // 长按 → **主界面**（用户拍板：不是弹窗——主界面自带 设置/对话 标签页，
+        // 由 PetPages 渲染）。前台服务 + 可见悬浮窗属后台启动 Activity 的豁免
+        // 场景（实测可用，同 handlePetTap 权限自愈路径）；服务已运行时主界面
+        // 不会自最小化（isRunning 门禁），交互后用户从桌面自己收起。
         v.setOnLongClickListener {
-            Log.i(TAG, "宠物被长按 → 打开/关闭设置窗口")
-            PetTextWindow.show(this@PetService)
+            Log.i(TAG, "宠物被长按 → 打开主界面（设置/对话 标签页）")
+            runCatching {
+                startActivity(
+                    Intent(this@PetService, com.naoacrtoc.app.MainActivity::class.java)
+                        .addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK
+                                or Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                        ),
+                )
+            }
             true
         }
         return v

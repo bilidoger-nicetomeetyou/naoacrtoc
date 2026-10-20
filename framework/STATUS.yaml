@@ -245,3 +245,8 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   TTS 引擎参数（sid/speed/noiseScale*，SherpaVitsTtsEngine attach(context)+Prefs 读取）
 # - 真机：首启即最小化（焦点回桌面）+浮窗在场+预载 16.7s；重开主界面 810ms Displayed、tab 可切、历史联动、保存成功；
 #   长按悬浮窗 tab 正常；G-10 复跑 6/6 PASS firstAudio=2356ms（改动不伤生产管道）
+# ---- 补记（同日）：长按语义对位（用户澄清终版） ----
+# - 长按桌宠 = 打开主界面（MainActivity，含 设置/对话 标签页）——不是弹窗；
+#   半透明浮层（PetTextWindow）方案作废并删除该文件
+# - 实现：服务内 startActivity(NEW_TASK|SINGLE_TOP)（前台服务+悬浮窗豁免场景，同权限自愈路径）
+# - 真机：长按 → 焦点=MainActivity、tab 两格 304px、设置/对话内容正确；G-10 6/6 PASS firstAudio=2121ms
