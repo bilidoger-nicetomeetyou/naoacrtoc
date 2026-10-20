@@ -60,6 +60,22 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+    /** SAF 文件浏览回调（PetPages 设置页「浏览文件选择模型…」REQ=4102，ADR-015 零授权主路径） */
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 4102 || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        // uri: 形式持久化（takePersistableUriPermission）；装载由引擎 /proc/self/fd 直通，
+        // **不做拷贝**（2.9GB 免等待）。零授权协议：授权底账由系统在选择器内完成。
+        if (com.naoacrtoc.app.settings.Prefs.setSelectedModelFromUri(this, uri)) {
+            onPageHost?.refreshAll()
+            Log.i("MainActivity", "模型自选（文件浏览）→ $uri")
+            android.widget.Toast.makeText(this, "已选（下次会话生效）", android.widget.Toast.LENGTH_SHORT).show()
+        } else {
+            android.widget.Toast.makeText(this, "文件授权不可持久化：$uri", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         Log.i("MainActivity", "onResume serviceRunning=${PetService.isRunning.value}")
@@ -145,21 +161,6 @@ class MainActivity : ComponentActivity() {
         Log.i("MainActivity", "onCreate intent=${intent?.action} probe=${intent?.getBooleanExtra("petloop", false)}")
         hasOverlay = Settings.canDrawOverlays(this)
         hasMic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
-
-        // ADR-015：API<30（本冻结真机 Android 10）自选模型直路径读取需要
-        // READ_EXTERNAL_STORAGE 运行时授权；未授时随主界面自动弹一次系统请求。
-        // API>=30 不在此请求（scoped storage 面，走设置页「所有文件访问」入口）。
-        if (android.os.Build.VERSION.SDK_INT < 30) {
-            val needRead = checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) !=
-                android.content.pm.PackageManager.PERMISSION_GRANTED
-            if (needRead) {
-                androidx.core.app.ActivityCompat.requestPermissions(
-                    this,
-                    arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE),
-                    4101,
-                )
-            }
-        }
 
         // 启动即开启桌面宠物：授予了悬浮窗权限就自动起服务，
         // 服务内部会后台预加载模型（PetService.startPreloading）。

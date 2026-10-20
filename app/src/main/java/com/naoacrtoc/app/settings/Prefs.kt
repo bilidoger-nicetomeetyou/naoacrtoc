@@ -24,12 +24,48 @@ object Prefs {
     private const val K_NOISE_SCALE = "tts_noise_scale"
     private const val K_NOISE_SCALE_W = "tts_noise_scale_w"
 
-    /** 用户自选模型（绝对路径）；null = 使用随包内置模型 */
+    /** 用户自选模型（普通绝对路径，或 "uri:<content://…>" SAF 形式）；null = 内置 */
     fun selectedModelPath(ctx: Context): String? =
         get(ctx).getString(K_MODEL_PATH, null)?.takeIf { it.isNotBlank() }
 
     fun setSelectedModelPath(ctx: Context, path: String?) {
         edit(ctx) { it.putString(K_MODEL_PATH, path) }
+    }
+
+    /** SAF 文件浏览选中：存 "uri:" 形式并取得持久可读授权（重启后依然有效） */
+    fun setSelectedModelFromUri(ctx: Context, uri: android.net.Uri): Boolean = runCatching {
+        ctx.contentResolver.takePersistableUriPermission(
+            uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        setSelectedModelPath(ctx, "uri:$uri")
+        true
+    }.getOrDefault(false)
+
+    /**
+     * 解析当前自选为可装载源：
+     * - 无自选 → (null, null) = 用内置
+     * - 普通路径 → (File(path), null)
+     * - "uri:<content://…>"（SAF 文件浏览，ADR-015 零授权主路径）→ 打开
+     *   ParcelFileDescriptor，返回合成路径 /proc/self/fd/<fd>（llama.cpp fopen
+     *   /proc/self/fd/N 会重开同一底层文件；mmap 照常成立），close 回调由调用方
+     *   在 ensureLoaded 完成后调用（fd 关早了路径失效）。
+     */
+    fun openSelectedModel(ctx: Context): Pair<java.io.File?, (() -> Unit)?> {
+        val src = selectedModelPath(ctx) ?: return null to null
+        if (src.startsWith("uri:")) {
+            val uri = android.net.Uri.parse(src.substring(4))
+            val pfd = ctx.contentResolver.openFileDescriptor(uri, "r") ?: return null to null
+            return java.io.File("/proc/self/fd/${pfd.fd}") to { runCatching { pfd.close() } }
+        }
+        return File(src) to null
+    }
+
+    /** 自选的**文件名**（含 uri: 形式；供模板风格/家族旗标推导与展示） */
+    fun modelSourceName(ctx: Context): String? = selectedModelPath(ctx)?.let { src ->
+        if (src.startsWith("uri:")) {
+            val seg = android.net.Uri.parse(src.substring(4)).lastPathSegment ?: ""
+            runCatching { java.net.URLDecoder.decode(seg, "UTF-8") }.getOrDefault(seg)
+                .substringAfterLast('/')
+        } else src.substringAfterLast('/')
     }
 
     fun speakerId(ctx: Context): Int = get(ctx).getInt(K_SPEAKER_ID, 0)
@@ -59,14 +95,11 @@ object Prefs {
         get(ctx).edit().apply(block).apply()
     }
 
-    /** 用户自选模型文件；null/不可读 = 回退内置 */
-    fun selectedModelFile(ctx: Context): java.io.File? =
-        selectedModelPath(ctx)?.let(::File)?.takeIf { it.isFile }
-
     /**
      * 扫描系统 Download/Models 目录下的 gguf（用户从 PC/文件管理器放模型进来）。
-     * 直接 File 路径读需要「所有文件访问」权限（MANAGE_EXTERNAL_STORAGE），
-     * 设置页里跳系统授权页；无权限时 listFiles 返回 null → 空清单提示。
+     * 【ADR-015 实证】本冻结真机（Android 10）**裸路径读取需要有 READ 授权**——
+     * 而主路径「SAF 文件浏览」零授权即可用（系统授权底账）。这里改为机会性
+     * 便捷列表：授权在则列模型，不在则空（设置页提示走零授权文件浏览）。
      */
     fun listDownloadModels(): List<java.io.File> {
         val dir = java.io.File(

@@ -168,12 +168,9 @@ class PetPages(
         })
 
         col.addView(Button(c).apply {
-            // 授权双路（ADR-015）：API>=30 跳「所有文件访问」系统页；
-            // API<30（本冻结真机 Android 10）走运行时权限请求，需要 Activity 上下文
-            text = if (android.os.Build.VERSION.SDK_INT >= 30)
-                "授权「所有文件访问」（读 Download/Models 需要）"
-            else
-                "授权「文件访问」权限（读 Download/Models 需要，Android 10）"
+            // ADR-015：主路径「文件浏览」零授权可用；此按钮只是让 Download/Models
+            // 自动便捷列表可见（机会性），不强制。
+            text = "授权后自动列出 Download/Models（可选，文件浏览无需授权）"
             setOnClickListener {
                 if (android.os.Build.VERSION.SDK_INT >= 30) {
                     val i = Intent(
@@ -199,6 +196,29 @@ class PetPages(
                     } else {
                         toast(c, "权限请求需主界面（Activity）上下文")
                     }
+                }
+            }
+        })
+
+        col.addView(Button(c).apply {
+            // 用户拍板：手动加载要弹**系统文件浏览界面**（SAF DocumentsUI）自己挑，
+            // 不只是预设目录列表；EXTRA_INITIAL_URI 直达 Download/Models。
+            text = "浏览文件选择模型…（系统文件管理器）"
+            setOnClickListener {
+                val act = activity
+                if (act == null) {
+                    toast(c, "文件浏览需在主界面里点击（Activity 上下文）")
+                } else {
+                    val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "*/*"
+                        putExtra(
+                            android.provider.DocumentsContract.EXTRA_INITIAL_URI,
+                            "content://com.android.externalstorage.documents/document/primary%3ADownload%2FModels",
+                        )
+                    }
+                    runCatching { act.startActivityForResult(i, 4102) }
+                        .onFailure { toast(c, "系统文件选择器不可用：${it.message}") }
                 }
             }
         })
@@ -255,7 +275,11 @@ class PetPages(
         val models = Prefs.listDownloadModels()
         if (models.isEmpty()) {
             wrap.addView(TextView(context).apply {
-                text = "  （空。放 .gguf 到 Download/Models，或先授权所有文件访问）"
+                text = "  （无授权或目录为空。零授权请直接点上方「浏览文件选择模型…」，"
+                setTextColor(Color.GRAY); textSize = 11f
+            })
+            wrap.addView(TextView(context).apply {
+                text = "   系统文件管理器里任意 .gguf（含 Download/Documents）都能选）"
                 setTextColor(Color.GRAY); textSize = 11f
             })
             return
@@ -275,9 +299,8 @@ class PetPages(
     }
 
     private fun currentModelLabel(): String {
-        val sel = Prefs.selectedModelPath(context)
-        return if (sel.isNullOrBlank()) "内置随包（LFM2.5-230M）"
-        else sel.substringAfterLast('/')
+        val name = Prefs.modelSourceName(context)
+        return if (name.isNullOrBlank()) "内置随包（LFM2.5-230M）" else name
     }
 
     // ================= 对话页 =================
@@ -329,7 +352,7 @@ class PetPages(
 
     // ================= 小件 =================
 
-    private fun refreshAll() {
+    fun refreshAll() {
         modelLabel?.text = "当前模型：${currentModelLabel()}"
         modelListWrap?.let { fillModelList(it) }
         refreshChat()

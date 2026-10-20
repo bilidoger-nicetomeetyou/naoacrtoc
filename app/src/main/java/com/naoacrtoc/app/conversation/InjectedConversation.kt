@@ -55,14 +55,17 @@ class InjectedConversation(
             val vits = SherpaVitsTtsEngine()
             vits.attach(context)
             vits.load(ttsDir)
-            val effName = Prefs.selectedModelFile(context)?.name ?: ModelInstaller.LLM_GGUF
+            val effName = Prefs.modelSourceName(context) ?: ModelInstaller.LLM_GGUF
             val style = ModelInstaller.promptStyleFor(effName)
+            val sel = Prefs.openSelectedModel(context)
             val llm = LlamaLlmPort(
                 llmDir,
                 nCtx = Prefs.nCtx(context),
                 nThreads = Prefs.nThreads(context),
-                ggufOverride = Prefs.selectedModelFile(context),
+                ggufOverride = sel.first,
+                nameHint = effName,
             ).also { it.ensureLoaded() }
+            sel.second?.invoke()
             val player = VoicePlayer()
             val prompt = PetPromptBuilder(style = style, noThink = style == "qwen")
             // 预热：把 system prompt 的 KV 填好，让**第一轮**也吃到前缀缓存

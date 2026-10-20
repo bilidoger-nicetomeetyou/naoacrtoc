@@ -91,7 +91,7 @@ class ConversationEngine(
 
     /** init() 里调用：按优选模型重建 prompt 风格（换模型必带换模板） */
     private fun refreshPrompt() {
-        val effName = Prefs.selectedModelFile(context)?.name ?: ModelInstaller.LLM_GGUF
+        val effName = Prefs.modelSourceName(context) ?: ModelInstaller.LLM_GGUF
         val style = ModelInstaller.promptStyleFor(effName)
         prompt = PetPromptBuilder(style = style, noThink = style == "qwen")
         AppLog.i("ConvEngine", "prompt style=$style (model=$effName)")
@@ -135,12 +135,17 @@ class ConversationEngine(
             // 若 init 内部已预热、外部又并发预热，两个 prefill 争用同一
             // llama context，实测报 llama_decode failed (ret=-1) 且损坏 KV cache。
             refreshPrompt()
+            // SAF 自选（uri: 形式，ADR-015 零授权）走 /proc/self/fd 直通：
+            // pfd 必须活到 ensureLoaded 完成（fd 关早 /proc/self/fd/N 即失效）。
+            val sel = Prefs.openSelectedModel(context)
             llm = LlamaLlmPort(
                 llmDir,
                 nCtx = Prefs.nCtx(context),
                 nThreads = Prefs.nThreads(context),
-                ggufOverride = Prefs.selectedModelFile(context),
+                ggufOverride = sel.first,
+                nameHint = Prefs.modelSourceName(context),
             ).also { it.ensureLoaded() }
+            sel.second?.invoke()
 
             AppLog.i(TAG, "全部引擎就绪")
             true

@@ -33,6 +33,8 @@ class LlamaLlmPort(
     private val ggufName: String = ModelInstaller.LLM_GGUF,
     /** 用户自选模型（设置页「Download/Models」选择）；优先于 assets 内置路径 */
     private val ggufOverride: File? = null,
+    /** 真实模型名（SAF 自选 procfd 合成路径时用它做家族旗标推导；ADR-015） */
+    private val nameHint: String? = null,
 ) : LlmPort {
 
     /**
@@ -86,7 +88,10 @@ class LlamaLlmPort(
         if (effectiveGgufName().startsWith("Qwen3")) ThinkStripper() else null
 
     /** 实际生效的模型文件名（自选覆盖 > 内置默认）；家族判定统一走这里 */
-    private fun effectiveGgufName(): String = ggufOverride?.name ?: ggufName
+    private fun effectiveGgufName(): String =
+        // nameHint：SAF 自选（uri: 形式）时合成路径是 /proc/self/fd/<fd>，name 会退化为
+        // fd 编号，家族旗标/ThinkStripper 推导必须用**真实模型名**（ADR-015）。
+        nameHint ?: ggufOverride?.name ?: ggufName
 
     private val bridge = LlamaBridge()
     private var loaded = false
@@ -100,9 +105,9 @@ class LlamaLlmPort(
         val gguf = ggufOverride?.takeIf { it.isFile } ?: modelDir.resolve(ggufName)
         check(gguf.isFile) { "GGUF 不存在: $gguf" }
         // 家族旗标按**实际生效文件名**判定（自选模型可能是任意架构的 GGUF）
-        val noReuse = gguf.name.startsWith("LFM2")
+        val noReuse = effectiveGgufName().startsWith("LFM2")
         bridge.loadModel(gguf.absolutePath, nCtx, nThreads, noReuse)
-            .onSuccess { loaded = true; AppLog.i(TAG, "LLM 已加载 ${gguf.name} threads=$nThreads nCtx=$nCtx") }
+            .onSuccess { loaded = true; AppLog.i(TAG, "LLM 已加载 ${effectiveGgufName()} threads=$nThreads nCtx=$nCtx") }
             .getOrThrow()
     }
 

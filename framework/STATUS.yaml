@@ -260,3 +260,12 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   qwen2.5-0.5b q4_0(409MB) / q4_k_m(491MB)；全链 TTS 音频均出
 # - 附带验证：PetLoop 探针装配点同样跟随自选（本轮 G-10 以 q4_k_m 跑仍 6/6 PASS 2476ms）
 # - 复归默认后 G-10：6/6 PASS firstAudio=2244ms（LFM 内置基线保持）
+# ---- 会话 F：文件浏览选模型 + 零授权直通（ADR-015 实施修订，用户拍板） ----
+# - SAF 文件浏览（DocumentsUI）为主线：设置页「浏览文件选择模型…」→ EXTRA_INITIAL_URI
+#   直达 Download/Models（本 ROM 不认，落最近页；抽屉→下载→Models 仍 3 跳可达）
+# - 选择存 uri: 形式 + takePersistableUriPermission；装载 /proc/self/fd 直通零拷贝
+# - 踩坑已修：procfd File.name 退化为 fd 号 → LFM2 家族旗标失真 →
+#   inconsistent sequence positions 复现；LlamaLlmPort+nameHint 三装配点统一注入
+# - 实证：零授权态（READ revoked 期间）SAF+procfd 全链可用（LFM2.5 TTS 双音频）；
+#   裸 fopen 失败实锤 → READ 仅留便捷列表，弹窗移除
+# - 默认态终验 G-10 6/6 PASS firstAudio=1673ms（基线最优带内）

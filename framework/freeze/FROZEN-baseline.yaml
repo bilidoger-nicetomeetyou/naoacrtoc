@@ -45,7 +45,8 @@ frozen:
       - FOREGROUND_SERVICE
       - FOREGROUND_SERVICE_MICROPHONE
       - POST_NOTIFICATIONS
-      - READ_EXTERNAL_STORAGE (maxSdkVersion 32；自选模型直路径读取，ADR-015)
+      - READ_EXTERNAL_STORAGE (maxSdkVersion 32；仅服务 Download/Models 便捷列表；
+        主路径 SAF 文件浏览零授权，ADR-015 实施修订)
       - 集合固定为以上 6 项，其后再追加需新 ADR
     gates: [G-05-004]
 
