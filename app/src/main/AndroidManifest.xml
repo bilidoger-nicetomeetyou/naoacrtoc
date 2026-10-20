@@ -2,8 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- F-03 冻结权限集合，共 5 项，不得追加 -->
-
+    <!-- F-03 冻结权限集合：5 项 + READ_EXTERNAL_STORAGE（ADR-015 修订，共 6 项固定） -->
     <!-- 悬浮窗（ADR-001） -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
@@ -17,6 +16,12 @@
     <!-- Android 13+ 前台服务通知 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- 第六项（ADR-015 修订 F-03）：Download/Models 自选模型直路径读取；
+         maxSdk 32 仅覆盖 legacy 直路径，API 33+ 不请求 -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+
     <uses-feature android:name="android.hardware.microphone" android:required="true" />
 
     <application
@@ -26,6 +31,7 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.Naoacrtoc"
+        android:requestLegacyExternalStorage="true"
         tools:targetApi="36">
 
         <activity

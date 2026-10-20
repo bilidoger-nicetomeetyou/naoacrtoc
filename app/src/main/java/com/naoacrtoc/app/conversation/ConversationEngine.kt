@@ -83,7 +83,19 @@ class ConversationEngine(
     private var tts: TtsEngine? = null
     private var rawTts: com.k2fsa.sherpa.onnx.OfflineTts? = null
     private var llm: LlamaLlmPort? = null
-    private var prompt = PetPromptBuilder(style = ModelInstaller.PROMPT_STYLE, noThink = ModelInstaller.NO_THINK)
+    /**
+     * prompt 构造器：风格/noThink 按**当前生效模型**在 init 时重建（见 refreshPrompt）——
+     * 这是因为用户可在设置页把主模型换成 gemma/Qwen3/LFM2 任意一族。
+     */
+    private var prompt: PetPromptBuilder = PetPromptBuilder(style = ModelInstaller.PROMPT_STYLE, noThink = ModelInstaller.NO_THINK)
+
+    /** init() 里调用：按优选模型重建 prompt 风格（换模型必带换模板） */
+    private fun refreshPrompt() {
+        val effName = Prefs.selectedModelFile(context)?.name ?: ModelInstaller.LLM_GGUF
+        val style = ModelInstaller.promptStyleFor(effName)
+        prompt = PetPromptBuilder(style = style, noThink = style == "qwen")
+        AppLog.i("ConvEngine", "prompt style=$style (model=$effName)")
+    }
 
     private val history = ArrayDeque<Turn>()
     private var sessionJob: Job? = null
@@ -122,7 +134,13 @@ class ConversationEngine(
             // 注意：这里**不**调 warmUp —— 由调用方在 init 返回后串行调一次。
             // 若 init 内部已预热、外部又并发预热，两个 prefill 争用同一
             // llama context，实测报 llama_decode failed (ret=-1) 且损坏 KV cache。
-            llm = LlamaLlmPort(llmDir, ggufOverride = Prefs.selectedModelFile(context)).also { it.ensureLoaded() }
+            refreshPrompt()
+            llm = LlamaLlmPort(
+                llmDir,
+                nCtx = Prefs.nCtx(context),
+                nThreads = Prefs.nThreads(context),
+                ggufOverride = Prefs.selectedModelFile(context),
+            ).also { it.ensureLoaded() }
 
             AppLog.i(TAG, "全部引擎就绪")
             true

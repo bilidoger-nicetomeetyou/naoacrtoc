@@ -250,3 +250,13 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   半透明浮层（PetTextWindow）方案作废并删除该文件
 # - 实现：服务内 startActivity(NEW_TASK|SINGLE_TOP)（前台服务+悬浮窗豁免场景，同权限自愈路径）
 # - 真机：长按 → 焦点=MainActivity、tab 两格 304px、设置/对话内容正确；G-10 6/6 PASS firstAudio=2121ms
+# ---- 会话 E：Download/Models 自选模型实测（用户指令，ADR-015 冻结面修订） ----
+# - F-03 修订：权限集 5→6 项（READ_EXTERNAL_STORAGE maxSdk32 + requestLegacyExternalStorage，
+#   仅服务自选模型直路径读取）；授权双路（API29=运行时请求 / API30+=所有文件页）
+# - 设置页增「模型加载参数」：nCtx(256..8192) / threads(1..8)，随引擎装配生效
+# - promptStyleFor：按生效文件名自动套模板（gemma→gemma4 / LFM2→lfm2 / qwen*→qwen+noThink），
+#   ConversationEngine/PetLoop/InjectedConversation 三装配点统一
+# - 真机加载矩阵 5/5：LFM2.5(内置,142MB) / Qwen3-0.6B(378MB) / gemma-4-E2B(2.9GB,6.2s) /
+#   qwen2.5-0.5b q4_0(409MB) / q4_k_m(491MB)；全链 TTS 音频均出
+# - 附带验证：PetLoop 探针装配点同样跟随自选（本轮 G-10 以 q4_k_m 跑仍 6/6 PASS 2476ms）
+# - 复归默认后 G-10：6/6 PASS firstAudio=2244ms（LFM 内置基线保持）

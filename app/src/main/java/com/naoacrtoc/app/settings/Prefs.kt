@@ -39,6 +39,13 @@ object Prefs {
     fun speed(ctx: Context): Float = get(ctx).getFloat(K_SPEED, 1.0f)
     fun setSpeed(ctx: Context, v: Float) = edit(ctx) { it.putFloat(K_SPEED, v) }
 
+    /** LLM 加载参数：nCtx（上下文长度）与线程数；引擎构造时读取 */
+    fun nCtx(ctx: Context): Int = get(ctx).getInt("llm_n_ctx", 1024)
+    fun setNCtx(ctx: Context, v: Int) = edit(ctx) { it.putInt("llm_n_ctx", v.coerceIn(256, 8192)) }
+
+    fun nThreads(ctx: Context): Int = get(ctx).getInt("llm_n_threads", 4)
+    fun setNThreads(ctx: Context, v: Int) = edit(ctx) { it.putInt("llm_n_threads", v.coerceIn(1, 8)) }
+
     /** 采样噪声（aishell3 实测 0.3 最稳，见 SherpaVitsTtsEngine 注释）*/
     fun noiseScale(ctx: Context): Float = get(ctx).getFloat(K_NOISE_SCALE, 0.3f)
     fun setNoiseScale(ctx: Context, v: Float) = edit(ctx) { it.putFloat(K_NOISE_SCALE, v) }

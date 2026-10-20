@@ -40,6 +40,8 @@ import java.util.Locale
  */
 class PetPages(
     private val context: Context,
+    /** 主界面 Activity 弱依赖：仅 API<30 运行时权限请求用（ADR-015 授权双路） */
+    var activity: android.app.Activity? = null,
     /** 引擎弱引用：对话历史从 ConversationEngine 取（悬浮窗=服务引擎；主界面=sharedEngine） */
     var engineRef: () -> ConversationEngine? = { PetService.sharedEngine },
 ) {
@@ -166,20 +168,38 @@ class PetPages(
         })
 
         col.addView(Button(c).apply {
-            text = "授权「所有文件访问」（读 Download/Models 需要）"
+            // 授权双路（ADR-015）：API>=30 跳「所有文件访问」系统页；
+            // API<30（本冻结真机 Android 10）走运行时权限请求，需要 Activity 上下文
+            text = if (android.os.Build.VERSION.SDK_INT >= 30)
+                "授权「所有文件访问」（读 Download/Models 需要）"
+            else
+                "授权「文件访问」权限（读 Download/Models 需要，Android 10）"
             setOnClickListener {
-                val i = Intent(
-                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                    Uri.parse("package:${c.packageName}"),
-                )
-                runCatching { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    .onFailure {
-                        runCatching {
-                            c.startActivity(
-                                Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    val i = Intent(
+                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:${c.packageName}"),
+                    )
+                    runCatching { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        .onFailure {
+                            runCatching {
+                                c.startActivity(
+                                    Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }
                         }
+                } else {
+                    val act = activity
+                    if (act != null) {
+                        androidx.core.app.ActivityCompat.requestPermissions(
+                            act,
+                            arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE),
+                            4100,
+                        )
+                    } else {
+                        toast(c, "权限请求需主界面（Activity）上下文")
                     }
+                }
             }
         })
 
@@ -194,10 +214,6 @@ class PetPages(
             LinearLayout.LayoutParams(MATCH, dip(c, 88)),
         )
         col.addView(sectionTitle(c, "── 设置 · 声音引擎（VITS 参数） ──"))
-        col.addView(TextView(c).apply {
-            text = "说话人 sid（0/10 女声，30/60 男声，0..173）："
-            setTextColor(Color.LTGRAY); textSize = 12f
-        })
         val sidEdit = EditText(c).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
             setText(Prefs.speakerId(c).toString())
@@ -212,15 +228,23 @@ class PetPages(
         val nseWEdit = numField(c, "noiseScaleW", Prefs.noiseScaleW(c))
         col.addView(nseWEdit)
 
+        col.addView(sectionTitle(c, "── 设置 · 模型加载参数 ──"))
+        val nctxEdit = numField(c, "nCtx（上下文长度 256..8192，默认 1024）", Prefs.nCtx(c).toFloat())
+        col.addView(nctxEdit)
+        val thrEdit = numField(c, "线程数（1..8，默认 4）", Prefs.nThreads(c).toFloat())
+        col.addView(thrEdit)
+
         col.addView(Button(c).apply {
-            text = "保存声音参数（下次会话生效）"
+            text = "保存全部参数（下次会话生效）"
             setOnClickListener {
                 val sid = sidEdit.text.toString().toIntOrNull()?.coerceIn(0, 173) ?: 0
                 Prefs.setSpeakerId(c, sid)
                 Prefs.setSpeed(c, speedEdit.readNum(1.0f, 0.5f, 2.0f))
                 Prefs.setNoiseScale(c, nseEdit.readNum(0.3f, 0.05f, 1.0f))
                 Prefs.setNoiseScaleW(c, nseWEdit.readNum(0.3f, 0.05f, 1.0f))
-                toast(c, "声音参数已保存：sid=$sid 速度=${speedEdit.text}")
+                nctxEdit.text.toString().toIntOrNull()?.let { Prefs.setNCtx(c, it) }
+                thrEdit.text.toString().toIntOrNull()?.let { Prefs.setNThreads(c, it) }
+                toast(c, "已保存：sid=$sid nCtx=${Prefs.nCtx(c)} threads=${Prefs.nThreads(c)}")
             }
         })
         return col

@@ -119,8 +119,15 @@ object PetLoop {
             val vits = SherpaVitsTtsEngine()
             vits.attach(ctx)
             vits.load(ttsDir)
-            llm = LlamaLlmPort(llmDir, ggufOverride = Prefs.selectedModelFile(ctx)).also { it.ensureLoaded() }
-            val prompt = PetPromptBuilder(style = ModelInstaller.PROMPT_STYLE, noThink = ModelInstaller.NO_THINK)
+            val effName = Prefs.selectedModelFile(ctx)?.name ?: ModelInstaller.LLM_GGUF
+            val style = ModelInstaller.promptStyleFor(effName)
+            llm = LlamaLlmPort(
+                llmDir,
+                nCtx = Prefs.nCtx(ctx),
+                nThreads = Prefs.nThreads(ctx),
+                ggufOverride = Prefs.selectedModelFile(ctx),
+            ).also { it.ensureLoaded() }
+            val prompt = PetPromptBuilder(style = style, noThink = style == "qwen")
             // 预热：与生产路径保持一致（PetService.init 也调 warmUp）。
             // 不预热的话首轮 prefill 是 2624ms，首音频直接冲到 5.3s。
             llm?.warmUp(prompt)

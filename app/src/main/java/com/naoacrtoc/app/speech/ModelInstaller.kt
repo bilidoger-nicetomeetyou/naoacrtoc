@@ -45,6 +45,17 @@ object ModelInstaller {
     val NO_THINK: Boolean = LLM_GGUF.startsWith("Qwen3")
 
     /**
+     * 自选模型 → 模板风格映射（按**实际生效文件名**判定；设置页换模型时
+     * prompt/家族开关一起跟随，不留在内置字符串）。
+     */
+    fun promptStyleFor(ggufName: String): String = when {
+        ggufName.startsWith("gemma", ignoreCase = true) -> "gemma4"
+        ggufName.startsWith("LFM2", ignoreCase = true) -> "lfm2"
+        ggufName.startsWith("qwen", ignoreCase = true) -> "qwen"
+        else -> PROMPT_STYLE
+    }
+
+    /**
      * LFM2 家族（含 LFM2.5-*）conv 插件层记忆不可用 llama_memory_seq_rm 剪枝——
      * 第二轮 decode 必报 err（b6999 与 b11681 均实证）。按文件名下发到 JNI 的
      * no_prefix_reuse：豁免前缀复用，一律全量重算（142MB 模型全量 prefill 也只要 ~1s）。

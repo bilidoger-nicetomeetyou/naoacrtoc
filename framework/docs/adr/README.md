@@ -19,6 +19,8 @@
 | [ADR-010](ADR-010-引擎选型按实测RTF.md) | 引擎选型按实测 RTF、线程数按实测拐点 | F-09, F-10 | ARCH ✔ SEC ✔ | G-06 |
 | [ADR-011](ADR-011-延迟优化优先于模型升级.md) | 延迟优化优先于模型升级 + 质量量化方法 | F-11, F-12 | ARCH ✔ SEC ✔ | G-07 |
 | [ADR-012](ADR-012-prefill与生成分离优化.md) | prefill 与生成分离优化、KV 前缀缓存复用 | F-13, F-14 | ARCH ✔ SEC ✔ | G-08 |
+| [ADR-014](ADR-014-llamacpp-b11681-gemma4.md) | llama.cpp b6999→b11681 升级与 G-10 记录 | F-05 | ARCH ✔ SEC ✔ | G-10 |
+| [ADR-015](ADR-015-download-models-file-access.md) | 自选模型文件访问（F-03 追加第六项） | **F-03（修订）** | 用户指令 ✔（ARCH/SEC 归档复核待） | G-05-004 |
 
 > **ADR-010 部分取代 ADR-002 / ADR-004**：
 > 引擎优先级由「质量最优」改为「实测 RTF 达标」，LLM 线程默认值由 2 改为 4。
