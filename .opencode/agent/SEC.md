@@ -54,7 +54,7 @@ aapt2 dump permissions app/build/outputs/apk/debug/app-debug.apk
 
 | 资产 | 版本/哈希 | 许可证 |
 |---|---|---|
-| llama.cpp | tag `b6999` | MIT |
+| llama.cpp | tag `b11681`（ADR-014） | MIT |
 | KleidiAI | v1.14.0, MD5 `45e1106...` | Apache-2.0 |
 | sherpa-onnx AAR | 1.13.8 | Apache-2.0 |
 | Qwen2.5-0.5B-Instruct GGUF | q4_k_m | Apache-2.0 |

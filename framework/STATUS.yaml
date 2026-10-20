@@ -155,7 +155,7 @@ totals:
   injection_checks: 2
 
 assets:
-  llama_cpp: READY (tag b6999, gitcode)
+  llama_cpp: READY (tag b11681, gitcode; ADR-014)
   kleidiai: READY (v1.14.0, MD5 verified)
   sherpa_aar: READY (1.13.8, 50129134 bytes, 4 ABI)
   llm_qwen25_05b: READY (469MB, Q4_K_M)
@@ -211,3 +211,16 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - embeddinggemma-2：向量模型（gemma-embedding2/gemma4），无法替代聊天 LLM，
 #   且 vendored b6999 无此架构 —— 判定不集成，场景（语义记忆/意图/音频指纹）留档。
 # - G-10 复跑 6/6 PASS：firstAudio 2320→1960ms，回答「小猫咪叫"咪咪"。」。
+
+# ---- 2026-10-20 会话 B：Gemma-4 E2B 替换 Qwen3（用户指定）+ llama.cpp b11681 ----
+# - llama.cpp b6999→b11681（ADR-014：gemma4/gemma-embedding2 架构解锁；JNI batch_add
+#   本地化 + common 链接移除；F-05 clause 更新三签 ARCH/SEC/QA）
+# - LLM 主模型：gemma-4-E2B-it-Q4_0.gguf（2.9GB，apache-2.0，ModelScope unsloth 镜像）
+#   资产随包（ADR-013 自解压链不变）；Qwen3-0.6B 归档 models/llm/archive/ 可回滚
+# - PetPromptBuilder 双风格（qwen ChatML / gemma4 <|turn> canonical）；noThink 仅 qwen
+# - 「对话形态最小够用」参数链（用户拍板）：nCtx 1024、n_batch/ubatch 256、KV Q8_0
+# - 探针独占引擎（probeExclusive）：petloop 等探针会话不起 PetService，
+#   根除双 2.9GB 实例并发（旧 G-10 firstAudio 10.2s 是探针伪影）
+# - 门禁：G-10 复跑 6/6 PASS，firstAudio=5500ms（阈值 6000ms，ADR-014 记录延迟权衡）
+# - 质量实证：六问全对题、语感自然「我叫咪咪。 你好呀。」；E2B gen 4.5字符/s
+#   vs Qwen3 40.7（质量优先，用户裁定）

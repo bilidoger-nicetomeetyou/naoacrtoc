@@ -33,10 +33,14 @@ object ModelInstaller {
     private const val ASSET_DIR = "install"
 
     /**
-     * LLM 主模型（Qwen3-0.6B 桌宠人格主力，R-LLM-01 实测选型）。
-     * LlamaLlmPort 默认装载它；/no_think 思考块过滤由此文件名推导。
+     * LLM 主模型（Gemma-4 E2B-it Q4_0，用户 2026-10-20 指定替换；
+     * R-LLM-01 真机 bench：质量最佳、SDM845 生成 4.5 字符/s 迟于 Qwen3）。
+     * LlamaLlmPort 默认装载它；提示模板风格由 PROMPT_STYLE 决定。
      */
-    const val LLM_GGUF = "Qwen3-0.6B-Q4_K_M.gguf"
+    const val LLM_GGUF = "gemma-4-E2B-it-Q4_0.gguf"
+
+    /** prompt 模板风格（与 LLM_GGUF 家族绑定；Qwen3 档位从 assets 退役，保留代码可回滚） */
+    const val PROMPT_STYLE = "gemma4"
 
 
     /**
@@ -50,8 +54,7 @@ object ModelInstaller {
         "asr/zh/model.int8.onnx",
         "asr/zh/tokens.txt",
         "asr/zh/bbpe.model",
-        // LLM（Qwen3-0.6B Q4_K_M：378MB，比旧 qwen2.5-0.5b 还小，
-        // 质量与生成速度大幅领先，见 framework 文档 R-LLM-01 bench）
+        // LLM（gemma-4-E2B-it Q4_0：2.9GB，b11681 运行时新增 gemma4 架构）
         "llm/" + LLM_GGUF,
         // TTS (VITS aishell3)
         "tts/vits-aishell3/model.onnx",

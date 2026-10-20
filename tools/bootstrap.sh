@@ -11,7 +11,7 @@ export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
 SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
 CMAKE_VER="3.31.6"
 NDK_VER="${NDK_VER:-29.0.14206865}"
-LLAMA_TAG="${LLAMA_TAG:-b6999}"
+LLAMA_TAG="${LLAMA_TAG:-b11681}"
 
 # KleidiAI：ggml 会尝试从 github.com 自动下载，本机不可达（F-05）。
 # 改为预置到 third_party/kleidiai，由 CMake 的 FETCHCONTENT_SOURCE_DIR_* 指向它。

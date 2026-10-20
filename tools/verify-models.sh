@@ -10,7 +10,7 @@ bad()  { printf "  \033[31m✗\033[0m %s\n" "$1"; FAIL=1; }
 echo "== 第三方源码 =="
 if [ -f third_party/llama.cpp/include/llama.h ]; then
   tag=$(git -C third_party/llama.cpp describe --tags 2>/dev/null || echo "?")
-  [ "$tag" = "b6999" ] && ok "llama.cpp $tag" || bad "llama.cpp 版本异常: $tag（应为 b6999）"
+  [ "$tag" = "b11681" ] && ok "llama.cpp $tag" || bad "llama.cpp 版本异常: $tag（应为 b11681，ADR-014）"
 else
   bad "llama.cpp 缺失 → bash tools/bootstrap.sh"
 fi
@@ -45,7 +45,7 @@ chk_model() {
     else bad "$d/$f 缺失或为空"; fi
   done
 }
-chk_model models/llm Qwen3-0.6B-Q4_K_M.gguf
+chk_model models/llm gemma-4-E2B-it-Q4_0.gguf
 chk_model models/asr/zh model.int8.onnx tokens.txt bbpe.model
 chk_model models/tts/kokoro-multi-lang-v1_0 model.onnx voices.bin tokens.txt lexicon-zh.txt
 

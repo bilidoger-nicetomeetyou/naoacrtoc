@@ -36,7 +36,7 @@ naoacrtoc/
 │       └── java/com/naoacrtoc/llamacpp/LlamaBridge.kt
 │
 ├── third_party/                    # 不入库
-│   ├── llama.cpp/                  # tag b6999（bootstrap.sh 拉取）
+│   ├── llama.cpp/                  # tag b11681（ADR-014 升级；bootstrap.sh 拉取）
 │   ├── kleidiai/                   # v1.14.0，MD5 45e1106...
 │   └── sherpa/sherpa-onnx-*.aar    # 1.13.8 官方 AAR
 │

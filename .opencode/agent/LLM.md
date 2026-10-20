@@ -206,3 +206,29 @@ tokenizer.ggml.model = "gemma4"，text 骨干 271M，Apache-2.0。
   集成需 llama.cpp 升级 + fork + ADR + JNI embed/pooling API。
 - 可用场景（未来）：语义记忆检索、意图路由、音频事件指纹。hf-mirror
   2026-10 已恢复可达（官方仓 safetensors 1420MB；unsloth/ggml-org 有 GGUF）。
+
+
+## llama.cpp b11681 API 变更点（ADR-014 升级，2026-10）
+
+| 项 | b6999 | b11681 |
+|---|---|---|
+| batch 填充 | `common_batch_add(batch,…)` | common 库不再产出 .so、JNI 不再依赖；本地 `batch_add()` 直填 `llama_batch` 字段（结构未变） |
+| 链接 | `-lcommon` | 链接表移除 `common`（CMakeLists） |
+| 架构面 | GEMMA/2/3/3N | + **gemma4、gemma4-assistant、gemma-embedding、gemma-embedding2** |
+| gemma4 模板 | 无 | `<|turn>role\n … <turn|>\n`，`<bos>` 开头；`enable_thinking` **默认 false**（与 Qwen3 相反，无需 /no_think） |
+| 亲和/线程 | n_threads | 无 affinity 参数；n_threads/n_threads_batch 直配 |
+
+## 对话形态最小够用参数链（用户拍板「输入输出非常短」）
+
+- `nCtx 1024`（原 2048：builder 钳制后 prompt ≤~500 tok + retry 256 足够）
+- `n_batch=n_ubatch=256`（短 prompt 无需大逻辑批）
+- `KV type_k/type_v = Q8_0`（缓存体量减半；对话长度内质量损失可忽略）
+- 实测（SDM845、单引擎、Gemma4-E2B Q4_0 2.9GB）：载 9.2s、冷预热 12.5s（一次性）、
+  轮内 prefill 2.0s、gen 10 字 2.7s；G-10 firstAudio 5500ms 6/6。
+
+## 探针独占引擎（probeExclusive）——必读
+
+PetLoop/llmbench/convinject/vadab 等探针会话 MainActivity **不起 PetService**：
+探针自建引擎 + 服务引擎 = 双 2.9GB 实例并发预热互相拖 ≥4s（曾把 G-10 firstAudio
+打成 10.2s 伪影）。勿用 stopService 事后补救——START_STICKY 重启 + init 中途
+JobCancellationException 已踩坑。

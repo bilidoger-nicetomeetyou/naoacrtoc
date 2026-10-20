@@ -75,6 +75,7 @@ object LlmBench {
             gguf.name.startsWith("Qwen3") -> "qwen3"
             gguf.name.startsWith("LFM2") -> "lfm2"
             gguf.name.startsWith("Llama") -> "llama3"
+            gguf.name.startsWith("gemma") -> "gemma4"
             else -> "qwen2.5"
         }
         Log.i(TAG, "--- ${gguf.name} ${gguf.length() / 1048576}MB template=$template ---")
@@ -154,6 +155,13 @@ object LlmBench {
             "<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\n" +
                 PERSONA + "<|eot_id|><|start_header_id|>user<|end_header_id|>\n\n" +
                 userText + "<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+            )
+        "gemma4" -> (
+            // Gemma4 canonical（chat_template.jinja）：bos + <|turn>…<turn|> 轮界；
+            // enable_thinking 默认 false，无需软开关（与 Qwen3 相反）。
+            "<bos><|turn>system\n" + PERSONA + "<turn|>\n" +
+                "<|turn>user\n" + userText + "<turn|>\n" +
+                "<|turn>model\n"
             )
         else -> imChain(userText)  // qwen2.5
     }

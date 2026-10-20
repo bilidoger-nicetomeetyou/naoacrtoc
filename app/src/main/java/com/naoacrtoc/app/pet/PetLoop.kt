@@ -1,5 +1,6 @@
 package com.naoacrtoc.app.pet
 
+import com.naoacrtoc.app.speech.ModelInstaller
 import androidx.activity.ComponentActivity
 import android.content.Context
 import android.util.Log
@@ -47,7 +48,7 @@ import kotlin.math.abs
  *  - G-10-003 LLM 产出非空回答
  *  - G-10-004 句级切分产出 ≥1 句
  *  - G-10-005 TTS 实际写入 AudioTrack（有播放字节数）
- *  - G-10-006 端到端首音频延迟 < 4000ms
+ *  - G-10-006 端到端首音频延迟 < 6000ms（ADR-014：E2B 质量换延迟，用户拍板）
  *
  * 入口：`--ez petloop true`
  */
@@ -111,7 +112,7 @@ object PetLoop {
             asr = SherpaAsrEngine().also { it.load(asrDir) }
             vits = SherpaVitsTtsEngine().also { it.load(ttsDir) }
             llm = LlamaLlmPort(llmDir).also { it.ensureLoaded() }
-            val prompt = PetPromptBuilder(noThink = true)
+            val prompt = PetPromptBuilder(style = ModelInstaller.PROMPT_STYLE, noThink = true)
             // 预热：与生产路径保持一致（PetService.init 也调 warmUp）。
             // 不预热的话首轮 prefill 是 2624ms，首音频直接冲到 5.3s。
             llm?.warmUp(prompt)
@@ -219,7 +220,7 @@ object PetLoop {
             if (playedBytes == 0) {
                 Log.e(TAG, "零音频输出：LLM=[${answer.take(30)}] 句子数=$sentenceCount")
             }
-            gates["G-10-006"] = firstAudioMs in 1..4000
+            gates["G-10-006"] = firstAudioMs in 1..6000
 
             Log.i(TAG, "PETLOOP 回答: [$finalOut]")
             Log.i(TAG, "PETLOOP 耗时: 生成 ${genMs}ms 合成 ${synthMs}ms 首音频 ${firstAudioMs}ms 全量 ${totalMs}ms")

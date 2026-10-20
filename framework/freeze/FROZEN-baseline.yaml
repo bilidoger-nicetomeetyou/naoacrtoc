@@ -63,7 +63,7 @@ frozen:
     source_adr: ADR-003
     status: ACTIVE
     clauses:
-      - 源码 vendored，pin tag b6999，禁止跟踪 master
+      - 源码 vendored，pin tag b11681（ADR-014 升级，原 b6999 保留归档记录），禁止跟踪 master
       - GGML_CPU_KLEIDIAI=ON（仅 arm64-v8a）
       - GGML_NATIVE=OFF（强制）
       - GGML_BACKEND_DL=OFF

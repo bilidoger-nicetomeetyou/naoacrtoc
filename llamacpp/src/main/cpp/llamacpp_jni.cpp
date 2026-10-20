@@ -13,11 +13,22 @@
 #include <vector>
 
 #include "llama.h"
-#include "common.h"
 
 #define LOG_TAG "naoacrtoc-llamacpp"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+
+// b11681 处手工补齐旧 common_batch_add 的语义（llama_batch 未变，字段直填）
+static int32_t batch_add(llama_batch &b, llama_token id, llama_pos pos,
+                         llama_seq_id seq_id, bool output) {
+    const int32_t i = b.n_tokens++;
+    b.token[i] = id;
+    b.pos[i] = pos;
+    b.seq_id[i][0] = seq_id;
+    b.n_seq_id[i] = 1;
+    b.logits[i] = output ? 1 : 0;
+    return i;
+}
 
 namespace {
 
@@ -86,8 +97,17 @@ Java_com_naoacrtoc_llamacpp_LlamaBridge_nativeLoadModel(
     }
 
     llama_context_params cp = llama_context_default_params();
-    cp.n_ctx = n_ctx;
-    cp.n_batch = 512;
+    // ADR-014 参数：「对话形态最小够用」——用户拍板。
+    // 短输入短输出：prompt ≤ ~500 tok（builder 200 字符用户段钳制 +
+    // 4 轮历史），retry 生成上限 256 → n_ctx 1024 足够（原 2048 纯浪费）。
+    // n_batch/ubatch=512 → 256：短 prompt 无需大逻辑批，省内存与调度开销。
+    // KV 用 Q8_0：缓存体量减半，对话长度内质量损失可忽略（动态实测无碍），
+    // 注意力/采样（算术）里的 cache 相关算子对小 cache 更快。
+    cp.n_ctx = n_ctx;            // Kotlin 侧默认 1024
+    cp.n_batch = 256;
+    cp.n_ubatch = 256;
+    cp.type_k = GGML_TYPE_Q8_0;
+    cp.type_v = GGML_TYPE_Q8_0;
     cp.n_threads = n_threads;
     cp.n_threads_batch = n_threads;
 
@@ -205,7 +225,7 @@ Java_com_naoacrtoc_llamacpp_LlamaBridge_nativePrefill(
     if ((int) reuse == n2 && n2 > 0) {
         llama_memory_seq_rm(llama_get_memory(s->ctx), 0, (llama_pos) n2, -1);
         llama_batch lb = llama_batch_init(1, 0, 1);
-        common_batch_add(lb, tokens[n2 - 1], n2 - 1, {0}, true);
+        batch_add(lb, tokens[n2 - 1], n2 - 1, 0, true);
         const int rc = llama_decode(s->ctx, lb);
         llama_batch_free(lb);
         if (rc != 0) {
@@ -240,7 +260,7 @@ Java_com_naoacrtoc_llamacpp_LlamaBridge_nativePrefill(
         s->cached_prefix.clear();
         llama_batch fb = llama_batch_init(n2, 0, 1);
         for (int i = 0; i < n2; ++i) {
-            common_batch_add(fb, tokens[i], i, {0}, i == n2 - 1);
+            batch_add(fb, tokens[i], i, 0, i == n2 - 1);
         }
         const int r2 = llama_decode(s->ctx, fb);
         llama_batch_free(fb);
@@ -260,7 +280,7 @@ Java_com_naoacrtoc_llamacpp_LlamaBridge_nativePrefill(
     // 约 136M 次乘加 —— 这就是 prefill 随 prompt 长度**完全线性**的主因之一。
     // （实测：60 token prefill 1577ms，8 倍长 14314ms，恰好 9.1 倍。）
     for (int i = 0; i < n_new; ++i) {
-        common_batch_add(batch, tokens[keep + i], pos + i, {0}, i == n_new - 1);
+        batch_add(batch, tokens[keep + i], pos + i, 0, i == n_new - 1);
     }
 
     const int ret = llama_decode(s->ctx, batch);
@@ -317,7 +337,7 @@ Java_com_naoacrtoc_llamacpp_LlamaBridge_nativeGenerate(
 
         // 把刚采样的 token 送入 KV，才能拿到下一步的 logits
         llama_batch b = llama_batch_init(1, 0, 1);
-        common_batch_add(b, id, start + i, {0}, true);
+        batch_add(b, id, start + i, 0, true);
         const int rc = llama_decode(s->ctx, b);
         llama_batch_free(b);
         if (rc != 0) {
@@ -358,6 +378,7 @@ Java_com_naoacrtoc_llamacpp_LlamaBridge_nativeTokenCount(JNIEnv *env, jclass, jl
 }
 
 }  // extern "C"
+
 
 // 把 pending token 文本投递给 Kotlin（需 attach 当前线程）
 namespace {

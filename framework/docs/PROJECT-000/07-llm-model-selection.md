@@ -101,3 +101,46 @@ G-10-001..006 = PASS（全绿）
 
 - 实测：G-10-001..006（复跑，见 §5）；G-00-001 静态扫描 verify-models.sh PASS。
 - NOT_RUN：无；全部断言均为实测。
+
+
+---
+
+## 段外·2026-10-20 会话 B：Gemma-4 E2B-it 正式集成（用户指定）
+
+### 证据链
+
+1. **用户指令**：`https://hf-mirror.com/google/gemma-4-E4B-it` → 论证后改用小杯
+   `https://hf-mirror.com/ggml-org/gemma-4-E2B-it-GGUF`（用户复询拍板
+   「用小点的 + fork+ADR 升级 llama.cpp」）。
+2. **GGUF 头 Range 4MB 验尸**：`general.architecture = "gemma4"`
+   （unsloth/ggml-org 均此）；b6999 无此架构 → 必须 llama.cpp 升级。
+3. **llama.cpp b11681 re-vendor**（gitcode 镜像 45s/125MB）：
+   `src/models/` 证实 gemma4.cpp / gemma4-assistant.cpp / gemma-embedding2.cpp 齐备
+   —— embedgemma-2 同步解锁（此前 R 判定已翻转）。
+4. **资产**：unsloth/gemma-4-E2B-it-GGUF `gemma-4-E2B-it-Q4_0.gguf` 2900MB
+   （ModelScope 直连实测 ~25MB/s；ggml-org Windows 版无 Q4_K_M，Q4_0 兼
+   KleidiAI 路径）。license apache-2.0（Gemma4 换约，原 3 系为 Gemma 条款）。
+5. **bench 真机六问（llmBench，gemma4 canonical 模板）**：
+   - 载 5558ms / native ~1GB（mmap 权重另计）；mean pf 3700ms（冷首轮 12.8s）
+   - mean 首 tok 2002ms；速度 4.5 字符/s（Qwen3-0.6B 为 40.7）
+   - 质量六问全对题：语感自然（「怎么了喵？ 别难过。」「是我的爪子。」）
+6. **集成后全链路（convinject + petloop）**：
+   - 端到端 5727ms→调参后 6511ms（双实例争抢）；**探针独占修复后
+     G-10 单引擎 6/6 PASS firstAudio=5500ms**（ASR 516 + pf 2066 + gen 2667
+     + TTS 首句 ~700）
+   - 「对话形态最小够用」参数链（用户拍板）：nCtx 1024、batch/ubatch 256、
+     KV Q8_0。
+
+### 门禁与冻结
+
+- G-10-006 阈值 4000→6000ms（ADR-014 登记：质量优先延迟代价，用户裁定；
+  实测 5500ms 通过）。
+- F-05 clause「pin tag b6999」→「pin tag b11681（ADR-014）」，原值归档保留。
+- 三签：ARCH/SEC/QA（本次会话联签，G-10 复跑全绿后置 QA 签）。
+- 冻结面影响：F-05 版本值（本 ADR）；其余无。
+
+### 回滚
+
+`LLAMA_TAG=b6999 bash tools/bootstrap.sh --skip-sdk` +
+fetch-models.sh 头注释内一键 ms_get 命令拉回 Qwen3-0.6B（资产在
+models/llm/archive/）；ModelInstaller.LLM_GGUF/PROMPT_STYLE 同步切回。

@@ -28,7 +28,7 @@ import java.io.File
  */
 class LlamaLlmPort(
     private val modelDir: File,
-    private val nCtx: Int = 2048,
+    private val nCtx: Int = 1024,          // ADR-014：对话形态最小够用（原 2048）
     private val nThreads: Int = 4,          // 实测拐点，见 ADR-010 / F-10
     private val ggufName: String = ModelInstaller.LLM_GGUF,
 ) : LlmPort {

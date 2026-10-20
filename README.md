@@ -42,7 +42,7 @@ Activity(Compose) ──状态──▶ PetService(FGS microphone)
 | Gradle / AGP / JDK | 9.6.0 / 9.4.1 / 26 |
 | compileSdk / targetSdk / minSdk | 36 / 36 / 26 |
 | NDK / CMake | 29.x / 3.31.6 |
-| LLM | llama.cpp b6999（vendored，KleidiAI 仅 arm64） |
+| LLM | llama.cpp b11681（vendored，KleidiAI 仅 arm64；ADR-014） |
 | 语音 | sherpa-onnx 1.13.8 官方 AAR |
 | ABI | arm64-v8a, x86_64 |
 

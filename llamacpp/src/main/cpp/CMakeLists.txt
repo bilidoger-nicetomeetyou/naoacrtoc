@@ -58,7 +58,6 @@ find_library(android-lib android)
 
 target_link_libraries(naoacrtoc_llamacpp
         llama
-        common
         ggml
         ggml-cpu
         ggml-base

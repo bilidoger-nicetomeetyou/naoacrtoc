@@ -14,47 +14,74 @@ class PetPromptBuilder(
     private val persona: String = DEFAULT_PERSONA,
     private val maxHistoryTurns: Int = 4,
     /**
+     * prompt 模板风格：
+     *  - "qwen"   ：ChatML（<|im_start|>…<|im_end|>），Qwen2.5/Qwen3 家族
+     *  - "gemma4" ：Gemma4 canonical（<|turn>role\n…<turn|>\n），b11681 运行时
+     * 风格由 ModelInstaller.PROMPT_STYLE（随模型家族）下发。
+     */
+    private val style: String = "qwen",
+    /**
      * Qwen3 思考关闭（R-LLM-01）：在 system 尾挂官方软开关 " /no_think"。
-     * 实测：空闭合块注入无效（think 照跑、96 token 预算被思考吃穿）；
-     * 软开关方案六问全直答、生成 40.7 字符/s。qwen2.5 上此开关 tokenizer
-     * 会切成普通字符（无副作用），故仅在使用 Qwen3 系模型时为 true。
+     * 仅 qwen 风格生效（gemma4 的 tokenizer 无此 token 且默认关闭思考）。
      */
     private val noThink: Boolean = false,
 ) : PromptBuilder {
 
+    private val activeNoThink = noThink && style != "gemma4"
+
+    private fun systemBody(): String = if (activeNoThink) persona + " /no_think" else persona
+
     override fun build(userText: String, history: List<Turn>): String {
         val sb = StringBuilder()
-        sb.append("<|im_start|>system\n")
-            .append(if (noThink) persona + " /no_think" else persona)
-            .append("<|im_end|>\n")
+        when (style) {
+            "gemma4" -> {
+                // 与 LlmBench gemma4 分支字节一致（物理已证）：
+                // 内容后直接 <turn|>，无额外换行；gemma tokenizer 对
+                // <|turn>/<turn|> 是特殊 token。
+                sb.append("<bos><|turn>system\n")
+                sb.append(systemBody())
+                sb.append("<turn|>\n")
+                val recent = history.takeLast(maxHistoryTurns * 2)
+                for (t in recent) {
+                    val role = if (t.role == Turn.Role.USER) "user" else "model"
+                    sb.append("<|turn>").append(role).append('\n')
+                        .append(clampText(t.text))
+                        .append("<turn|>\n")
+                }
+                sb.append("<|turn>user\n")
+                    .append(clampText(userText))
+                    .append("<turn|>\n")
+                sb.append("<|turn>model\n")
+            }
+            else -> {
+                sb.append("<|im_start|>system\n")
+                    .append(systemBody())
+                    .append("<|im_end|>\n")
 
-        // 用户段在最前端钳制（R-LLM-01b）：此前 LlamaLlmPort 对**整条 prompt**
-        // takeLast(300)，超长时把 system 人格与 <|im_start|> 模板标记一起切掉，
-        // prefill 输入变成残缺模板（389→300 实证那轮回复即退化）。
-        // 在 builder 层先钳用户段，保住模板完整性；port 层 takeLast 退化为
-        // 永不触发的最后防线（native abort 防护）。
-        val clamped = if (userText.length > USER_CLAMP_CHARS) {
-            AppLog.i("PetPrompt", "用户段 ${userText.length} 字符钳制至 $USER_CLAMP_CHARS")
-            userText.take(USER_CLAMP_CHARS)
-        } else {
-            userText
-        }
+                val recent = history.takeLast(maxHistoryTurns * 2)
+                for (t in recent) {
+                    when (t.role) {
+                        Turn.Role.USER ->
+                            sb.append("<|im_start|>user\n").append(t.text).append("<|im_end|>\n")
+                        Turn.Role.ASSISTANT ->
+                            sb.append("<|im_start|>assistant\n").append(t.text).append("<|im_end|>\n")
+                    }
+                }
 
-        // 只带最近 N 轮，避免上下文膨胀挤占 n_ctx（移动端预算有限）
-        val recent = history.takeLast(maxHistoryTurns * 2)
-        for (t in recent) {
-            when (t.role) {
-                Turn.Role.USER ->
-                    sb.append("<|im_start|>user\n").append(t.text).append("<|im_end|>\n")
-                Turn.Role.ASSISTANT ->
-                    sb.append("<|im_start|>assistant\n").append(t.text).append("<|im_end|>\n")
+                sb.append("<|im_start|>user\n").append(clampText(userText)).append("<|im_end|>\n")
+                sb.append("<|im_start|>assistant\n")
             }
         }
-
-        sb.append("<|im_start|>user\n").append(clamped).append("<|im_end|>\n")
-        sb.append("<|im_start|>assistant\n")
         return sb.toString()
     }
+
+    private fun clampText(s: String): String =
+        if (s.length > USER_CLAMP_CHARS) {
+            AppLog.i("PetPrompt", "用户段 ${s.length} 字符钳制至 $USER_CLAMP_CHARS")
+            s.take(USER_CLAMP_CHARS)
+        } else {
+            s
+        }
 
     companion object {
         /**

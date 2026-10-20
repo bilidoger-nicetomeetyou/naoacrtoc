@@ -69,7 +69,7 @@ class MainActivity : ComponentActivity() {
         }
         if (hasOverlay != overlayNow) hasOverlay = overlayNow
         // 权限补齐后补启动宠物（照应 pm clear / 设置页手动授权两条路径）
-        if (overlayNow && micNow && !PetService.isRunning.value) {
+        if (overlayNow && micNow && !PetService.isRunning.value && !probeRun) {
             autoStartPet()
             return
         }
@@ -99,6 +99,8 @@ class MainActivity : ComponentActivity() {
 
     private var lastPermissionPromptMs = 0L
     private val PERMISSION_PROMPT_THROTTLE_MS = 5_000L
+    /** 本进程为 Debug 探针会话：探针独占引擎，onCreate/onResume 都不起 PetService（ADR-014）。 */
+    private var probeRun = false
 
     /**
      * 自动启动桌面宠物。
@@ -140,7 +142,23 @@ class MainActivity : ComponentActivity() {
         // SYSTEM_ALERT_WINDOW**。只检查悬浮窗会让应用在无麦克风权限时
         // 照常启动 → 点击宠物后录音 0 秒即失败，用户看到「一直待机、
         // 点击没反应」。这里麦克风缺失时先申请，授权走 launcher 回调。
-        if (hasOverlay && !PetService.isRunning.value) {
+        // 探针独占（ADR-014 附随）：Debug 探针（petloop/llmbench/vadab/
+        // pipelineprobe/convtest/convinject）需要**独占引擎**——探针自建引擎，
+        // 若正常启动路径同时拉起 PetService（又一个引擎，2.9GB E2B 实例），
+        // 双实例并发预热会互相拖慢 ≥4s（实测 G-10 firstAudio 10.2s 的伪影
+        // 来源）。探针会话直接不起服务；生产点击宠物路径不受影响。
+        // 注意不能用 stopService 事后补救：START_STICKY 重启 + init 中途
+        // JobCancellationException（已踩坑，[ConvEngine] 初始化失败日志）。
+        val probeExclusive = intent?.let {
+            it.getBooleanExtra("petloop", false) ||
+                it.getBooleanExtra("llmbench", false) ||
+                it.getBooleanExtra("vadab", false) ||
+                it.getBooleanExtra("pipelineprobe", false) ||
+                it.getBooleanExtra("convtest", false) ||
+                it.getBooleanExtra("convinject", false)
+        } ?: false
+        probeRun = probeExclusive
+        if (hasOverlay && !PetService.isRunning.value && !probeExclusive) {
             if (hasMic) autoStartPet()
             else ensureMicGranted()
         }

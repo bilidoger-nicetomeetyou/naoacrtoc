@@ -1,5 +1,6 @@
 package com.naoacrtoc.app.conversation
 
+import com.naoacrtoc.app.speech.ModelInstaller
 import android.content.Context
 import com.naoacrtoc.app.audio.MicCapture
 import com.naoacrtoc.app.audio.VoicePlayer
@@ -81,7 +82,7 @@ class ConversationEngine(
     private var tts: TtsEngine? = null
     private var rawTts: com.k2fsa.sherpa.onnx.OfflineTts? = null
     private var llm: LlamaLlmPort? = null
-    private var prompt = PetPromptBuilder(noThink = true)
+    private var prompt = PetPromptBuilder(style = ModelInstaller.PROMPT_STYLE, noThink = true)
 
     private val history = ArrayDeque<Turn>()
     private var sessionJob: Job? = null
