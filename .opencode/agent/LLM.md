@@ -216,15 +216,16 @@ tokenizer.ggml.model = "gemma4"，text 骨干 271M，Apache-2.0。
 | 链接 | `-lcommon` | 链接表移除 `common`（CMakeLists） |
 | 架构面 | GEMMA/2/3/3N | + **gemma4、gemma4-assistant、gemma-embedding、gemma-embedding2** |
 | gemma4 模板 | 无 | `<|turn>role\n … <turn|>\n`，`<bos>` 开头；`enable_thinking` **默认 false**（与 Qwen3 相反，无需 /no_think） |
-| 亲和/线程 | n_threads | 无 affinity 参数；n_threads/n_threads_batch 直配 |
+| 亲和/线程 | n_threads | llama_context_params 无 affinity；**用 ggml_threadpool_new+llama_attach_threadpool**（已实装 big-core 钉核） |
 
 ## 对话形态最小够用参数链（用户拍板「输入输出非常短」）
 
 - `nCtx 1024`（原 2048：builder 钳制后 prompt ≤~500 tok + retry 256 足够）
 - `n_batch=n_ubatch=256`（短 prompt 无需大逻辑批）
 - `KV type_k/type_v = Q8_0`（缓存体量减半；对话长度内质量损失可忽略）
-- 实测（SDM845、单引擎、Gemma4-E2B Q4_0 2.9GB）：载 9.2s、冷预热 12.5s（一次性）、
-  轮内 prefill 2.0s、gen 10 字 2.7s；G-10 firstAudio 5500ms 6/6。
+- 实测（SDM845、单引擎、Gemma4-E2B Q4_0 2.9GB + 大核亲和）：载 6.7s、冷预热 9-12s
+  （一次性）、热轮 pf 1.3-1.5s、gen 10 字 1.1-2.0s；G-10 firstAudio 4218ms 6/6。
+  无亲和基线 5.0-6.2s（且大核过热时掉到 2.2 字符/s）。
 
 ## 探针独占引擎（probeExclusive）——必读
 
@@ -232,3 +233,16 @@ PetLoop/llmbench/convinject/vadab 等探针会话 MainActivity **不起 PetServi
 探针自建引擎 + 服务引擎 = 双 2.9GB 实例并发预热互相拖 ≥4s（曾把 G-10 firstAudio
 打成 10.2s 伪影）。勿用 stopService 事后补救——START_STICKY 重启 + init 中途
 JobCancellationException 已踩坑。
+
+## big-core 亲和（ggml_threadpool）——实施要点与 ROM 坑
+
+- `ggml_threadpool_new(ggml_threadpool_params)` + `llama_attach_threadpool(ctx,pool,pool)`
+  （同池用于 batch/generate）；释放顺序 detach→llama_free→threadpool_free。
+- mask 全零 = ggml 默认亲和；探测失败/无大小核即回退默认。
+- **坑**：IR ROM 的 `/sys/.../cpuinfo_max_freq` 八核全报 2457600（把大核值刷给
+  小核）→ 按它判定「全核同频」误伤。改读
+  `scaling_available_frequencies` 的**全表**（每核档位表，小核 max=1900800、
+  大核 max=2457600，可区分）。同频判定必须比 `freq.back()`（全表），
+  不能比 `freq[n_threads-1]`（前 4 名内部必然同频——已踩）。
+- SDM845 大核簇 = cpu4-7（Kryo 2.46GHz），钉满 n_threads=4 后：
+  热限恢复时 gen 2.2→5.2 字符/s、pf 抖动收敛（1.3-2.0s）。

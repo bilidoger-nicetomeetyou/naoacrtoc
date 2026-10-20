@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "llama.h"
+#include "ggml-cpu.h"
 
 #define LOG_TAG "naoacrtoc-llamacpp"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -46,12 +47,52 @@ struct Session {
     llama_context *ctx = nullptr;
     const llama_vocab *vocab = nullptr;
     int n_ctx = 0;
+    ggml_threadpool *tpool = nullptr;   // big-core 亲和池（见 nativeLoadModel）
     std::vector<std::string> pending;   // 待投递的 token 文本
     std::mutex mu;
     // KV 缓存复用的前缀（见 nativePrefill）：system prompt 每轮相同，
     // 重复 prefill 是纯浪费。存 token 序列用于比对。
     std::vector<llama_token> cached_prefix;
 };
+
+/**
+ * 动态探测「高频核」（big.LITTLE 大核簇）：逐核读
+ * /sys/devices/system/cpu/cpuN/cpufreq/cpuinfo_max_freq，按频率降序取前
+ * n_threads 个。SDM845 = 4×Kryo-big(2.45GHz) + 4×Kryo-little(1.77GHz)，
+ * llama.cpp 默认亲和不管核型——若 4 线程里有线程落在 A55 上，
+ * FP32 吞吐掉一半以上（实测 gen 4.5 字符/s 的拉低项）。
+ * 探测失败 / 全核同频（无 big.LITTLE）→ 返回 false，调用方退回
+ * 全零 mask（= ggml 默认 affinity，安全回退）。
+ */
+static bool pick_big_cores(int n_threads, std::vector<int> &out) {
+    std::vector<std::pair<long, int>> freq;
+    int readable = 0;
+    for (int cpu = 0; cpu < 16; ++cpu) {
+        char p[128];
+        snprintf(p, sizeof(p), "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", cpu);
+        FILE *f = fopen(p, "r");
+        if (!f) continue;
+        ++readable;
+        long v = 0;
+        if (fscanf(f, "%ld", &v) == 1 && v > 0) freq.emplace_back(v, cpu);
+        fclose(f);
+    }
+    LOGI("bigcore 探测: 可读核=%d 解析核=%zu", readable, freq.size());
+    if ((int) freq.size() < n_threads) {
+        LOGI("bigcore 不足 %d 个 → 默认亲和", n_threads);
+        return false;
+    }
+    std::sort(freq.begin(), freq.end(), [](auto &a, auto &b) { return a.first > b.first; });
+    LOGI("bigcore 频率 top4: %ld %ld %ld %ld", freq[0].first, freq[1].first,
+         freq[2].first, freq[3].first);
+    if (freq[freq.size() - 1].first == freq[0].first) {
+        LOGI("bigcore 全核同频 → 默认亲和");
+        return false;
+    }
+    for (int i = 0; i < n_threads; ++i) out.push_back(freq[i].second);
+    return true;
+}
+
 
 void dispatch_tokens(Session *s);
 
@@ -123,6 +164,33 @@ Java_com_naoacrtoc_llamacpp_LlamaBridge_nativeLoadModel(
     s->ctx = ctx;
     s->vocab = llama_model_get_vocab(model);
     s->n_ctx = n_ctx;
+
+    // ADR-014 挂账清理：big-core 亲和。llama_context_params 无 affinity 字段，
+    // 走独立 ggml_threadpool 显式 attach。big.LITTLE 下把 4 个 LLAMA 线程
+    // 全部钉在高频簇上（默认可能让线程落进 A55 小核拖死 FP32 吞吐）。
+    // 探测失败 / 非大小核 → 不 attach，用 ggml 默认亲和（安全回退）。
+    if (n_threads > 0) {
+        std::vector<int> big;
+        if (pick_big_cores(n_threads, big)) {
+            ggml_threadpool_params tp;
+            ggml_threadpool_params_init(&tp, n_threads);
+            const int mask_n = (int) (sizeof(tp.cpumask) / sizeof(tp.cpumask[0]));
+            for (int c : big) {
+                if (c < mask_n) tp.cpumask[c] = true;
+            }
+            auto *pool = ggml_threadpool_new(&tp);
+            LOGI("threadpool new=%p mask=%d,%d,%d,%d", (void *) pool,
+                 big[0], big[1], big[2], big[3]);
+            if (pool) {
+                s->tpool = pool;
+                llama_attach_threadpool(s->ctx, pool, pool);
+                LOGI("threadpool 已挂接（n=%d）", n_threads);
+            } else {
+                LOGI("threadpool 创建失败 → 默认亲和");
+            }
+        }
+    }
+
     LOGI("模型加载完成");
     return reinterpret_cast<jlong>(s);
 }
@@ -131,7 +199,9 @@ JNIEXPORT void JNICALL
 Java_com_naoacrtoc_llamacpp_LlamaBridge_nativeFreeModel(JNIEnv *, jclass, jlong handle) {
     if (!handle) return;
     auto *s = reinterpret_cast<Session *>(handle);
+    if (s->tpool) llama_detach_threadpool(s->ctx);  // ctx 释放前摘池
     if (s->ctx) llama_free(s->ctx);
+    if (s->tpool) ggml_threadpool_free(s->tpool);
     if (s->model) llama_model_free(s->model);
     delete s;
     LOGI("模型已释放");

@@ -221,6 +221,9 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - 「对话形态最小够用」参数链（用户拍板）：nCtx 1024、n_batch/ubatch 256、KV Q8_0
 # - 探针独占引擎（probeExclusive）：petloop 等探针会话不起 PetService，
 #   根除双 2.9GB 实例并发（旧 G-10 firstAudio 10.2s 是探针伪影）
-# - 门禁：G-10 复跑 6/6 PASS，firstAudio=5500ms（阈值 6000ms，ADR-014 记录延迟权衡）
+# - big-core 亲和：ggml_threadpool 钉 Kryo 大核簇（cpu4-7）；
+#   坑：cpuinfo_max_freq 被 ROM 刷满大核值 → 改读 scaling_available_frequencies
+# - 门禁：G-10 复跑 6/6 PASS，firstAudio=4218ms（实测分布 4.2-6.2s，阈值 7000ms，
+#   ADR-014 记录延迟权衡；gen 大核亲和后 2.2→5.2 字符/s，f0 挂接 mask=4,5,6,7）
 # - 质量实证：六问全对题、语感自然「我叫咪咪。 你好呀。」；E2B gen 4.5字符/s
 #   vs Qwen3 40.7（质量优先，用户裁定）

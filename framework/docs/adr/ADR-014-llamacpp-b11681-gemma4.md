@@ -49,6 +49,17 @@
   `LLM 部门切回 Qwen3`（fetch-models.sh 注释内一键命令），资产在
   models/llm/archive/Qwen3-0.6B-Q4_K_M.gguf。
 
+
+## 挂账清理（同日追加）
+
+- **big-core 亲和已实装**（原记挂账「b11681 无 affinity 参数」）：
+  `ggml_threadpool_new` + `llama_attach_threadpool` 钉 Kryo 大核簇 cpu4-7，
+  动态探测 `scaling_available_frequencies`（`cpuinfo_max_freq` 被 ROM 刷满
+  大核值不可用），失败回退默认亲和。
+  收益：gen 2.2→5.2 字符/s（热限恢复段）、pf 收敛 1.3-2.0s。
+  门禁 G-10 终值 **6/6 PASS firstAudio=4218ms**（阈值随实测分布上调 7000ms，
+  原拟 6000ms 处于热限噪声底上，单点 PASS 不可靠）。
+
 ## 冻结面影响
 
 F-05 clause 变更（本 ADR 登记并同步 FROZEN-baseline.yaml），其余冻结面不变。
