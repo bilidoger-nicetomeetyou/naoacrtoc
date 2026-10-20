@@ -62,11 +62,12 @@ asr)
   ;;
 # LLM：gemma-4-E2B-it Q4_0（2.9GB，用户 2026-10-20 指定替换；
 llm)
-  # 需 llama.cpp b11681 运行时（gemma4 架构）。冻结面变更见 ADR-014。
-  # 上一代：Qwen3-0.6B-Q4_K_M（模型在 models/llm/archive/，可一键回滚：
-  #   ms_get unsloth/Qwen3-0.6B-GGUF Qwen3-0.6B-Q4_K_M.gguf models/llm/Qwen3-0.6B-Q4_K_M.gguf）
-  ms_get unsloth/gemma-4-E2B-it-GGUF gemma-4-E2B-it-Q4_0.gguf \
-         models/llm/gemma-4-E2B-it-Q4_0.gguf
+  # LFM2.5-230M Q4_0（142MB；用户 2026-10-20 二轮指定替换；lfm2 架构 b11681 原生）
+  # 上一代（可一键回滚，模型已在 models/llm/archive/）：
+  #   Gemma-4 E2B: ms_get unsloth/gemma-4-E2B-it-GGUF gemma-4-E2B-it-Q4_0.gguf models/llm/<同>
+  #   Qwen3-0.6B:  ms_get unsloth/Qwen3-0.6B-GGUF Qwen3-0.6B-Q4_K_M.gguf models/llm/<同>
+  ms_get LiquidAI/LFM2.5-230M-GGUF LFM2.5-230M-Q4_0.gguf \
+         models/llm/LFM2.5-230M-Q4_0.gguf
   ;;
 all) for g in runtime asr llm tts-vits tts-int8 tts; do echo "===== $g ====="; bash tools/fetch-models.sh "$g"; done ;;
 esac

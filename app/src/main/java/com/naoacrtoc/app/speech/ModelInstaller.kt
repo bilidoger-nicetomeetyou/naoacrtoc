@@ -33,14 +33,23 @@ object ModelInstaller {
     private const val ASSET_DIR = "install"
 
     /**
-     * LLM 主模型（Gemma-4 E2B-it Q4_0，用户 2026-10-20 指定替换；
-     * R-LLM-01 真机 bench：质量最佳、SDM845 生成 4.5 字符/s 迟于 Qwen3）。
-     * LlamaLlmPort 默认装载它；提示模板风格由 PROMPT_STYLE 决定。
+     * LLM 主模型（LFM2.5-230M Q4_0，用户 2026-10-20 二轮指定替换）。
+     * 相关派生：提示模板风格、prefix 复用豁免。随模型 Families 同步调。
      */
-    const val LLM_GGUF = "gemma-4-E2B-it-Q4_0.gguf"
+    const val LLM_GGUF = "LFM2.5-230M-Q4_0.gguf"
 
-    /** prompt 模板风格（与 LLM_GGUF 家族绑定；Qwen3 档位从 assets 退役，保留代码可回滚） */
-    const val PROMPT_STYLE = "gemma4"
+    /** prompt 模板风格（LFM2/2.5 用 ChatML 标记，与 qwen 同构但消费不到 /no_think） */
+    const val PROMPT_STYLE = "lfm2"
+
+    /** /no_think 软开关仅 Qwen3 家族需要（LFM2.5 无 think 机制、Gemma4 默认关） */
+    val NO_THINK: Boolean = LLM_GGUF.startsWith("Qwen3")
+
+    /**
+     * LFM2 家族（含 LFM2.5-*）conv 插件层记忆不可用 llama_memory_seq_rm 剪枝——
+     * 第二轮 decode 必报 err（b6999 与 b11681 均实证）。按文件名下发到 JNI 的
+     * no_prefix_reuse：豁免前缀复用，一律全量重算（142MB 模型全量 prefill 也只要 ~1s）。
+     */
+    val NO_PREFIX_REUSE: Boolean = LLM_GGUF.startsWith("LFM2")
 
 
     /**
@@ -54,7 +63,7 @@ object ModelInstaller {
         "asr/zh/model.int8.onnx",
         "asr/zh/tokens.txt",
         "asr/zh/bbpe.model",
-        // LLM（gemma-4-E2B-it Q4_0：2.9GB，b11681 运行时新增 gemma4 架构）
+        // LLM（LFM2.5-230M Q4_0：142MB，lfm2 架构 b11681 原生支持；包内只此一个 LLM）
         "llm/" + LLM_GGUF,
         // TTS (VITS aishell3)
         "tts/vits-aishell3/model.onnx",

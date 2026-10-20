@@ -144,3 +144,37 @@ G-10-001..006 = PASS（全绿）
 `LLAMA_TAG=b6999 bash tools/bootstrap.sh --skip-sdk` +
 fetch-models.sh 头注释内一键 ms_get 命令拉回 Qwen3-0.6B（资产在
 models/llm/archive/）；ModelInstaller.LLM_GGUF/PROMPT_STYLE 同步切回。
+
+
+---
+
+## 段外·会话 C（同日）：LFM2.5-230M 唯一内置模型（用户二轮指定）
+
+### 事实链
+
+1. `LiquidAI/LFM2.5-230M`（官方 GGUF on ModelScope，Q4_0 142MB）；
+   GGUF 头解析 `general.architecture = "lfm2"`、tokenizer `gpt2` ——b11681
+   `src/models/lfm2.cpp` **原生支持**（无新架构矛盾；license "other" = LFM 开放许可）。
+2. **b6999 时代 LFM2 err=4 复现根因破案**：LFM2 的 conv 插件层记忆不能被
+   `llama_memory_seq_rm` 剪枝——第二轮 prefill KV/位置校验直接报
+   `inconsistent sequence positions`（X=97 vs Y=75）。并非 b6999 特寡，b11681 同_behavior；
+   修复 = 家族豁免：`noPrefixReuse`（JNI 旗标，Kotlin 按文件名下发，非 meta API——
+   meta 读取在 runner 返回空）→ LFM2 系全量重算（~1s 代价可承受）。
+   附带：`<|startoftext|>` 字面量 + add_special 会双 BOS（警告日志），已去除。
+3. bench（b11681 + 大核亲和）：载 325ms、pf 1003ms、gen **48.5 字符/s**、
+   native **142MB**。
+4. **集成**：PROMPT_STYLE="lfm2"（ChatML 同构，/no_think 只对 Qwen3 生效）、
+   ModelInstaller LLM_GGUF 唯一 LFM2.5、Gemma E2B/旧 Qwen3 归档
+   `models/llm/archive/`、包体 3.1GB→0.41GB（assets 合计 411M）。
+5. **门禁**：G-10 全链路 6/6 PASS，firstAudio=1965ms（生成 1508ms/合成 1471ms）；
+   阈值维持 7000（ADR-014 已签，LFM 在带内自足，不回收）。
+
+### 质量横评（同一 6 问 bench）
+
+| 模型 | 速度 | 首响全链 | 质量观察 |
+|---|---|---|---|
+| Qwen3-0.6B-Q4_K_M | 40.7 ch/s | 1527ms | 六问全对题（曾是主力） |
+| Gemma-4 E2B Q4_0 | 4.5 ch/s | 4218-6192ms | 语感最佳 |
+| **LFM2.5-230M Q4_0** | **48.5 ch/s** | **1965ms** | 一问答非所问、markdown 粗体溢出、偶名字漂移（用户拍板接受） |
+
+LFM 输出偏好 markdown（`**…**`）——personà 就收口/general quote 由用户自由调节。

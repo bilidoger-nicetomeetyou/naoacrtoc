@@ -39,12 +39,12 @@ class LlamaBridge {
         }
     }
 
-    fun loadModel(path: String, nCtx: Int, nThreads: Int): Result<Unit> {
+    fun loadModel(path: String, nCtx: Int, nThreads: Int, noPrefixReuse: Boolean = false): Result<Unit> {
         require(offMainThread()) { "禁止在主线程加载模型（ADR-002 F-04）" }
         return runCatching {
             nativeInit()
             nativeSetTokenCallback(TokenBridge)
-            val h = nativeLoadModel(path, nCtx, nThreads)
+            val h = nativeLoadModel(path, nCtx, nThreads, noPrefixReuse)
             check(h != 0L) { "模型加载失败: $path" }
             handle = h
             this.nCtx = nCtx
@@ -107,7 +107,7 @@ class LlamaBridge {
 
     // ---- JNI ----
     private external fun nativeInit()
-    private external fun nativeLoadModel(path: String, nCtx: Int, nThreads: Int): Long
+    private external fun nativeLoadModel(path: String, nCtx: Int, nThreads: Int, noPrefixReuse: Boolean): Long
     private external fun nativeFreeModel(handle: Long)
     private external fun nativeSetTokenCallback(callback: Any)
     private external fun nativeReleaseCallback()

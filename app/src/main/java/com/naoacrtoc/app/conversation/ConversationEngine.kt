@@ -82,7 +82,7 @@ class ConversationEngine(
     private var tts: TtsEngine? = null
     private var rawTts: com.k2fsa.sherpa.onnx.OfflineTts? = null
     private var llm: LlamaLlmPort? = null
-    private var prompt = PetPromptBuilder(style = ModelInstaller.PROMPT_STYLE, noThink = true)
+    private var prompt = PetPromptBuilder(style = ModelInstaller.PROMPT_STYLE, noThink = ModelInstaller.NO_THINK)
 
     private val history = ArrayDeque<Turn>()
     private var sessionJob: Job? = null

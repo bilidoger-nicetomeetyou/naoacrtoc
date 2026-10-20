@@ -34,8 +34,8 @@ for f in models/asr/zh/*; do
   copy "$f" "asr/zh/$(basename "$f")"
 done
 
-# LLM：gemma-4-E2B-it Q4_0（2.9GB；ADR-014 izmena 运行时 b11681）
-copy models/llm/gemma-4-E2B-it-Q4_0.gguf "llm/gemma-4-E2B-it-Q4_0.gguf"
+# LLM：LFM2.5-230M Q4_0（142MB，llm2→lfm2 架构 b11681 原生；用户二轮指定，包内只内置它）
+copy models/llm/LFM2.5-230M-Q4_0.gguf "llm/LFM2.5-230M-Q4_0.gguf"
 
 # TTS VITS aishell3
 for f in models/tts/vits-aishell3/*; do

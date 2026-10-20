@@ -246,3 +246,14 @@ JobCancellationException 已踩坑。
   不能比 `freq[n_threads-1]`（前 4 名内部必然同频——已踩）。
 - SDM845 大核簇 = cpu4-7（Kryo 2.46GHz），钉满 n_threads=4 后：
   热限恢复时 gen 2.2→5.2 字符/s、pf 抖动收敛（1.3-2.0s）。
+
+## LFM2 家族（lfm2 arch，含 LFM2.5-230M）
+
+- **禁剪枝**：conv 插件层记忆被 `llama_memory_seq_rm` 截断后，第二次 decode
+  必报 `inconsistent sequence positions`（err -1）——b6999 与 b11681 均同型复发。
+  修复 = `loadModel(..., noPrefixReuse=true)`（由 Kotlin 按文件名前驱 "LFM2"
+  下发 → ModelInstaller.NO_PREFIX_REUSE）。勿用 llama_model_meta_val_str 读
+  `general.architecture`——在本运行时上实测返回空。
+- 双 BOS：模板勿自带 `<|startoftext|>` 字面量（add_special=true 已注入 BOS）。
+- LFM2.5 输出有 **markdown 粗体偏好**（`**…**`）与名字漂移（benched）——
+  用户已拍板接受其速度/体积（142MB/48.5ch/s 与 package 立唯一内重）。

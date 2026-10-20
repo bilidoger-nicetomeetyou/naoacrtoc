@@ -48,8 +48,8 @@ import kotlin.math.abs
  *  - G-10-003 LLM 产出非空回答
  *  - G-10-004 句级切分产出 ≥1 句
  *  - G-10-005 TTS 实际写入 AudioTrack（有播放字节数）
- *  - G-10-006 端到端首音频延迟 < 7000ms（ADR-014：E2B 质量换延迟，用户拍板；
- *    实测分布 5.2-6.2s，随机大核热限抖动 ±0.7s，6000 在噪声底上必翻车）
+ *  - G-10-006 端到端首音频延迟 < 7000ms（ADR-014 记录；E2B 时代历史值，
+ *    现主模型 LFM2.5-230M 实测 1.5-2.0s，断言自足，不回收重签）
  *
  * 入口：`--ez petloop true`
  */
@@ -75,6 +75,10 @@ object PetLoop {
         }
         val ctx: Context = activity.applicationContext
         val scope = CoroutineScope(Dispatchers.IO)
+
+        // probeExclusive 会话不起 PetService → installIfNeeded 需探针自保执行
+        // （ADR-013 的「首次启动自解压」语义必须与启动入口无关；幂等，已装则 0 开销）
+        runCatching { ModelInstaller.installIfNeeded(ctx) }
 
         val gates = LinkedHashMap<String, Boolean>()
         var heard = ""
@@ -113,7 +117,7 @@ object PetLoop {
             asr = SherpaAsrEngine().also { it.load(asrDir) }
             vits = SherpaVitsTtsEngine().also { it.load(ttsDir) }
             llm = LlamaLlmPort(llmDir).also { it.ensureLoaded() }
-            val prompt = PetPromptBuilder(style = ModelInstaller.PROMPT_STYLE, noThink = true)
+            val prompt = PetPromptBuilder(style = ModelInstaller.PROMPT_STYLE, noThink = ModelInstaller.NO_THINK)
             // 预热：与生产路径保持一致（PetService.init 也调 warmUp）。
             // 不预热的话首轮 prefill 是 2624ms，首音频直接冲到 5.3s。
             llm?.warmUp(prompt)

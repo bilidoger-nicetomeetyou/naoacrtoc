@@ -47,6 +47,7 @@ struct Session {
     llama_context *ctx = nullptr;
     const llama_vocab *vocab = nullptr;
     int n_ctx = 0;
+    bool no_prefix_reuse = false;       // LFM2 家族不可剪枝（Kotlin 按文件名下发）
     ggml_threadpool *tpool = nullptr;   // big-core 亲和池（见 nativeLoadModel）
     std::vector<std::string> pending;   // 待投递的 token 文本
     std::mutex mu;
@@ -124,7 +125,7 @@ Java_com_naoacrtoc_llamacpp_LlamaBridge_nativeInit(JNIEnv *, jclass) {
 JNIEXPORT jlong JNICALL
 Java_com_naoacrtoc_llamacpp_LlamaBridge_nativeLoadModel(
         JNIEnv *env, jclass,
-        jstring model_path, jint n_ctx, jint n_threads) {
+        jstring model_path, jint n_ctx, jint n_threads, jboolean no_prefix_reuse) {
     auto *s = new Session();
     const char *path = env->GetStringUTFChars(model_path, nullptr);
     LOGI("加载模型: %s (n_ctx=%d threads=%d)", path, n_ctx, n_threads);
@@ -191,7 +192,8 @@ Java_com_naoacrtoc_llamacpp_LlamaBridge_nativeLoadModel(
         }
     }
 
-    LOGI("模型加载完成");
+    s->no_prefix_reuse = no_prefix_reuse;
+    LOGI("模型加载完成 noPrefixReuse=%d", s->no_prefix_reuse ? 1 : 0);
     return reinterpret_cast<jlong>(s);
 }
 
@@ -268,6 +270,18 @@ Java_com_naoacrtoc_llamacpp_LlamaBridge_nativePrefill(
     // system prompt（人格 + 历史里的早期轮次）每轮都一样，而实测
     // prefill 1100ms 中绝大部分就是重复算这部分。
     // 命中前缀时只 decode 增量部分，省下的时间直接变成首字延迟的改善。
+    //
+    // 家族豁免（LFM2，arch == "lfm2"，覆盖 LFM2.5-*）：conv 插件层的记忆
+    // 与注意层 KV 缓存的剪枝语义不同——llama_memory_seq_rm 截断后第二轮
+    // decode 直接报 llama_decode failed (err=4)。b6999 时代已复现过同型
+    // 故障（LFM2-350M/1.2B 第 2 问必崩），b11681 依旧。故本家族一律
+    // 全量重算——好在其 142MB 模型的 prefill 全量也就 ~1s 量级。
+    const bool q_no_prefix_reuse = s->no_prefix_reuse;
+    if (q_no_prefix_reuse) {
+        LOGI("lfm2 家族豁免: 全量重算（禁 prefix 复用）");
+        s->cached_prefix.clear();
+        llama_memory_clear(llama_get_memory(s->ctx), true);
+    }
     size_t reuse = 0;
     while (reuse < s->cached_prefix.size() && reuse < (size_t) n2 &&
            s->cached_prefix[reuse] == tokens[reuse]) {

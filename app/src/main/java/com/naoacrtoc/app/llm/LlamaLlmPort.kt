@@ -94,7 +94,7 @@ class LlamaLlmPort(
         if (loaded && bridge.isLoaded) return@withContext
         val gguf = modelDir.resolve(ggufName)
         check(gguf.isFile) { "GGUF 不存在: $gguf" }
-        bridge.loadModel(gguf.absolutePath, nCtx, nThreads)
+        bridge.loadModel(gguf.absolutePath, nCtx, nThreads, ModelInstaller.NO_PREFIX_REUSE)
             .onSuccess { loaded = true; AppLog.i(TAG, "LLM 已加载 $ggufName threads=$nThreads nCtx=$nCtx") }
             .getOrThrow()
     }

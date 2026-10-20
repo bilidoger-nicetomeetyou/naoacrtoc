@@ -230,3 +230,7 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - ACTION_DEBUG_REPLAY 通道修复：PetService 动态注册 receiver，
 #   `am broadcast -a com.naoacrtoc.action.REPLAY` 直达（服务存活即通、死时 no-op=
 #   「启动不发送」语义）；vadab 同步产出 inject/loopback.wav fixture（B 段 2.9s）
+# ---- 2026-10-20 会话 C：LFM2.5-230M 替换（用户二轮指定；包内唯一 LLM） ----
+# - lfm2 架构 b11681 原生；conv 插件不可剪枝 → noPrefixReuse JNI 旗标（文件名驱动）
+# - assets 3.1GB→411M；Gemma E2B/Qwen3 归档 models/llm/archive/
+# - G-10 6/6 PASS firstAudio=1965ms；bench 48.5 字符/s（LFM 输出 markdown 粗体——知悉）

@@ -22,12 +22,12 @@ class PetPromptBuilder(
     private val style: String = "qwen",
     /**
      * Qwen3 思考关闭（R-LLM-01）：在 system 尾挂官方软开关 " /no_think"。
-     * 仅 qwen 风格生效（gemma4 的 tokenizer 无此 token 且默认关闭思考）。
+     * 仅 qwen 风格生效（gemma4 默认关思考；LFM2 家族无此 token，勿写入 system）。
      */
     private val noThink: Boolean = false,
 ) : PromptBuilder {
 
-    private val activeNoThink = noThink && style != "gemma4"
+    private val activeNoThink = noThink && style == "qwen"
 
     private fun systemBody(): String = if (activeNoThink) persona + " /no_think" else persona
 

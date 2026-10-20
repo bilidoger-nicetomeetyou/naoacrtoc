@@ -82,7 +82,8 @@ object LlmBench {
         val bridge = LlamaBridge()
         try {
             val t0 = System.currentTimeMillis()
-            if (bridge.loadModel(gguf.absolutePath, N_CTX, N_THREADS).isFailure) {
+            if (bridge.loadModel(gguf.absolutePath, N_CTX, N_THREADS,
+                    gguf.name.startsWith("LFM2")).isFailure) {
                 Log.i(TAG, "[FAIL] 加载失败: ${bridge.lastPrefillError}")
                 return
             }
@@ -150,7 +151,7 @@ object LlmBench {
         // Qwen3：官方软开关 /no_think 挂 system 尾（空闭合块注入已被实测证伪：
         // think 照跑，96 token 预算被思考吃穿）。直接答，等价 enable_thinking=false。
         "qwen3" -> imChain(userText, assistantSuffix = "", sysExtra = " /no_think")
-        "lfm2" -> "<|startoftext|>" + imChain(userText)
+        "lfm2" -> imChain(userText)  // add_special=true 自注 BOS；再带 <|startoftext|> 字面量会双 BOS（实证警告）
         "llama3" -> (
             "<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\n" +
                 PERSONA + "<|eot_id|><|start_header_id|>user<|end_header_id|>\n\n" +
