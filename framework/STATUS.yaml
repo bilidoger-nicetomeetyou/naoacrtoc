@@ -234,3 +234,14 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - lfm2 架构 b11681 原生；conv 插件不可剪枝 → noPrefixReuse JNI 旗标（文件名驱动）
 # - assets 3.1GB→411M；Gemma E2B/Qwen3 归档 models/llm/archive/
 # - G-10 6/6 PASS firstAudio=1965ms；bench 48.5 字符/s（LFM 输出 markdown 粗体——知悉）
+# ---- 2026-10-20 会话 D：主界面标签页 + 设施自愈三件 ----
+# - 浏览器式 tab 架构：PetPages（共用件）——主界面 AndroidView 与悬浮窗壳 PetTextWindow 同用
+#   「以后加功能=pages 注册表加一行」；现存两页：设置（模型加载/Download/Models + VITS 参数）、对话
+# - 对话历史导出 ChatArchive（MediaStore RELATIVE_PATH=Documents/naoacrtoc，API29+ 免权限）实测 3 份落地
+# - 桌宠独立化：PetRender 接口 + TextBubblePetRender（服务只装行为——点击/长按；3D 换实现零改动）
+# - 启动链修正：autoStartPet 由 moveTaskToBack 改 finish（OnePlus 后台 task 再拉起不恢复焦点实测雷）；
+#   PetService.isRunning 从未置 true 的潜在缺陷补正（onCreate 前台化后置 true）
+# - 设定面：LLM 自选（Download/Models GGUF 扫描 + MANAGE_EXTERNAL_STORAGE 引导 + LlamaLlmPort.ggufOverride）；
+#   TTS 引擎参数（sid/speed/noiseScale*，SherpaVitsTtsEngine attach(context)+Prefs 读取）
+# - 真机：首启即最小化（焦点回桌面）+浮窗在场+预载 16.7s；重开主界面 810ms Displayed、tab 可切、历史联动、保存成功；
+#   长按悬浮窗 tab 正常；G-10 复跑 6/6 PASS firstAudio=2356ms（改动不伤生产管道）

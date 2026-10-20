@@ -1,5 +1,6 @@
 package com.naoacrtoc.app.pet
 
+import com.naoacrtoc.app.settings.Prefs
 import com.naoacrtoc.app.speech.ModelInstaller
 import androidx.activity.ComponentActivity
 import android.content.Context
@@ -115,8 +116,10 @@ object PetLoop {
 
             // G-10-001 引擎加载
             asr = SherpaAsrEngine().also { it.load(asrDir) }
-            vits = SherpaVitsTtsEngine().also { it.load(ttsDir) }
-            llm = LlamaLlmPort(llmDir).also { it.ensureLoaded() }
+            val vits = SherpaVitsTtsEngine()
+            vits.attach(ctx)
+            vits.load(ttsDir)
+            llm = LlamaLlmPort(llmDir, ggufOverride = Prefs.selectedModelFile(ctx)).also { it.ensureLoaded() }
             val prompt = PetPromptBuilder(style = ModelInstaller.PROMPT_STYLE, noThink = ModelInstaller.NO_THINK)
             // 预热：与生产路径保持一致（PetService.init 也调 warmUp）。
             // 不预热的话首轮 prefill 是 2624ms，首音频直接冲到 5.3s。

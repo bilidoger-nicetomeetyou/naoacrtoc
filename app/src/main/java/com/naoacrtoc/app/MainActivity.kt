@@ -42,6 +42,8 @@ class MainActivity : ComponentActivity() {
 
     private var hasOverlay by mutableStateOf(false)
     private var hasMic by mutableStateOf(false)
+    /** 主界面 tab 页持有（销毁时停其 ticker） */
+    private var onPageHost: com.naoacrtoc.app.pet.PetPages? = null
 
     private val overlayLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -60,6 +62,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        Log.i("MainActivity", "onResume serviceRunning=${PetService.isRunning.value}")
+        // 服务已在跑 → 主界面不该再自动最小化（用户显式回主界面 = 想交互）
         // 从「悬浮窗权限」设置页返回时补启动（首次进入时还没权限）
         val overlayNow = Settings.canDrawOverlays(this)
         val micNow = checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
@@ -123,15 +127,22 @@ class MainActivity : ComponentActivity() {
         }
         runCatching {
             startForegroundService(Intent(this, PetService::class.java))
+            Log.i("MainActivity", "服务已拉起 → finish 主界面（桌宠独立存活）")
         }.onFailure {
             Log.w("AutoStart", "启动失败: ${it.message}")
+            return
         }
-        // 转后台：宠物已是悬浮窗，设置界面无需占据前台
-        moveTaskToBack(true)
+        // 转后台：宠物已是悬浮窗，主界面无需占据前台。
+        // 用 finish 而非 moveTaskToBack（实测 OnePlus 上 task 后台再
+        // start 无法恢复可见性——WindowManager 焦点且回不到 Activity；
+        // finish 后任务清空，下次点图标 = 新实例，服务已在跑时不会再
+        // 自最小化，主界面（tab 页）可正常交互）。
+        finish()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Log.i("MainActivity", "onCreate intent=${intent?.action} probe=${intent?.getBooleanExtra("petloop", false)}")
         hasOverlay = Settings.canDrawOverlays(this)
         hasMic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
@@ -363,7 +374,20 @@ class MainActivity : ComponentActivity() {
                     Text("naoacrtoc 桌面宠物", style = MaterialTheme.typography.headlineSmall)
                     Text("完全离线语音对话 · llama.cpp + sherpa-onnx")
 
-                    Card(Modifier.fillMaxSize()) {
+                    // 主界面标签页（用户拍板）：与悬浮窗共用 PetPages 组件；
+                    // 历史来自 PetService.sharedEngine（服务预载后自动就绪）。
+                    // 高度固定，页内自带滚动；加功能=PetPages.pages 注册表加一行。
+                    androidx.compose.ui.viewinterop.AndroidView(
+                        factory = { ctx ->
+                            com.naoacrtoc.app.pet.PetPages(ctx).also { pp ->
+                                onPageHost = pp
+                            }.build()
+                        },
+                        modifier = Modifier.fillMaxWidth().height(430.dp),
+                    )
+                    DisposableEffect(Unit) { onDispose { onPageHost?.dispose(); onPageHost = null } }
+
+                    Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             PermissionRow(
                                 "悬浮窗权限", hasOverlay,

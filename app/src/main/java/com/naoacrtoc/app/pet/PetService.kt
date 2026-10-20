@@ -52,6 +52,7 @@ class PetService : LifecycleService() {
 
     private var windowManager: WindowManager? = null
     private var petView: View? = null
+    private var petRender: PetRender? = null
     private var bubbleView: View? = null
 
     /** 是否已前台化。防止重复 startForeground 抛异常（ADR 见 onStartCommand） */
@@ -160,6 +161,7 @@ class PetService : LifecycleService() {
 
         // 步骤 3：前台化（异常必须在这里被吞掉）
         startForegroundCompat()
+        isRunning.value = true
 
         // 步骤 4：**启动即开始预热**，不等用户点击。
         //
@@ -264,19 +266,22 @@ class PetService : LifecycleService() {
      * 加上窗口带 FLAG_NOT_TOUCHABLE，用户点了完全没有反应 ——
      * 这才是「点几下 → 屏幕超时 → 锁屏」的真正原因。
      */
-    private fun buildPetView(): View = TextView(this).apply {
-        text = getString(R.string.pet_idle)
-        textSize = 13f
-        gravity = android.view.Gravity.CENTER
-        setBackgroundResource(R.drawable.pet_bubble_bg)
-        setPadding(12, 12, 12, 12)
-        isClickable = true
-        isFocusable = false
-        contentDescription = "桌面宠物"
-        setOnClickListener {
+    private fun buildPetView(): View {
+        // 桌宠独立化（用户拍板 3D 路线）：视觉渲染件可替换，服务只装配行为
+        val render = TextBubblePetRender()
+        petRender = render
+        val v = render.create(this)
+        v.setOnClickListener {
             Log.i(TAG, "宠物被点击")
             handlePetTap()
         }
+        // 长按 → 设置/对话窗口（onLongClick 返回 true 消费事件，不会误触 click）
+        v.setOnLongClickListener {
+            Log.i(TAG, "宠物被长按 → 打开/关闭设置窗口")
+            PetTextWindow.show(this@PetService)
+            true
+        }
+        return v
     }
 
     /**
@@ -426,6 +431,7 @@ class PetService : LifecycleService() {
             )
             if (!engine.init()) return@withLock false
             conversation = engine
+            sharedEngine = engine
             true
         }
 
@@ -502,12 +508,7 @@ class PetService : LifecycleService() {
      */
     fun onPipelineState(next: PetState) {
         _state.value = next
-        val v = petView as? TextView ?: return
-        val label = getString(stateLabel(next))
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-            // View 可能已在两次调度之间被移除，这里再判一次
-            if (v.isAttachedToWindow || petView === v) v.text = label
-        }
+        petRender?.showState(getString(stateLabel(next)))
     }
 
     private fun stateLabel(s: PetState): Int = when (s) {
@@ -540,6 +541,11 @@ class PetService : LifecycleService() {
     override fun onBind(intent: Intent): IBinder? = null
 
     companion object {
+        /** 主界面 tab 页 / 悬浮窗共享的对话引擎（历史读取 + 保存入口） */
+        @Volatile
+        var sharedEngine: com.naoacrtoc.app.conversation.ConversationEngine? = null
+            private set
+
         /** 供 UI 观察服务是否在运行（Compose 按钮据此禁用"开启"） */
         @Volatile
         var isRunning: kotlinx.coroutines.flow.MutableStateFlow<Boolean> =

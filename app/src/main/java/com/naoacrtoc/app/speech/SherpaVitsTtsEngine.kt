@@ -58,8 +58,16 @@ class SherpaVitsTtsEngine(
             )
             // 降低采样噪声：sherpa 默认 noiseScale=0.667，同一句每次合成波形不同，
             // 会让基于合成音频的识别测试在 CER 上大幅抖动（实测 0.00↔0.50）。
-            vits.noiseScale = 0.3f
-            vits.noiseScaleW = 0.3f
+            // 设置页（PetTextWindow）：参数走 Prefs（构造点 attach 上下文、
+            // load 时读取，运行中不变——引擎参数中途改写会引发竞态）。
+            val c = ctx
+            if (c != null) {
+                val p = com.naoacrtoc.app.settings.Prefs
+                vits.noiseScale = p.noiseScale(c)
+                vits.noiseScaleW = p.noiseScaleW(c)
+                defaultSid = p.speakerId(c)
+                speed = p.speed(c)
+            }
             tts = OfflineTts(null, cfg)
             AppLog.i(
                 TAG,
@@ -72,6 +80,20 @@ class SherpaVitsTtsEngine(
     /** 暴露原生句柄给流式合成器（StreamingSynthesizer）使用 */
     fun raw(): OfflineTts? = tts
 
+    /** 设置页派生（Prefs）：默认说话人与语速；load() 时刷新 */
+    var defaultSid: Int = DEFAULT_SID
+    var speed: Float = SPEED
+
+    /**
+     * 构造点注入 Context（接口 load(modelDir) 形态不动，Context 走旁路）。
+     * 必须在 load() 之前调用；缺省（探针环境）则用常量回退，行为同旧版。
+     */
+    fun attach(context: android.content.Context) {
+        ctx = context.applicationContext
+    }
+
+    private var ctx: android.content.Context? = null
+
     override fun close() {
         tts = null
     }
@@ -79,8 +101,8 @@ class SherpaVitsTtsEngine(
     override suspend fun synthesize(text: String, voiceId: String?): ShortArray =
         withContext(Dispatchers.IO) {
             val engine = tts ?: throw ModelMissingException(engineId, "未加载")
-            val sid = voiceId?.toIntOrNull() ?: DEFAULT_SID
-            val audio = engine.generate(text, sid, SPEED)
+            val sid = voiceId?.toIntOrNull() ?: defaultSid
+            val audio = engine.generate(text, sid, speed)
             val f = audio.samples
             var peak = 0f
             for (v in f) { val a = abs(v); if (a > peak) peak = a }
@@ -117,7 +139,7 @@ class SherpaVitsTtsEngine(
         const val ENGINE_ID = "sherpa-vits-zh-aishell3"
         const val SAMPLE_RATE = 8_000   // 实测 sherpa 加载该模型后返回 8000，勿改
         const val DEFAULT_SID = 0
-        const val SPEED = 1.0f
+        const val SPEED = 1.0f        // Prefs 缺省时回退该值
         private const val TAG = "SherpaVitsTts"
     }
 }

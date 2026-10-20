@@ -1,5 +1,6 @@
 package com.naoacrtoc.app.conversation
 
+import com.naoacrtoc.app.settings.Prefs
 import com.naoacrtoc.app.speech.ModelInstaller
 import android.content.Context
 import com.naoacrtoc.app.audio.MicCapture
@@ -114,13 +115,14 @@ class ConversationEngine(
 
             asr = SherpaAsrEngine().also { it.load(asrDir) }
             val vits = SherpaVitsTtsEngine()
+            vits.attach(context)
             vits.load(ttsDir)
             tts = vits
             rawTts = vits.raw()
             // 注意：这里**不**调 warmUp —— 由调用方在 init 返回后串行调一次。
             // 若 init 内部已预热、外部又并发预热，两个 prefill 争用同一
             // llama context，实测报 llama_decode failed (ret=-1) 且损坏 KV cache。
-            llm = LlamaLlmPort(llmDir).also { it.ensureLoaded() }
+            llm = LlamaLlmPort(llmDir, ggufOverride = Prefs.selectedModelFile(context)).also { it.ensureLoaded() }
 
             AppLog.i(TAG, "全部引擎就绪")
             true
@@ -142,6 +144,9 @@ class ConversationEngine(
 
     /** 当前是否正在对话（供点击做推一下说话/打断切换） */
     fun isBusy(): Boolean = _state.value != PetState.IDLE
+
+    /** 对话历史快照（PetTextWindow「对话」页展示/导出） */
+    fun historySnapshot(): List<Turn> = history.toList()
 
     /** 开始一轮对话：持续录音直到用户停止说话。 */
     /**

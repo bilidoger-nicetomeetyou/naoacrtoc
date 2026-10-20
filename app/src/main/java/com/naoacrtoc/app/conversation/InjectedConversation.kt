@@ -1,5 +1,6 @@
 package com.naoacrtoc.app.conversation
 
+import com.naoacrtoc.app.settings.Prefs
 import com.naoacrtoc.app.speech.ModelInstaller
 import android.content.Context
 import com.naoacrtoc.app.audio.VoicePlayer
@@ -51,8 +52,10 @@ class InjectedConversation(
         try {
             _state.value = "LOADING"
             val asr = SherpaAsrEngine().also { it.load(asrDir) }
-            val vits = SherpaVitsTtsEngine().also { it.load(ttsDir) }
-            val llm = LlamaLlmPort(llmDir).also { it.ensureLoaded() }
+            val vits = SherpaVitsTtsEngine()
+            vits.attach(context)
+            vits.load(ttsDir)
+            val llm = LlamaLlmPort(llmDir, ggufOverride = Prefs.selectedModelFile(context)).also { it.ensureLoaded() }
             val player = VoicePlayer()
             val prompt = PetPromptBuilder(style = ModelInstaller.PROMPT_STYLE, noThink = ModelInstaller.NO_THINK)
             // 预热：把 system prompt 的 KV 填好，让**第一轮**也吃到前缀缓存
