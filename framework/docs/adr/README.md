@@ -38,6 +38,7 @@
 | ADR-010 | 记忆/上下文持久化策略 | PROJECT-004 前 |
 | ADR-011 | 宠物动画资产格式（序列帧/Lottie/程序化） | PROJECT-003 前 |
 | ADR-012 | 预留给现有编号 | — |
+| [ADR-013](ADR-013-模型随包分发与自解压自愈.md) | 模型随 APK 分发与自解压自愈（追溯补写） | ACCEPTED（追溯） |
 | [ADR-014](ADR-014-llamacpp-b11681-gemma4.md) | llama.cpp b6999→b11681（gemma4 运行时） | 2026-10-20 ACCEPTED，见文档 |
 
 ## 通用约定
