@@ -53,7 +53,7 @@ class InjectedConversation(
             val vits = SherpaVitsTtsEngine().also { it.load(ttsDir) }
             val llm = LlamaLlmPort(llmDir).also { it.ensureLoaded() }
             val player = VoicePlayer()
-            val prompt = PetPromptBuilder()
+            val prompt = PetPromptBuilder(noThink = true)
             // 预热：把 system prompt 的 KV 填好，让**第一轮**也吃到前缀缓存
             llm.warmUp(prompt)
 

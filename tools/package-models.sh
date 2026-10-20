@@ -34,8 +34,8 @@ for f in models/asr/zh/*; do
   copy "$f" "asr/zh/$(basename "$f")"
 done
 
-# LLM
-copy models/llm/qwen2.5-0.5b-instruct-q4_k_m.gguf "llm/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+# LLM：Qwen3-0.6B Q4_K_M（378MB，R-LLM-01 选型，2026-10 真机 bench）
+copy models/llm/Qwen3-0.6B-Q4_K_M.gguf "llm/Qwen3-0.6B-Q4_K_M.gguf"
 
 # TTS VITS aishell3
 for f in models/tts/vits-aishell3/*; do

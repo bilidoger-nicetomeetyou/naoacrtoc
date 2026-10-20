@@ -1,5 +1,6 @@
 package com.naoacrtoc.app.llm
 
+import com.naoacrtoc.app.speech.ModelInstaller
 import com.naoacrtoc.core.pipeline.AsyncText
 import com.naoacrtoc.core.pipeline.LlmPort
 import com.naoacrtoc.core.pipeline.PromptBuilder
@@ -29,8 +30,58 @@ class LlamaLlmPort(
     private val modelDir: File,
     private val nCtx: Int = 2048,
     private val nThreads: Int = 4,          // 实测拐点，见 ADR-010 / F-10
-    private val ggufName: String = "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+    private val ggufName: String = ModelInstaller.LLM_GGUF,
 ) : LlmPort {
+
+    /**
+     * Qwen3 思考块剥离器（R-LLM-01）。
+     *
+     * /no_think 软开关已让模型直接给最终答案，但输出流里仍固定残留
+     * 一个空思考标记对（think 标记以整 token 输出，无正文）。
+     * 标记进入 TTS 句队列会污染断句，必须剥掉。
+     *
+     * 状态机：初始 inThink=true（Qwen3 必然先产出闭合标记）；遇闭合后
+     * 透传；再遇开启标记（极罕见，防御）重新进入丢弃态。
+     * 非 Qwen3 模型（qwen2.5 archive 版）不启用，行为与旧版一致。
+     */
+    private class ThinkStripper {
+        private var inThink = true
+
+        fun feed(piece: String): String {
+            val out = StringBuilder()
+            var idx = 0
+            while (idx < piece.length) {
+                if (inThink) {
+                    val c = piece.indexOf(THINK_CLOSE, idx)
+                    if (c < 0) return out.toString()
+                    idx = c + THINK_CLOSE.length
+                    inThink = false
+                } else {
+                    val o = piece.indexOf(THINK_OPEN, idx)
+                    if (o < 0) {
+                        out.append(piece, idx, piece.length)
+                        idx = piece.length
+                    } else {
+                        out.append(piece, idx, o)
+                        idx = o + THINK_OPEN.length
+                        inThink = true
+                    }
+                }
+            }
+            return out.toString()
+        }
+
+        private companion object {
+            // 实测（logcat 码点核对 U+003C/74/68/69/6E/6B/3E）：
+            // Qwen3 标记即普通 ASCII <think> / </think>，且均为单 token 整块出现，
+            // 不会跨 piece 撕裂（bench 六问流式实证）。
+            const val THINK_OPEN = "<think>"
+            const val THINK_CLOSE = "</think>"
+        }
+    }
+
+    private val thinkStripper: ThinkStripper? =
+        if (ggufName.startsWith("Qwen3")) ThinkStripper() else null
 
     private val bridge = LlamaBridge()
     private var loaded = false
@@ -105,8 +156,13 @@ class LlamaLlmPort(
                                 temperature = if (retry) 0.0f else FIRST_PASS_TEMP,
                                 onToken = { piece ->
                                     if (abortFlag) return@generate
-                                    sb.append(piece)
-                                    ch.trySend(piece)
+                                    // Qwen3：/no_think 下仍会产出（空）思考标记，
+                                    // 绝不能入 TTS 句队列。
+                                    val view = if (thinkStripper != null) thinkStripper!!.feed(piece) else piece
+                                    if (view.isNotEmpty()) {
+                                        sb.append(view)
+                                        ch.trySend(view)
+                                    }
                                 },
                             )
                             if (sb.isNotBlank() || attempt >= 3 || abortFlag) break
@@ -143,7 +199,10 @@ class LlamaLlmPort(
             val ch = Channel<String>(Channel.BUFFERED)
             val job = CoroutineScope(Dispatchers.IO).launch {
                 bridge.generate(maxTokens = MAX_TOKENS, temperature = 0.7f) { piece ->
-                    if (!abortFlag) ch.trySend(piece)
+                    if (!abortFlag) {
+                        val view = if (thinkStripper != null) thinkStripper!!.feed(piece) else piece
+                        if (view.isNotEmpty()) ch.trySend(view)
+                    }
                 }
                 ch.close()
             }

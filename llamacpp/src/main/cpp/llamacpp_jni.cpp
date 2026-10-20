@@ -361,6 +361,59 @@ Java_com_naoacrtoc_llamacpp_LlamaBridge_nativeTokenCount(JNIEnv *env, jclass, jl
 
 // 把 pending token 文本投递给 Kotlin（需 attach 当前线程）
 namespace {
+
+/**
+ * 把 token 文本转成 JNI 可安全接受的 Modified UTF-8。
+ *
+ * 背景（R-LLM-01 实测）：LFM2 的 byte-level 分词会出现非法 UTF-8/含 NUL
+ * 的 piece，`NewStringUTF` 直接 abort 整个进程（SIGABRT, "input is not
+ * valid Modified UTF-8"）。Qwen 系输出 emoji（4 字节 UTF-8，补充平面）时
+ * 同样必崩 —— 生产风险，必须消毒：
+ *   - 非法字节序列 / NUL → U+FFFD
+ *   - 4 字节 UTF-8 → 代理对各自 3 字节编码（MUTF-8/CESU-8 合法形态）
+ */
+std::string to_mutf8(const std::string &in) {
+    static const char REPL[3] = {(char)0xEF, (char)0xBF, (char)0xBD};
+    std::string out;
+    out.reserve(in.size() + 8);
+    for (size_t i = 0; i < in.size();) {
+        unsigned char c = (unsigned char)in[i];
+        if (c == 0x00) { out.append(REPL, 3); i++; continue; }          // NUL
+        if (c < 0x80) { out += (char)c; i++; continue; }                // ASCII
+        int need = 0;
+        if ((c & 0xE0) == 0xC0) need = 1;
+        else if ((c & 0xF0) == 0xE0) need = 2;
+        else if ((c & 0xF8) == 0xF0) need = 3;
+        else { out.append(REPL, 3); i++; continue; }                    // 游离 continuation/lead
+        bool ok = (i + need < in.size());
+        if (ok) {
+            for (int k = 1; k <= need; k++) {
+                if (((unsigned char)in[i + k] & 0xC0) != 0x80) { ok = false; break; }
+            }
+        }
+        if (!ok) { out.append(REPL, 3); i++; continue; }
+        if (need <= 2) {
+            out.append(in, i, (size_t)need + 1);
+        } else {
+            // 4 字节 → CESU-8 代理对
+            const uint32_t cp = ((uint32_t)(in[i] & 0x07) << 18) |
+                                ((uint32_t)(in[i+1] & 0x3F) << 12) |
+                                ((uint32_t)(in[i+2] & 0x3F) << 6) |
+                                (uint32_t)(in[i+3] & 0x3F);
+            const uint32_t hi = 0xD800u + (cp >> 10);
+            const uint32_t lo = 0xDC00u + (cp & 0x3FF);
+            out += (char)(0xE0 | (hi >> 12));
+            out += (char)(0x80 | ((hi >> 6) & 0x3F));
+            out += (char)(0x80 | (hi & 0x3F));
+            out += (char)(0xE0 | (lo >> 12));
+            out += (char)(0x80 | ((lo >> 6) & 0x3F));
+            out += (char)(0x80 | (lo & 0x3F));
+        }
+        i += (size_t)need + 1;
+    }
+    return out;
+}
+
 void dispatch_tokens(Session *s) {
     if (!g_vm || !g_token_callback || !g_on_token) return;
     JNIEnv *env = nullptr;
@@ -372,7 +425,7 @@ void dispatch_tokens(Session *s) {
     {
         std::lock_guard<std::mutex> lock(s->mu);
         for (const auto &t : s->pending) {
-            jstring js = env->NewStringUTF(t.c_str());
+            jstring js = env->NewStringUTF(to_mutf8(t).c_str());
             env->CallVoidMethod(g_token_callback, g_on_token, js);
             env->DeleteLocalRef(js);
         }

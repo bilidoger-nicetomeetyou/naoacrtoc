@@ -111,7 +111,7 @@ object PetLoop {
             asr = SherpaAsrEngine().also { it.load(asrDir) }
             vits = SherpaVitsTtsEngine().also { it.load(ttsDir) }
             llm = LlamaLlmPort(llmDir).also { it.ensureLoaded() }
-            val prompt = PetPromptBuilder()
+            val prompt = PetPromptBuilder(noThink = true)
             // 预热：与生产路径保持一致（PetService.init 也调 warmUp）。
             // 不预热的话首轮 prefill 是 2624ms，首音频直接冲到 5.3s。
             llm?.warmUp(prompt)

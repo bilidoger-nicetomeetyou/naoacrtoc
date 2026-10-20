@@ -61,8 +61,10 @@ asr)
   ms_get "$R" bbpe.model        models/asr/zh/bbpe.model
   ;;
 llm)
-  ms_get Qwen/Qwen2.5-0.5B-Instruct-GGUF qwen2.5-0.5b-instruct-q4_k_m.gguf \
-         models/llm/qwen2.5-0.5b-instruct-q4_k_m.gguf
+  # Qwen3-0.6B Q4_K_M（R-LLM-01 选型；unsloth 量化仓，ModelScope 直达）。
+  # 旧 qwen2.5-0.5b 已 archive 到 models/llm/archive/。
+  ms_get unsloth/Qwen3-0.6B-GGUF Qwen3-0.6B-Q4_K_M.gguf \
+         models/llm/Qwen3-0.6B-Q4_K_M.gguf
   ;;
 all) for g in runtime asr llm tts-vits tts-int8 tts; do echo "===== $g ====="; bash tools/fetch-models.sh "$g"; done ;;
 esac

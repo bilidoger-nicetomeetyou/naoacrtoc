@@ -13,11 +13,32 @@ import com.naoacrtoc.core.util.AppLog
 class PetPromptBuilder(
     private val persona: String = DEFAULT_PERSONA,
     private val maxHistoryTurns: Int = 4,
+    /**
+     * Qwen3 思考关闭（R-LLM-01）：在 system 尾挂官方软开关 " /no_think"。
+     * 实测：空闭合块注入无效（think 照跑、96 token 预算被思考吃穿）；
+     * 软开关方案六问全直答、生成 40.7 字符/s。qwen2.5 上此开关 tokenizer
+     * 会切成普通字符（无副作用），故仅在使用 Qwen3 系模型时为 true。
+     */
+    private val noThink: Boolean = false,
 ) : PromptBuilder {
 
     override fun build(userText: String, history: List<Turn>): String {
         val sb = StringBuilder()
-        sb.append("<|im_start|>system\n").append(persona).append("<|im_end|>\n")
+        sb.append("<|im_start|>system\n")
+            .append(if (noThink) persona + " /no_think" else persona)
+            .append("<|im_end|>\n")
+
+        // 用户段在最前端钳制（R-LLM-01b）：此前 LlamaLlmPort 对**整条 prompt**
+        // takeLast(300)，超长时把 system 人格与 <|im_start|> 模板标记一起切掉，
+        // prefill 输入变成残缺模板（389→300 实证那轮回复即退化）。
+        // 在 builder 层先钳用户段，保住模板完整性；port 层 takeLast 退化为
+        // 永不触发的最后防线（native abort 防护）。
+        val clamped = if (userText.length > USER_CLAMP_CHARS) {
+            AppLog.i("PetPrompt", "用户段 ${userText.length} 字符钳制至 $USER_CLAMP_CHARS")
+            userText.take(USER_CLAMP_CHARS)
+        } else {
+            userText
+        }
 
         // 只带最近 N 轮，避免上下文膨胀挤占 n_ctx（移动端预算有限）
         val recent = history.takeLast(maxHistoryTurns * 2)
@@ -30,12 +51,21 @@ class PetPromptBuilder(
             }
         }
 
-        sb.append("<|im_start|>user\n").append(userText).append("<|im_end|>\n")
+        sb.append("<|im_start|>user\n").append(clamped).append("<|im_end|>\n")
         sb.append("<|im_start|>assistant\n")
         return sb.toString()
     }
 
     companion object {
+        /**
+         * 用户输入钳制长度（R-LLM-01b）。
+         *
+         * CJK 下 ≈1 字符/token：200 字符 ≈ 200 token，加上 system(~60)、
+         * 4 轮历史(~320)、固定模板开销，总 prefill ≈ 600 token，
+         * 留足 n_ctx(2048) 的生成余量，native 侧永远不会触发截断防线。
+         */
+        const val USER_CLAMP_CHARS = 200
+
         /**
          * 人格要点：
          *  - 短。0.5B 模型的长指令遵循能力很差

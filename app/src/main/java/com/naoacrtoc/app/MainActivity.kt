@@ -252,6 +252,12 @@ class MainActivity : ComponentActivity() {
             lifecycleScope.launch { com.naoacrtoc.app.speech.KvProbe.run(applicationContext) }
         }
 
+        // 仅 Debug 构建：LLM 候选基准（候选 GGUF 先 adb push 到 files/llmbench/）
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez llmbench true
+        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("llmbench", false) == true) {
+            lifecycleScope.launch { com.naoacrtoc.app.llm.LlmBench.run(applicationContext) }
+        }
+
         // 仅 Debug 构建：悬浮窗生命周期压力测试（复现「点几下 → 黑屏」）
         // 仅 Debug 构建：VAD 时序诊断（验证录音能否正确切分）
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez vadtiming true

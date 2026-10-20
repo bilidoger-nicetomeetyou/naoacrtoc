@@ -200,3 +200,14 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - 回环 ASR 逐字 PASS；PM-clear 权限自愈链真机通过（b102b3d）。
 # - 已知残留：远场故事音连续大声叙述仍可能触发 VAD（物理局限），
 #   ASR 空结果兜底仍在；Silero 概率时间线探针 --ez vadab 保留取证能力。
+# 2026-10-20 BUILD/LLM LLM 换型会话（R-LLM-01）
+# - 用户反馈体验差 → 真机 bench 五候选：Qwen3-0.6B-Q4_K_M(378MB) 完胜
+#   （40.7字符/s、贴人格、载0.85s），替换 qwen2.5-0.5b（归档 archive/）。
+# - 生产缺陷双修：JNI NewStringUTF 对 token/emoji 必崩 → to_mutf8() 消毒层；
+#   prompt 整体截断切模板 → PetPromptBuilder 用户段钳制 200 字符。
+# - Qwen3 /no_think 软开关实证（system 尾挂）；ThinkStripper 剥残留空标记。
+# - LFM2 双候选弃（第2问必 prefill err=4 + 1.2B prefill 5.5s）；
+#   Llama-3.2-1B 弃（胡话 + 10.7字符/s 最慢）。
+# - embeddinggemma-2：向量模型（gemma-embedding2/gemma4），无法替代聊天 LLM，
+#   且 vendored b6999 无此架构 —— 判定不集成，场景（语义记忆/意图/音频指纹）留档。
+# - G-10 复跑 6/6 PASS：firstAudio 2320→1960ms，回答「小猫咪叫"咪咪"。」。

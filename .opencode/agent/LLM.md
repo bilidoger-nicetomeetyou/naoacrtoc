@@ -163,3 +163,46 @@ llama.cpp 在 native 层断言失败 —— **没有异常、没有返回值，�
 
 **教训**：凡是「native 层可能断言失败」的地方，都必须在 Java 侧
 做长度/范围边界检查 —— native 崩溃是进程级的，Java 完全无法恢复。
+
+## ⚠ NewStringUTF 对 LLM token 必崩（MUTF-8 陷阱，2026-10-20 实测）
+
+**现象**：LFM2 候选模型 bench 到第 2 问，**整个进程 SIGABRT**：
+```
+Abort message: 'JNI DETECTED ERROR IN APPLICATION:
+input is not valid Modified UTF-8: illegal continuation byte 0'
+```
+`llamacpp_jni.cpp::dispatch_tokens` 把 token 原始字节直接 `NewStringUTF`。
+JNI 要求 Modified UTF-8：byte-level 分词模型（LFM2）的 token、以及**任何模型
+输出 emoji（4 字节 UTF-8）**都是非法的 MUTF-8 —— 生产 qwen2.5 一直在裸奔。
+
+**修复**：JNI 侧 `to_mutf8()` 消毒（非法序列/NUL → U+FFFD；补充平面
+→ CESU-8 代理对编码），`dispatch_tokens` 与 `generate()` 返回值双处生效。
+**规则**：凡 llama token → JVM 字符串，必过该消毒层。
+
+## Qwen3-0.6B 选型实证（R-LLM-01，同机同栈 bench）
+
+| 候选 | 载入 | prefill | 生成 | 质量 | 结论 |
+|---|---|---|---|---|---|
+| Qwen3-0.6B-Q4_K_M 378MB | 846ms | 热轮 ~500ms | **40.7字符/s** | 贴人格、自然短句、6问全直答 | **采用** |
+| Qwen3-0.6B-Q8_0 609MB | 1.7s | ~450ms | 30.5字符/s | 同级、偶带舞台括号 | 备胎 |
+| Llama-3.2-1B-IQ4_XS | 1.8s | 981ms | 10.7字符/s | 「你知道我想象你是好人吗」级胡话 | 弃 |
+| LFM2-1.2B / 350M Q8 | 0.4s | 1.8~5.5s | — | 第2问必 prefill err=4 | 弃 |
+
+- **/no_think 是官方软开关**：挂在 system 尾（`PET_PROMPT + " /no_think"`）。
+  空另类注入（assistant 段后补空闭合块）**无效**——think 照跑，96 token
+  预算全被思考吃掉，多问无最终答案。
+- 关掉后输出仍固定**残留一个空思考标记对**（开/闭标记夹空正文），LlamaPort
+  `ThinkStripper` 状态机在 token 层剥除（标记是 Qwen3 单 token，无跨片撕裂）。
+- 探针：`--ez llmbench true`（LlmBench.kt，候选 adb push 到 files/llmbench/）。
+- 设备内存观感：Q8 native ~1.4GB 级、Q4 ~0.98GB 级；Q4 在 RAM/速度/质量
+  三轴最优，比旧 qwen2.5-0.5b(468MB) 还小 90MB。
+
+## embeddinggemma-2 判定（2026-10-20）
+
+`general.architecture = "gemma-embedding2"`（GGUF 头 4MB Range 实证），
+tokenizer.ggml.model = "gemma4"，text 骨干 271M，Apache-2.0。
+- 它是**向量模型**，不做自回归生成，物理上不能替代聊天 LLM；
+- vendored llama.cpp b6999 仅 GEMMA/GEMMA2/GEMMA3/GEMMA3N —— **加载不进**；
+  集成需 llama.cpp 升级 + fork + ADR + JNI embed/pooling API。
+- 可用场景（未来）：语义记忆检索、意图路由、音频事件指纹。hf-mirror
+  2026-10 已恢复可达（官方仓 safetensors 1420MB；unsloth/ggml-org 有 GGUF）。
