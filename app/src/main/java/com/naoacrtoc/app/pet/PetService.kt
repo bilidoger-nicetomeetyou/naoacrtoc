@@ -5,8 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.os.Build
@@ -72,6 +74,9 @@ class PetService : LifecycleService() {
     /** 预加载任务（幂等，避免重复加载 730MB 模型） */
     private var preloadJob: Job? = null
 
+    /** Debug 重放通道：动态注册的 ACTION_DEBUG_REPLAY 广播接收器（onCreate 注册/销毁注销） */
+    private var debugReplayReceiver: BroadcastReceiver? = null
+
     /** 预热只做一次（AtomicBoolean：两个调用方都可能触发预热） */
     private val warmupDone = java.util.concurrent.atomic.AtomicBoolean(false)
 
@@ -87,6 +92,26 @@ class PetService : LifecycleService() {
         super.onCreate()
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         createNotificationChannel()
+        // Debug 重放通道（ADR 挂账清理）：动态注册 receiver，`am broadcast -a
+        // com.naoacrtoc.action.REPLAY` 直达（结束 -a/-n 混用歧义）。服务存活
+        // 才有会话可听——广播在服务死时是 no-op，与「启动不发送」语义一致。
+        // 旧的 onStartCommand 分支保留（-n startservice 触发仍有效）。
+        if (com.naoacrtoc.app.BuildConfig.DEBUG) {
+            debugReplayReceiver = object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context, i: Intent?) {
+                    if (i?.action != ACTION_DEBUG_REPLAY) return
+                    val pending = goAsync()
+                    convScope.launch {
+                        try {
+                            com.naoacrtoc.app.speech.VadProbe.replayWav(applicationContext, "inject/loopback.wav")
+                        } finally {
+                            pending.finish()
+                        }
+                    }
+                }
+            }
+            registerReceiver(debugReplayReceiver, IntentFilter(ACTION_DEBUG_REPLAY))
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -498,6 +523,8 @@ class PetService : LifecycleService() {
         isForeground = false
         isRunning.value = false
         convScope.cancel()
+        debugReplayReceiver?.let { runCatching { unregisterReceiver(it) } }
+        debugReplayReceiver = null
         conversation?.release()
         conversation = null
         removePetWindow()

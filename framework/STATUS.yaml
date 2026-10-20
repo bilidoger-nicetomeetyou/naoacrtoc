@@ -227,3 +227,6 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   ADR-014 记录延迟权衡；gen 大核亲和后 2.2→5.2 字符/s，f0 挂接 mask=4,5,6,7）
 # - 质量实证：六问全对题、语感自然「我叫咪咪。 你好呀。」；E2B gen 4.5字符/s
 #   vs Qwen3 40.7（质量优先，用户裁定）
+# - ACTION_DEBUG_REPLAY 通道修复：PetService 动态注册 receiver，
+#   `am broadcast -a com.naoacrtoc.action.REPLAY` 直达（服务存活即通、死时 no-op=
+#   「启动不发送」语义）；vadab 同步产出 inject/loopback.wav fixture（B 段 2.9s）

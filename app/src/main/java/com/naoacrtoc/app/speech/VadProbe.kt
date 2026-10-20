@@ -134,6 +134,21 @@ object VadProbe {
                 )
                 AppLog.i(TAG, "已保存 ${out.absolutePath}")
             }
+            // 同步产出 replay fixture（tPlay..tPlayEnd 的受控人声段）：
+            // DebugReplayReceiver 重放它，声学上等价「用户开口」。
+            runCatching {
+                val totalMsInt = (pcm.size * 1000L / SR).toInt()
+                val a = (tPlay - 200).coerceAtLeast(0L)        // 提前兜录 VAD 上升沿
+                val b = (tPlayEnd + 300).coerceIn(a, totalMsInt.toLong())
+                val i0 = (a * SR / 1000).toInt().coerceAtMost(pcm.size)
+                val i1 = (b * SR / 1000).toInt().coerceAtMost(pcm.size)
+                if (i1 > i0) {
+                    val out2 = File(root, "inject/loopback.wav")
+                    out2.parentFile?.mkdirs()
+                    out2.writeBytes(wav16(pcm, i0, i1))
+                    AppLog.i(TAG, "已保存 loopback fixture ${out2.absolutePath}")
+                }
+            }
 
             // ---------- 4) 三套判别 A/B ----------
             val phaseA = "[$tPlay/0–${tPlay}ms 环境故事]"
@@ -330,6 +345,24 @@ object VadProbe {
             out[i] = ((src[i0] * (1 - frac) + src[i1] * frac)).toInt().toShort()
         }
         return out
+    }
+
+    /** 标准 44 字节 WAV 头（16kHz/mono/16bit）+ [i0,i1) 样本段——replayWav 读取端期待此布局 */
+    private fun wav16(pcm: ShortArray, i0: Int, i1: Int): ByteArray {
+        val n = i1 - i0
+        val body = ByteArray(n * 2)
+        java.nio.ByteBuffer.wrap(body).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            .asShortBuffer().put(pcm, i0, n)
+        val dataLen = n * 2
+        val h = java.io.ByteArrayOutputStream(44)
+        fun s16(v: Int) { h.write(v and 0xFF); h.write((v shr 8) and 0xFF) }
+        fun s32(v: Int) { s16(v and 0xFFFF); s16((v shr 16) and 0xFFFF) }
+        h.write("RIFF".toByteArray(Charsets.US_ASCII)); s32(36 + dataLen)
+        h.write("WAVE".toByteArray(Charsets.US_ASCII))
+        h.write("fmt ".toByteArray(Charsets.US_ASCII)); s32(16); s16(1); s16(1)
+        s32(SR); s32(SR * 2); s16(2); s16(16)
+        h.write("data".toByteArray(Charsets.US_ASCII)); s32(dataLen)
+        return h.toByteArray() + body
     }
 
     private fun peakOf(p: ShortArray): Int {
