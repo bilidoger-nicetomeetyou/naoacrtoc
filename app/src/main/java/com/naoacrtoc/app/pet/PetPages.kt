@@ -18,6 +18,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.naoacrtoc.app.conversation.ChatArchive
+import com.naoacrtoc.app.conversation.ChatEntry
 import com.naoacrtoc.app.conversation.ConversationEngine
 import com.naoacrtoc.app.settings.Prefs
 import com.naoacrtoc.core.util.AppLog
@@ -61,6 +62,12 @@ class PetPages(
     private var chatBody: TextView? = null
     private var modelListWrap: LinearLayout? = null
     private var modelLabel: TextView? = null
+    private var overlayPermText: TextView? = null
+    private var micPermText: TextView? = null
+    private var chatListWrap: LinearLayout? = null
+    private var chatScroll: ScrollView? = null
+    private var chatInput: EditText? = null
+    private var chatSig: String? = null
     private var ticker: Handler? = null
     private var tickJob: Runnable? = null
 
@@ -123,6 +130,7 @@ class PetPages(
         val job = object : Runnable {
             override fun run() {
                 refreshChat()
+                refreshPerm()
                 modelLabel?.text = "当前模型：${currentModelLabel()}"
                 h.postDelayed(this, 2000)
             }
@@ -131,8 +139,8 @@ class PetPages(
         h.postDelayed(job, 2000)
     }
 
-    /** tab 切换（浏览器语义）：高亮当前 cell，内容区只显示对应页 */
-    private fun selectPage(idx: Int) {
+    /** tab 切换（浏览器语义）：高亮当前 cell，内容区只显示对应页（公开：主界面/服务可切） */
+    fun selectPage(idx: Int) {
         selectedPage = idx
         for ((i, cell) in tabCells) {
             val sel = i == idx
@@ -153,6 +161,40 @@ class PetPages(
 
     private fun buildSettingsPage(c: Context): LinearLayout {
         val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+
+        // R-UI-4：权限检测移到设置标签页（原主界面 Compose 卡片已删）
+        col.addView(sectionTitle(c, "── 设置 · 权限状态 ──"))
+        val overlayT = TextView(c).apply { setTextColor(Color.LTGRAY); textSize = 12f }
+        overlayPermText = overlayT
+        col.addView(overlayT)
+        col.addView(Button(c).apply {
+            text = "悬浮窗权限 · 去系统设置授权"
+            setOnClickListener {
+                runCatching {
+                    c.startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:${c.packageName}"),
+                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }.onFailure { toast(c, "打开系统设置失败：${it.message}") }
+            }
+        })
+        val micT = TextView(c).apply { setTextColor(Color.LTGRAY); textSize = 12f }
+        micPermText = micT
+        col.addView(micT)
+        col.addView(Button(c).apply {
+            text = "麦克风权限 · 授予"
+            setOnClickListener {
+                val act = activity
+                if (act == null) toast(c, "需在主界面里点击（Activity 上下文）")
+                else androidx.core.app.ActivityCompat.requestPermissions(
+                    act, arrayOf(android.Manifest.permission.RECORD_AUDIO), 4103,
+                )
+            }
+        })
+        refreshPerm()
+
         col.addView(sectionTitle(c, "── 设置 · 模型加载 ──"))
         val label = TextView(c).apply { setTextColor(Color.LTGRAY); textSize = 12f }
         modelLabel = label
@@ -168,41 +210,8 @@ class PetPages(
         })
 
         col.addView(Button(c).apply {
-            // ADR-015：主路径「文件浏览」零授权可用；此按钮只是让 Download/Models
-            // 自动便捷列表可见（机会性），不强制。
-            text = "授权后自动列出 Download/Models（可选，文件浏览无需授权）"
-            setOnClickListener {
-                if (android.os.Build.VERSION.SDK_INT >= 30) {
-                    val i = Intent(
-                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                        Uri.parse("package:${c.packageName}"),
-                    )
-                    runCatching { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                        .onFailure {
-                            runCatching {
-                                c.startActivity(
-                                    Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                            }
-                        }
-                } else {
-                    val act = activity
-                    if (act != null) {
-                        androidx.core.app.ActivityCompat.requestPermissions(
-                            act,
-                            arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE),
-                            4100,
-                        )
-                    } else {
-                        toast(c, "权限请求需主界面（Activity）上下文")
-                    }
-                }
-            }
-        })
-
-        col.addView(Button(c).apply {
-            // 用户拍板：手动加载要弹**系统文件浏览界面**（SAF DocumentsUI）自己挑，
-            // 不只是预设目录列表；EXTRA_INITIAL_URI 直达 Download/Models。
+            // 用户拍板（R-UI-5）：删除「授权后自动列出 Download/Models…」按钮，
+            // 只保留零授权主路径（浏览文件选择模型）+ 授权后的机会性列表
             text = "浏览文件选择模型…（系统文件管理器）"
             setOnClickListener {
                 val act = activity
@@ -303,21 +312,60 @@ class PetPages(
         return if (name.isNullOrBlank()) "内置随包（LFM2.5-230M）" else name
     }
 
-    // ================= 对话页 =================
+    // ================= 对话页（R-UI-6/7/8：微信式气泡聊天） =================
 
     private fun buildChatPage(c: Context): LinearLayout {
         val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-        col.addView(sectionTitle(c, "── 对话 · 历史 ──"))
-        val body = TextView(c).apply { setTextColor(Color.WHITE); textSize = 12f }
-        chatBody = body
-        col.addView(
-            ScrollView(c).apply { addView(body) },
-            LinearLayout.LayoutParams(MATCH, dip(c, 190)),
+
+        val scroll = ScrollView(c)
+        val wrap = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dip(c, 4), 0, dip(c, 4))
+        }
+        scroll.addView(wrap)
+        chatScroll = scroll
+        chatListWrap = wrap
+        col.addView(scroll, LinearLayout.LayoutParams(MATCH, dip(c, 300)))
+
+        // 输入行：文字（EditText+发送）/ 语音（复用引擎点击说话链路，VAD 自动判说完）
+        val row = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dip(c, 6), 0, 0)
+        }
+        val input = EditText(c).apply {
+            setHint("输入消息…")
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY)
+            setSingleLine(true)
+        }
+        chatInput = input
+        row.addView(
+            input,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
         )
-        col.addView(Button(c).apply {
-            text = "刷新历史"
-            setOnClickListener { refreshChat() }
-        })
+        row.addView(
+            Button(c).apply {
+                text = "语音"
+                setOnClickListener { voiceChat() }
+            },
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        row.addView(
+            Button(c).apply {
+                text = "发送"
+                setOnClickListener { sendChat() }
+            },
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        col.addView(row)
+
         col.addView(Button(c).apply {
             text = "保存文本到 Documents/naoacrtoc"
             setOnClickListener { saveHistory() }
@@ -326,23 +374,119 @@ class PetPages(
         return col
     }
 
-    private fun refreshChat() {
-        val h = engineRef()?.historySnapshot().orEmpty()
-        val text = if (h.isEmpty()) "（暂无历史；完成一次对话后点「刷新历史」）"
-        else h.joinToString("\n\n") { t ->
-            "${if (t.role == com.naoacrtoc.core.pipeline.Turn.Role.USER) "我" else "宠"}: ${t.text.trim()}"
+    private fun sendChat() {
+        val t = chatInput?.text?.toString()?.trim().orEmpty()
+        if (t.isEmpty()) return
+        val ok = engineRef()?.sayText(t) == true
+        if (ok) {
+            chatInput?.setText("")
+            refreshChat()
+        } else {
+            toast(context, "宠物正忙（录音/思考/说话中），稍后再发")
         }
-        chatBody?.text = text
+    }
+
+    private fun voiceChat() {
+        val e = engineRef()
+        if (e == null) {
+            toast(context, "引擎尚未就绪（等待桌宠预载）")
+            return
+        }
+        if (e.isBusy()) {
+            toast(context, "宠物正忙，稍后再说")
+            return
+        }
+        e.startListening()
+        toast(context, "说吧 —— 停顿后自动发送")
+        refreshChat()
+    }
+
+    private fun bubbleRow(e: ChatEntry, idx: Int): View {
+        val c = context
+        val user = e.role == com.naoacrtoc.core.pipeline.Turn.Role.USER
+        val row = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = if (user) Gravity.END else Gravity.START
+        }
+        val bubble = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(if (user) Color.rgb(149, 236, 105) else Color.rgb(58, 63, 75))
+                cornerRadius = dip(c, 14).toFloat()
+            }
+            setPadding(dip(c, 10), dip(c, 6), dip(c, 10), dip(c, 6))
+        }
+        bubble.addView(
+            TextView(c).apply {
+                text = e.text.trim()
+                setTextColor(if (user) Color.BLACK else Color.WHITE)
+                textSize = 13f
+            },
+        )
+        e.audio?.let {
+            bubble.addView(
+                TextView(c).apply {
+                    text = "▶ 语音 ${"%.1f".format(it.size / e.sr.toFloat())}s"
+                    setTextColor(if (user) Color.rgb(0, 90, 0) else Color.rgb(140, 190, 255))
+                    textSize = 12f
+                    setPadding(0, dip(c, 4), 0, 0)
+                    setOnClickListener {
+                        if (engineRef()?.replayChatAudio(idx) != true) {
+                            toast(c, "正忙，稍后再放")
+                        }
+                    }
+                },
+            )
+        }
+        row.addView(
+            bubble,
+            LinearLayout.LayoutParams(dip(c, 110), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(0, dip(c, 4), 0, dip(c, 4))
+            },
+        )
+        return row
+    }
+
+    private fun refreshChat() {
+        val list = engineRef()?.chatSnapshot().orEmpty()
+        val sig = list.joinToString("|") { "${it.role},${it.text.hashCode()},${it.audio != null}" } +
+            "#${list.size}"
+        if (sig == chatSig) return
+        chatSig = sig
+        val wrap = chatListWrap ?: return
+        wrap.removeAllViews()
+        if (list.isEmpty()) {
+            wrap.addView(TextView(context).apply {
+                text = "（还没有对话。输入/语音，或点桌宠说话，这里同步语音与文字）"
+                setTextColor(Color.GRAY); textSize = 12f
+                setPadding(0, dip(context, 8), 0, 0)
+            })
+        } else {
+            list.forEachIndexed { i, e -> wrap.addView(bubbleRow(e, i)) }
+        }
+        chatScroll?.post { chatScroll?.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun refreshPerm() {
+        val ov = Settings.canDrawOverlays(context)
+        overlayPermText?.text = "悬浮窗权限：${if (ov) "已授予" else "未授予"}"
+        val mic = androidx.core.content.ContextCompat.checkSelfPermission(
+            context, android.Manifest.permission.RECORD_AUDIO,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        micPermText?.text = "麦克风权限：${if (mic) "已授予" else "未授予"}"
     }
 
     private fun saveHistory() {
-        val h = engineRef()?.historySnapshot().orEmpty()
+        // 保存聊天页全量（50 条，比 LLM context 的 8 轮全，R-UI-7）
+        val h = engineRef()?.chatSnapshot().orEmpty()
         if (h.isEmpty()) {
             toast(context, "暂无历史可保存")
             return
         }
         val name = "chat_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".txt"
-        runCatching { ChatArchive.saveText(context, name, ChatArchive.render(h)) }
+        runCatching { ChatArchive.saveText(context, name, ChatArchive.render(h.map {
+            com.naoacrtoc.core.pipeline.Turn(it.role, it.text)
+        })) }
             .onSuccess { toast(context, "已保存：$it") }
             .onFailure {
                 AppLog.e("PetPages", "保存失败: $it")
@@ -353,6 +497,7 @@ class PetPages(
     // ================= 小件 =================
 
     fun refreshAll() {
+        refreshPerm()
         modelLabel?.text = "当前模型：${currentModelLabel()}"
         modelListWrap?.let { fillModelList(it) }
         refreshChat()

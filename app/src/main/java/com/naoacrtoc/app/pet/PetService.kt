@@ -58,6 +58,9 @@ class PetService : LifecycleService() {
     /** 是否已前台化。防止重复 startForeground 抛异常（ADR 见 onStartCommand） */
     private var isForeground = false
 
+    /** 主界面在前台时隐藏宠物浮层（聊天页按钮可点，避免浮层吃点击——UTF 布局实证）；退后台恢复 */
+    private var bubbleHidden = false
+
     /** 真实对话引擎（首次点击时懒初始化） */
     @Volatile
     private var conversation: ConversationEngine? = null
@@ -91,6 +94,7 @@ class PetService : LifecycleService() {
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         createNotificationChannel()
         // Debug 重放通道（ADR 挂账清理）：动态注册 receiver，`am broadcast -a
@@ -233,6 +237,19 @@ class PetService : LifecycleService() {
      *
      * @return true 表示窗口当前可用
      */
+    /** 浮层隐藏/恢复（主界面联动；未前台化或无窗时安全 no-op） */
+    private fun setBubbleHidden(hidden: Boolean) {
+        if (bubbleHidden == hidden) return
+        bubbleHidden = hidden
+        if (hidden) {
+            Log.i(TAG, "主界面前台 → 暂时收起宠物浮层（聊天页可点）")
+            removePetWindow()
+        } else {
+            Log.i(TAG, "主界面退后台 → 恢复宠物浮层")
+            runCatching { ensurePetWindow() }
+        }
+    }
+
     private fun ensurePetWindow(): Boolean {
         val wm = windowManager ?: return false
 
@@ -533,6 +550,7 @@ class PetService : LifecycleService() {
 
     override fun onDestroy() {
         isForeground = false
+        instance = null
         isRunning.value = false
         convScope.cancel()
         debugReplayReceiver?.let { runCatching { unregisterReceiver(it) } }
@@ -556,6 +574,15 @@ class PetService : LifecycleService() {
         @Volatile
         var sharedEngine: com.naoacrtoc.app.conversation.ConversationEngine? = null
             private set
+
+        /** 主界面可见性联动（PetService 实例句柄；null=服务未运行，隐藏调用为 no-op） */
+        @Volatile
+        private var instance: PetService? = null
+
+        /** MainActivity.onResume/onStop 调用：隐藏/恢复宠物浮层 */
+        fun setPetBubbleHidden(hidden: Boolean) {
+            instance?.setBubbleHidden(hidden)
+        }
 
         /** 供 UI 观察服务是否在运行（Compose 按钮据此禁用"开启"） */
         @Volatile

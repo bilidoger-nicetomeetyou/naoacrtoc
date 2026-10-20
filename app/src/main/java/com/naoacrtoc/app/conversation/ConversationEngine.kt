@@ -30,6 +30,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+/** 聊天页条目（微信式气泡；audio 非空时显示 ▶ 语音条可回放） */
+data class ChatEntry(
+    val role: Turn.Role,
+    val text: String,
+    /** 用户录音原声 / 宠物整句合成 PCM；null = 纯文字（无语音条） */
+    val audio: ShortArray?,
+    val sr: Int,
+    val ts: Long,
+)
+
 /**
  * 实时语音对话循环。
  *
@@ -100,6 +110,13 @@ class ConversationEngine(
     private val history = ArrayDeque<Turn>()
     private var sessionJob: Job? = null
 
+    /**
+     * 聊天页数据源（ADR-015 同期新增）：
+     * 比 [history] 多带**每轮音频**（用户录音 / 宠物整句合成 PCM），
+     * 供微信式对话页气泡回放。上限 50 条（与 LLM context 的 8 轮解耦）。
+     */
+    private val chatLog = ArrayDeque<ChatEntry>()
+
     /** 会话互斥锁：保证同一时刻只有一轮对话在跑（见 startListening 的崩溃说明） */
     private val sessionMutex = Mutex()
 
@@ -168,8 +185,40 @@ class ConversationEngine(
     /** 当前是否正在对话（供点击做推一下说话/打断切换） */
     fun isBusy(): Boolean = _state.value != PetState.IDLE
 
-    /** 对话历史快照（PetTextWindow「对话」页展示/导出） */
+    /** 对话历史快照（对话页展示/导出） */
     fun historySnapshot(): List<Turn> = history.toList()
+
+    /** 聊天页快照（含音频；气泡 + ▶ 回放用） */
+    fun chatSnapshot(): List<ChatEntry> = chatLog.toList()
+
+    /** 聊天页发送文本：忙（录音/思考/说话）时拒绝，返回 false 供 UI 提示 */
+    fun sayText(text: String): Boolean {
+        if (_state.value != PetState.IDLE) return false
+        startWithText(text)
+        return true
+    }
+
+    /**
+     * 回放某条聊天音频（气泡 ▶ 点击）。
+     * 忙时拒绝避免与在途会话抢锁；回放期间置 SPEAKING（桌宠同步张嘴），完回 IDLE。
+     */
+    fun replayChatAudio(index: Int): Boolean {
+        val entry = chatLog.getOrNull(index) ?: return false
+        val audio = entry.audio ?: return false
+        if (_state.value != PetState.IDLE) return false
+        scope.launch {
+            sessionMutex.withLock {
+                AppLog.i(TAG, "聊天回放 #${index} ${audio.size}样本@${entry.sr}（${"%.1f".format(audio.size / entry.sr.toFloat())}s）")
+                setState(PetState.SPEAKING)
+                player.requestFocus(context)
+                player.play(audio, entry.sr)
+                kotlinx.coroutines.delay(audio.size * 1000L / entry.sr)
+                player.stop()
+                setState(PetState.IDLE)
+            }
+        }
+        return true
+    }
 
     /** 开始一轮对话：持续录音直到用户停止说话。 */
     /**
@@ -222,6 +271,8 @@ class ConversationEngine(
             val text: String
             val recordedPcmSize: Int
             val recordedSpeechFrames: Int
+            // 用户录音原声（仅语音路径有）：聊天页用户气泡 ▶ 回放（R-UI-7）
+            var userPcm: ShortArray? = null
             if (injected != null) {
                 AppLog.i(TAG, "注入文本，跳过录音/ASR: [$injected]")
                 text = injected
@@ -353,6 +404,7 @@ class ConversationEngine(
             text = asrEngine.finish().trim()
             recordedPcmSize = pcm.size
             recordedSpeechFrames = speechFrames
+            userPcm = pcm
 
             // 能量 VAD 在本机无法区分人声与环境声（见 EnergyVad 类注释），
             // 因此**最终判据放在这里**：识别不出内容就立即回 IDLE，
@@ -385,11 +437,13 @@ class ConversationEngine(
             setState(PetState.THINKING)
             val sentences = Channel<String>(Channel.BUFFERED)
             val llmText = StringBuilder()
+            // 每句合成结果按序收集：回放 = 整段拼接（R-UI-7 语音同步）
+            val turnAudio = ArrayList<Pair<ShortArray, Int>>(16)
 
             val synthJob = scope.launch {
                 for (sentence in sentences) {
                     if (sentence.isBlank()) continue
-                    synthesizeAndPlay(ttsEngine, rawTts, sentence)
+                    synthesizeAndPlay(ttsEngine, rawTts, sentence)?.let { turnAudio.add(it) }
                 }
             }
 
@@ -416,6 +470,30 @@ class ConversationEngine(
             sentences.close()
             synthJob.join()
 
+            // —— 聊天页同步（R-UI-7）：文字与音频一并入 chatLog ——
+            val assistantAudio = run {
+                val sr = turnAudio.firstOrNull()?.second ?: 16000
+                if (turnAudio.isEmpty()) null
+                else ShortArray(turnAudio.sumOf { it.first.size }).also { out ->
+                    var off = 0
+                    for ((pcmA, _) in turnAudio) { pcmA.copyInto(out, off); off += pcmA.size }
+                } to sr
+            }
+            chatLog.addLast(
+                ChatEntry(
+                    Turn.Role.USER, text,
+                    userPcm?.takeIf { it.isNotEmpty() }, 16000,
+                    System.currentTimeMillis(),
+                ),
+            )
+            chatLog.addLast(
+                ChatEntry(
+                    Turn.Role.ASSISTANT, finalAnswer,
+                    assistantAudio?.first, assistantAudio?.second ?: 16000,
+                    System.currentTimeMillis(),
+                ),
+            )
+            while (chatLog.size > 50) chatLog.removeFirst()
 
             onAnswer(finalAnswer)
             history.addLast(Turn(Turn.Role.USER, text))
@@ -449,7 +527,7 @@ class ConversationEngine(
         engine: TtsEngine,
         raw: com.k2fsa.sherpa.onnx.OfflineTts?,
         sentence: String,
-    ) = withContext(Dispatchers.IO) {
+    ): Pair<ShortArray, Int>? = withContext(Dispatchers.IO) {
         setState(PetState.SPEAKING)
         // 播放前申请音频焦点
         player.requestFocus(context)
@@ -473,12 +551,13 @@ class ConversationEngine(
                 val merged = mergeShort(chunks)
                 if (merged.isEmpty()) {
                     AppLog.w(TAG, "TTS 返回空音频: [$sentence]")
-                    return@withContext
+                    return@withContext null
                 }
                 AppLog.i(TAG, "TTS 合成完成: ${merged.size}样本 @$outSr")
                 player.play(merged, outSr)
                 kotlinx.coroutines.delay(merged.size * 1000L / outSr)
                 player.stop()
+                merged to outSr
             } else {
                 val pcm = engine.synthesize(sentence, null)
                 val rawSr = sampleRateOf(engine)
@@ -487,9 +566,11 @@ class ConversationEngine(
                 player.play(up, outSr)
                 kotlinx.coroutines.delay(up.size * 1000L / outSr)
                 player.stop()
+                up to outSr
             }
         } catch (e: Throwable) {
             AppLog.e(TAG, "TTS 失败: ${e.message}")
+            null
         } finally {
             player.releaseFocus(context)
         }

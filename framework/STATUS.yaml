@@ -269,3 +269,22 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - 实证：零授权态（READ revoked 期间）SAF+procfd 全链可用（LFM2.5 TTS 双音频）；
 #   裸 fopen 失败实锤 → READ 仅留便捷列表，弹窗移除
 # - 默认态终验 G-10 6/6 PASS firstAudio=1673ms（基线最优带内）
+# ---- 会话 G：主界面改版 + 微信式聊天页（R-UI-1..8，用户指令） ----
+# - 主界面：标题一行化（naoacrtoc；副标题行删除）；右上角 开启宠物/关闭宠物 实时联动开关
+#   （isRunning 500ms 轮询；未授悬浮窗权限点击 → toast+自动跳设置页签）；旧卡片/双按钮/权限行删除
+# - 权限检测两项移入设置页签「权限状态」区（状态行 2s 自刷 + 去授权双按钮）
+# - 设置页删「授权后自动列出 Download/Models…」按钮（保留零授权 浏览文件选择模型 主线）
+# - 对话页重建（微信式）：气泡列表（用户右绿/宠物左灰 + ▶ 语音条可回放）+ 输入行（文字/语音/发送）
+#   + 保存改 chatSnapshot 全量（50 条）；引擎侧 ChatEntry(chatLog) 带每轮用户录音/整段回复音频
+# - pet 侧语音对话同步聊天页（chatSnapshot 2s 轮询回填 + 回放）；语音按钮复用引擎点击说话链路
+# - 主界面前台自动收起宠物浮层 / 退后台恢复（浮层吃点击实证缺陷修复：语音条/页签被浮层挡住）
+# - AndroidView 改 weight(1f)：修复 IME adjustResize 压窗时固定 430dp 截断输入行
+# - 真机全项实测：开关联动/权限区/选模型按钮/文字聊(hi→你好！)/语音条回放(聊天回放 46510样本 2.9s)/
+#   语音按钮 8s 静默超时无崩溃/保存 Documents/naoacrtoc 全量对话；浮层收起+恢复日志双向；
+#   G-10 复跑 6/6 PASS（默认 LFM 内置态）
+# - 缺陷登记（非本会话回归，A/B stash 实证 af67e7f 同样复现）：
+#   gemma-4-E2B + 预热后 <3s 即刻注入 → llama_decode err=4 inconsistent sequence positions
+#   （预热 4min 后手动注入同链成功）。归属 LLM 域（prefix-reuse/conv 架构面），开缺陷卡排期，
+#   临时规避=LFM 内置默认态不受影响（noPrefixReuse 旁路）
+# - AGENTS §4 白名单与代码现实冲突登记：gradlew gates 任务不存在（门禁实测以设备探针断言为准，
+#   待 ARCH 裁决补任务或修文档）

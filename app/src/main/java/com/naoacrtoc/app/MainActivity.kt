@@ -78,6 +78,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // 主界面前台：收起宠物浮层（聊天页/按钮可点；服务未运行时 no-op）
+        com.naoacrtoc.app.pet.PetService.setPetBubbleHidden(true)
         Log.i("MainActivity", "onResume serviceRunning=${PetService.isRunning.value}")
         // 服务已在跑 → 主界面不该再自动最小化（用户显式回主界面 = 想交互）
         // 从「悬浮窗权限」设置页返回时补启动（首次进入时还没权限）
@@ -100,6 +102,12 @@ class MainActivity : ComponentActivity() {
         if (overlayNow && !micNow && !PetService.isRunning.value) {
             ensureMicGranted()
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // 主界面退后台（HOME / finish / 切走）：恢复宠物浮层（服务未运行时 no-op）
+        com.naoacrtoc.app.pet.PetService.setPetBubbleHidden(false)
     }
 
     /**
@@ -387,8 +395,40 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize().padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Text("naoacrtoc 桌面宠物", style = MaterialTheme.typography.headlineSmall)
-                    Text("完全离线语音对话 · llama.cpp + sherpa-onnx")
+                    // R-UI-3：单行标题；R-UI-1/2：右上角 开启宠物/关闭宠物 实时开关
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("naoacrtoc", style = MaterialTheme.typography.headlineSmall)
+                        var petRunning by remember { mutableStateOf(PetService.isRunning.value) }
+                        LaunchedEffect(Unit) {
+                            while (true) {
+                                petRunning = PetService.isRunning.value
+                                kotlinx.coroutines.delay(500)
+                            }
+                        }
+                        Button(
+                            onClick = {
+                                if (petRunning) {
+                                    stopService(Intent(this@MainActivity, PetService::class.java))
+                                } else if (!Settings.canDrawOverlays(this@MainActivity)) {
+                                    android.widget.Toast.makeText(
+                                        this@MainActivity,
+                                        "先在 设置 标签页授予悬浮窗权限",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                    onPageHost?.selectPage(0)
+                                } else {
+                                    startService(Intent(this@MainActivity, PetService::class.java))
+                                }
+                            },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp),
+                        ) {
+                            Text(if (petRunning) "关闭宠物" else "开启宠物")
+                        }
+                    }
 
                     // 主界面标签页（用户拍板）：与悬浮窗共用 PetPages 组件；
                     // 历史来自 PetService.sharedEngine（服务预载后自动就绪）。
@@ -400,102 +440,11 @@ class MainActivity : ComponentActivity() {
                                 onPageHost = pp
                             }.build()
                         },
-                        modifier = Modifier.fillMaxWidth().height(430.dp),
+                        modifier = Modifier.fillMaxWidth().weight(1f),
                     )
                     DisposableEffect(Unit) { onDispose { onPageHost?.dispose(); onPageHost = null } }
-
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            PermissionRow(
-                                "悬浮窗权限", hasOverlay,
-                                "系统悬浮窗权限",
-                                onRequest = {
-                                    overlayLauncher.launch(
-                                        Intent(
-                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                            Uri.parse("package:$packageName"),
-                                        )
-                                    )
-                                },
-                            )
-                            PermissionRow(
-                                "麦克风权限", hasMic,
-                                "语音输入权限",
-                                onRequest = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) },
-                            )
-
-                            Spacer(Modifier.height(8.dp))
-
-                            // 注意：这两个按钮原来用 fillMaxSize()，各占满整个
-                            // 剩余空间并互相重叠，点哪都像点在「开启」上 ——
-                            // 连点会反复触发 startService，是崩溃重启循环的触发器之一。
-                            // 改为固定高度并让「停止」只在服务运行时可用。
-                            var petRunning by remember { mutableStateOf(false) }
-                            LaunchedEffect(Unit) {
-                                petRunning = PetService.isRunning.value
-                            }
-                            // 注意：点击处理已完全下沉到 PetService 自己
-                            // （handlePetTap → ConversationEngine）。
-                            // 这里**不再**注册任何点击回调 ——
-                            // Activity 可能长期存活而不销毁，注册的回调会
-                            // 变成「吃掉点击的空壳」，导致点了没反应（实测踩过）。
-
-                            Button(
-                                onClick = {
-                                    if (!petRunning) {
-                                        runCatching {
-                                            startService(Intent(this@MainActivity, PetService::class.java))
-                                        }.onFailure {
-                                            Log.w("PetStart", "启动服务失败: ${it.message}")
-                                        }
-                                    }
-                                },
-                                enabled = hasOverlay && hasMic && !petRunning,
-                                modifier = Modifier.fillMaxWidth().height(52.dp),
-                            ) {
-                                Text(
-                                    when {
-                                        !hasOverlay || !hasMic -> "请先授予权限"
-                                        petRunning -> "宠物运行中"
-                                        else -> "开启桌面宠物"
-                                    }
-                                )
-                            }
-
-                            OutlinedButton(
-                                onClick = {
-                                    stopService(Intent(this@MainActivity, PetService::class.java))
-                                },
-                                enabled = petRunning,
-                                modifier = Modifier.fillMaxWidth().height(52.dp),
-                            ) { Text("停止") }
-
-                            Text(
-                                "注意：启动顺序固定为「悬浮窗可见 → 前台服务」，\n" +
-                                    "这是 Android 15+ 的硬约束（ADR-001）。",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                    }
                 }
             }
-        }
-    }
-
-    @androidx.compose.runtime.Composable
-    private fun PermissionRow(
-        title: String,
-        granted: Boolean,
-        desc: String,
-        onRequest: () -> Unit,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("$title：${if (granted) "已授予" else "未授予"}")
-                Text(desc, style = MaterialTheme.typography.bodySmall)
-            }
-            Spacer(Modifier.width(8.dp))
-            if (!granted) OutlinedButton(onClick = onRequest) { Text("授予") }
         }
     }
 }
