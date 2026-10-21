@@ -166,7 +166,9 @@ class MainActivity : ComponentActivity() {
         // Debug 探针/注入意图：26 项映射表（D-QTTS-r4c）。onCreate=冷启入口；
         // 运行态 onNewIntent 走同一 dispatch（N-1 修复）。探针独占（预载豁免）
         // 语义保持在上方原位（ADR-014 附），不进映射表。
-        DebugIntents.dispatch(this, intent, coldStart = true)
+        // 门控写在调用点：沿用 r1-r3 实证的剥离形态（编译期常量分支 → 分支体不发射），
+        // dispatch 内部再守一道（防绕用）。
+        if (com.naoacrtoc.app.BuildConfig.DEBUG) DebugIntents.dispatch(this, intent, coldStart = true)
         enableEdgeToEdge()
         setContent {
             NaoacrtocTheme {
@@ -179,6 +181,6 @@ class MainActivity : ComponentActivity() {
      *  petsay/pet_autostart 为语义 B（冷启动 only），运行态给显式跳过日志。 */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        DebugIntents.dispatch(this, intent, coldStart = false)
+        if (com.naoacrtoc.app.BuildConfig.DEBUG) DebugIntents.dispatch(this, intent, coldStart = false)
     }
 }
