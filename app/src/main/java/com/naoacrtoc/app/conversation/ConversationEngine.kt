@@ -10,7 +10,7 @@ import com.naoacrtoc.app.speech.SherpaAsrEngine
 import com.naoacrtoc.app.speech.SherpaKokoroTtsEngine
 import com.naoacrtoc.app.speech.SherpaVitsTtsEngine
 import com.naoacrtoc.app.speech.StreamingSynthesizer
-import com.naoacrtoc.app.speech.SpeechSelfTest
+import com.naoacrtoc.app.speech.ModelPaths
 import com.naoacrtoc.core.pipeline.PetPromptBuilder
 import com.naoacrtoc.core.pipeline.PetState
 import com.naoacrtoc.core.pipeline.Turn
@@ -136,18 +136,18 @@ class ConversationEngine(
 
     /** 初始化引擎。模型缺失会显式失败（F-02）。 */
     suspend fun init(): Boolean = withContext(Dispatchers.IO) {
-        val root = SpeechSelfTest.root(context)
+        val root = ModelPaths.root(context)
         return@withContext try {
             val asrDir = run {
                 // 识别语言档位（Prefs 约定：读取发生在引擎创建那一刀，下次会话生效）
                 if (Prefs.asrLanguage(context) == "multi") {
-                    val d = SpeechSelfTest.asrMultiDir(context)
+                    val d = ModelPaths.asrMultiDir(context)
                     if (d.resolve("encoder.int8.onnx").isFile) d
                     else {
                         AppLog.w(TAG, "双语 ASR 模型缺失（asr/multi），回落中文档")
-                        SpeechSelfTest.asrDir(context)
+                        ModelPaths.asrDir(context)
                     }
-                } else SpeechSelfTest.asrDir(context)
+                } else ModelPaths.asrDir(context)
             }
             val llmDir = File(root, "llm")
 

@@ -28,7 +28,7 @@ object PerfProbe {
             "<|im_start|>assistant\n"
 
     suspend fun run(ctx: Context) = withContext(Dispatchers.IO) {
-        val root = SpeechSelfTest.root(ctx)
+        val root = ModelPaths.root(ctx)
         AppLog.i(TAG, "=== 性能探针开始 ===")
 
         probeLlm(File(root, "llm/qwen2.5-0.5b-instruct-q4_k_m.gguf"))

@@ -33,55 +33,11 @@ object SpeechSelfTest {
         "一加一等于二",
     )
 
-    /** 应用专属外部目录根：无需任何运行时权限；必须用 getExternalFilesDir 拿，
-     *  硬编码 /sdcard 路径在应用视角会被 FUSE 重定向而不可见（实测踩过）。 */
-    /**
-     * 模型根目录解析（ADR-013）。
-     *
-     * 顺序：外部私有目录 → 内部 filesDir。
-     *  - 外部目录开发期由 `adb push` 投放，方便热更新
-     *  - 内部目录由 [ModelInstaller] 首次启动时从 assets 解压，
-     *    系统**不会**清理它，因此清缓存/清数据不会让应用失效
-     *
-     * 解析规则：外部目录里若已有对应内容就用外部的（便于调试覆盖），
-     * 否则回落到内部目录。两边都没有时返回外部目录，由调用方报缺失。
-     */
-    fun root(ctx: Context): File {
-        val external = ctx.getExternalFilesDir(null)?.let { File(it, "models") }
-        val internal = ModelInstaller.internalRoot(ctx)
-        // 判据必须是「**有模型子目录**」，而不是「目录非空」。
-        // 实测缺陷：外部目录里只放了一个测试用的 inject/xxx.wav，
-        // 目录非空判断就成立 → 解析到外部 → 但外部没有模型 →
-        // 报 ModelMissingException，而内部目录里明明装好了全套模型。
-        if (hasModels(external)) return external!!
-        if (hasModels(internal)) return internal
-        return external ?: internal
-    }
-
-    /** 该目录是否含可用的模型（至少 asr/ 或 llm/ 子目录） */
-    private fun hasModels(dir: File?): Boolean {
-        if (dir == null || !dir.isDirectory) return false
-        return File(dir, "asr").isDirectory || File(dir, "llm").isDirectory ||
-            File(dir, "tts").isDirectory
-    }
-
-    /** 自检前确保目录树存在（应用创建的目录属主正确，shell 才能推送进去） */
-    fun ensureDirs(ctx: Context) {
-        listOf(asrDir(ctx), vitsDir(ctx), kokoroDir(ctx),
-               asrMultiDir(ctx), File(root(ctx), "inject"),
-               File(vitsDir(ctx), "dict"), File(root(ctx), "llm")).forEach { it.mkdirs() }
-    }
-
-    fun asrDir(ctx: Context) = File(root(ctx), "asr/zh")
-    fun asrMultiDir(ctx: Context) = File(root(ctx), "asr/multi")
-    fun vitsDir(ctx: Context) = File(root(ctx), "tts/vits-aishell3")
-    fun kokoroDir(ctx: Context) = File(root(ctx), "tts/kokoro-multi-lang-v1_1")
-
     suspend fun runAsr(ctx: Context) {
         // zh 档（必需档，G-03 门禁口径）+ multi 档（若在位，注音探测）。
         // inject/ 目录测试 wav 由投放方保证 16k/mono/16bit。
-        probeAsrDir(ctx, asrDir(ctx), "zh")
-        val multi = asrMultiDir(ctx)
+        probeAsrDir(ctx, ModelPaths.asrDir(ctx), "zh")
+        val multi = ModelPaths.asrMultiDir(ctx)
         if (multi.resolve("encoder.int8.onnx").isFile) probeAsrDir(ctx, multi, "multi")
     }
 
@@ -98,7 +54,7 @@ object SpeechSelfTest {
         try {
             engine.load(dir)
             AppLog.i(TAG, "ASR[$label]-LOAD OK engine=${engine.engineId}")
-            val inj = File(root(ctx), "inject")
+            val inj = File(ModelPaths.root(ctx), "inject")
             val wavs = inj.listFiles { f -> f.isFile && f.name.endsWith(".wav") }
                 ?.sortedBy { it.name } ?: emptyList()
             for (f in wavs) {
@@ -189,11 +145,11 @@ object SpeechSelfTest {
         }
 
     suspend fun runAll(ctx: Context) {
-        ensureDirs(ctx)
-        AppLog.i(TAG, "=== 自检开始 ROOT=${root(ctx)} ===")
+        ModelPaths.ensureDirs(ctx)
+        AppLog.i(TAG, "=== 自检开始 ROOT=${ModelPaths.root(ctx)} ===")
         runAsr(ctx)
-        runTts("VITS", SherpaVitsTtsEngine(), vitsDir(ctx))
-        runTts("KOKORO", SherpaKokoroTtsEngine(), kokoroDir(ctx))
+        runTts("VITS", SherpaVitsTtsEngine(), ModelPaths.vitsDir(ctx))
+        runTts("KOKORO", SherpaKokoroTtsEngine(), ModelPaths.kokoroDir(ctx))
         runRoundTrip(ctx)
         runLlm(ctx)
         runMainThreadGuardInjection(ctx)
@@ -208,7 +164,7 @@ object SpeechSelfTest {
     private suspend fun runLlm(ctx: Context) = withContext(Dispatchers.IO) {
         // D-QTTS-r3：常量改由 ModelInstaller 单源（原硬编码 qwen2.5-0.5b 导致探针恒 SKIP；
         // 现役资产 = files/models/llm/LFM2.5-230M-Q4_0.gguf，生产 SAF 覆盖不受此探针影响）
-        val gguf = File(root(ctx), "llm/" + ModelInstaller.LLM_GGUF)
+        val gguf = File(ModelPaths.root(ctx), "llm/" + ModelInstaller.LLM_GGUF)
         if (!gguf.isFile) {
             AppLog.w(TAG, "LLM 跳过：GGUF 不存在 $gguf")
             return@withContext
@@ -303,8 +259,8 @@ object SpeechSelfTest {
      * 这条链路一旦通过，说明「模型可用 + 采样率约定正确 + 中文前端正常」三者同时成立。
      */
     private suspend fun runRoundTrip(ctx: Context) = withContext(Dispatchers.IO) {
-        val ttsDir = vitsDir(ctx)
-        val asrD = asrDir(ctx)
+        val ttsDir = ModelPaths.vitsDir(ctx)
+        val asrD = ModelPaths.asrDir(ctx)
         if (!ttsDir.isDirectory || !asrD.isDirectory) {
             AppLog.w(TAG, "ROUNDTRIP 跳过：模型目录不完整")
             return@withContext

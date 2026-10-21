@@ -90,7 +90,7 @@ object StreamTtsProbe {
     private const val TAG = "StreamProbe"
 
     suspend fun run(ctx: android.content.Context) = withContext(Dispatchers.IO) {
-        val dir = SpeechSelfTest.root(ctx).resolve("tts/vits-aishell3")
+        val dir = ModelPaths.root(ctx).resolve("tts/vits-aishell3")
         if (!dir.isDirectory) { AppLog.w(TAG, "跳过：目录缺失"); return@withContext }
 
         val engine = SherpaVitsTtsEngine()

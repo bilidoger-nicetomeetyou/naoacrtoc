@@ -13,7 +13,7 @@ import com.naoacrtoc.app.conversation.ConversationEngine
 import com.naoacrtoc.app.llm.LlamaLlmPort
 import com.naoacrtoc.app.speech.SherpaAsrEngine
 import com.naoacrtoc.app.speech.SherpaVitsTtsEngine
-import com.naoacrtoc.app.speech.SpeechSelfTest
+import com.naoacrtoc.app.speech.ModelPaths
 import com.naoacrtoc.app.speech.StreamingSynthesizer
 import com.naoacrtoc.core.pipeline.PetPromptBuilder
 import com.naoacrtoc.core.pipeline.PetState
@@ -88,8 +88,8 @@ object PetLoop {
         var playedBytes = 0
         var sentenceCount = 0
 
-        val root = SpeechSelfTest.root(ctx)
-        val asrDir = SpeechSelfTest.asrDir(ctx)
+        val root = ModelPaths.root(ctx)
+        val asrDir = ModelPaths.asrDir(ctx)
         val ttsDir = File(root, "tts/vits-aishell3")
         val llmDir = File(root, "llm")
 

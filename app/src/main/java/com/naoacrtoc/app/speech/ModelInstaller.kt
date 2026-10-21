@@ -21,7 +21,7 @@ import java.io.IOException
  * ## 目标目录
  *
  * 解压到 `filesDir/models`（**内部存储**），系统不会清理它。
- * 引擎层调用方需用 [SpeechSelfTest.root] 的新解析顺序（外部 → 内部）。
+ * 引擎层调用方需用 [ModelPaths.root] 的新解析顺序（外部 → 内部）。
  *
  * ## 幂等性
  *
@@ -122,7 +122,7 @@ object ModelInstaller {
 
     /**
      * 内部存储的模型根目录（系统不会清理）。
-     * 与 [SpeechSelfTest.root] 的外部目录同名同结构，引擎代码无需区分。
+     * 与 [ModelPaths.root] 的外部目录同名同结构，引擎代码无需区分。
      */
     fun internalRoot(ctx: Context): File = File(ctx.filesDir, "models")
 

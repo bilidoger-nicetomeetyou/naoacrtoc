@@ -54,7 +54,7 @@ object VadProbe {
             }
 
             // ---------- 1) 合成受控语音（TTS 8k → 16k） ----------
-            val root = SpeechSelfTest.root(activity)
+            val root = ModelPaths.root(activity)
             val ttsDir = File(root, "tts/vits-aishell3")
             var playback: ShortArray? = null
             try {

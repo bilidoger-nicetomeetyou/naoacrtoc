@@ -39,8 +39,8 @@ object SrcTest {
         ) {
             Log.e(TAG, "无 RECORD_AUDIO 权限"); return@withContext
         }
-        val root = SpeechSelfTest.root(activity)
-        val asrDir = SpeechSelfTest.asrDir(activity)
+        val root = ModelPaths.root(activity)
+        val asrDir = ModelPaths.asrDir(activity)
 
         val sources = listOf(
             "VOICE_RECOGNITION" to MediaRecorder.AudioSource.VOICE_RECOGNITION,

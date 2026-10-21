@@ -30,10 +30,10 @@ object TtsQuality {
     )
 
     suspend fun run(ctx: Context) = withContext(Dispatchers.IO) {
-        val root = SpeechSelfTest.root(ctx)
+        val root = ModelPaths.root(ctx)
         val asr = SherpaAsrEngine()
         try {
-            asr.load(SpeechSelfTest.asrDir(ctx))
+            asr.load(ModelPaths.asrDir(ctx))
         } catch (e: Throwable) {
             AppLog.e(TAG, "ASR 加载失败，无法评估：${e.message}"); return@withContext
         }

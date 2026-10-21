@@ -31,7 +31,7 @@ object TtsBench {
     private const val EN = "I am your desktop pet, fully offline and always by your side."
 
     suspend fun run(ctx: Context) = withContext(Dispatchers.IO) {
-        val root = SpeechSelfTest.root(ctx).resolve("tts")
+        val root = ModelPaths.root(ctx).resolve("tts")
         AppLog.i(TAG, "=== TTS 引擎对比开始 root=$root ===")
 
         // 1. VITS aishell3（当前默认，中文）

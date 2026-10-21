@@ -52,9 +52,9 @@ object AcousticLoopback {
                 Log.e(TAG, "无 RECORD_AUDIO 权限")
                 return@withContext
             }
-            val root = SpeechSelfTest.root(activity)
+            val root = ModelPaths.root(activity)
             val ttsDir = File_(root, "tts/vits-aishell3")
-            val asrDir = SpeechSelfTest.asrDir(activity)
+            val asrDir = ModelPaths.asrDir(activity)
 
             // 1) 合成要播放的语音（TTS 8k → 升采样到 16k）
             val tts = SherpaVitsTtsEngine()

@@ -30,7 +30,7 @@ object QuantBench {
             "user\n你好，你叫什么名字\nassistant\n"
 
     suspend fun run(ctx: Context) = withContext(Dispatchers.IO) {
-        val root = SpeechSelfTest.root(ctx)
+        val root = ModelPaths.root(ctx)
         val llmDir = File(root, "llm")
 
         for (name in listOf("qwen2.5-0.5b-instruct-q4_k_m.gguf", "qwen2.5-0.5b-instruct-q4_0.gguf")) {

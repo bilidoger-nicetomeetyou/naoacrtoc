@@ -45,7 +45,7 @@ object DegenerateProbe {
     )
 
     suspend fun run(ctx: Context) = withContext(Dispatchers.IO) {
-        val root = SpeechSelfTest.root(ctx)
+        val root = ModelPaths.root(ctx)
         val llmDir = File(root, "llm")
         if (!File(llmDir, "qwen2.5-0.5b-instruct-q4_k_m.gguf").isFile) {
             AppLog.w(TAG, "跳过：模型缺失"); return@withContext

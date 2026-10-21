@@ -28,7 +28,7 @@ object PrefillThreads {
             "user\n你好，你叫什么名字\nassistant\n"
 
     suspend fun run(ctx: Context) = withContext(Dispatchers.IO) {
-        val root = SpeechSelfTest.root(ctx)
+        val root = ModelPaths.root(ctx)
         val gguf = File(root, "llm/qwen2.5-0.5b-instruct-q4_k_m.gguf")
         if (!gguf.isFile) { AppLog.w(TAG, "跳过：模型缺失"); return@withContext }
 

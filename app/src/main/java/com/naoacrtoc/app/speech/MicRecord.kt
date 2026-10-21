@@ -88,7 +88,7 @@ object MicRecord {
         for (v in pcm) { val a = kotlin.math.abs(v.toInt()); if (a > peak) peak = a; acc += v.toDouble() * v.toDouble() }
         val rms = kotlin.math.sqrt(acc / pcm.size)
 
-        val root = SpeechSelfTest.root(activity)
+        val root = ModelPaths.root(activity)
         val out = File(root, "inject/$name.wav")
         out.parentFile?.mkdirs()
         out.writeBytes(wavPcm16(pcm, SR))

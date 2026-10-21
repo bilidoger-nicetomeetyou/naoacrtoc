@@ -8,7 +8,7 @@ import com.naoacrtoc.app.llm.LlamaLlmPort
 import com.naoacrtoc.app.speech.SherpaAsrEngine
 import com.naoacrtoc.app.speech.SherpaVitsTtsEngine
 import com.naoacrtoc.app.speech.StreamingSynthesizer
-import com.naoacrtoc.app.speech.SpeechSelfTest
+import com.naoacrtoc.app.speech.ModelPaths
 import com.naoacrtoc.core.pipeline.PetPromptBuilder
 import com.naoacrtoc.core.pipeline.SentenceSplitter
 import com.naoacrtoc.core.pipeline.Turn
@@ -40,8 +40,8 @@ class InjectedConversation(
 
     /** 复用真实引擎，只把"音频输入"换成文件注入 */
     suspend fun run(question: String = "你好，你叫什么名字"): Boolean = withContext(Dispatchers.IO) {
-        val root = SpeechSelfTest.root(context)
-        val asrDir = SpeechSelfTest.asrDir(context)
+        val root = ModelPaths.root(context)
+        val asrDir = ModelPaths.asrDir(context)
         val ttsDir = File(root, "tts/vits-aishell3")
         val llmDir = File(root, "llm")
         // 音频文件名带上问题的哈希：否则换问题时会复用上一条注入音频，
