@@ -377,3 +377,15 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   混合栈、无 vendored 升级、ADR-003 无需变更；角色文件校验表「b6999」过时待 ARCH
 # - Android 侧 JNI 现未链 mtmd（llamacpp/src/main/cpp/CMakeLists.txt）→ DEV 阶段并入
 # - 状态 RESEARCH：ADR 签发与 P0 spike 均未开工（待用户 go）
+# ---- 会话 N：用户报「新引擎多语言 + 聊天乱码」→ JNI 流式乱码根修 ----
+# - 取证：落盘 chat_history.json 22 条中 1 条 ASSISTANT 含 U+FFFD（"我是���呢？"），
+#   JSON 本身完好 → 坏字节在引擎侧流式输出已发生，非 UI 渲染
+# - 根因（llamacpp_jni.cpp dispatch_tokens）：Qwen3 BPE 把汉字拆成 byte-token，
+#   逐 piece 各自 to_mutf8 → 劈开的多字节序列在单片段口径下非法 → 消毒逻辑转
+#   U+FFFD。LFM2 无此现象（R-LLM-01 当初防的是 NUL/非法整段），用户自选 Qwen3 后显形
+# - 根修：pending **先拼后消毒**（拼接复原合法 UTF-8；真非法仍转 FFFD）；
+#   generate 返回路径同过 to_mutf8（4 字节 emoji 的 MUTF-8 SIGABRT 隐患顺手封死）
+# - 实证：修复后同问题「你是谁」→ "我是小猫。"，新增条目 U+FFFD=0（修复前 2 个）；
+#   G-10 6/6 PASS 1714ms（JNI 改动无回归）
+# - 多语言支持：即 v1.1 主线（PROJECT-QTTS 十语种 zh/en/…；P0 spike 资产下载与
+#   本机构建已在会话 M/N 推进中）

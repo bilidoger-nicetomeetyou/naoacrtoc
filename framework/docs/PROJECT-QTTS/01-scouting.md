@@ -12,6 +12,25 @@
 结论：**ModelScope=主通道（9.7MB/s 与历史 14MB/s 同级）、hf-mirror=可用备路**。
 AGENTS.md §8「hf-mirror 失败」为历史事实，已过时（本文档为据，环境事实表由 ARCH 决定更新）。
 
+## P0 进行中实情（2026-10-21 螺旋记录）
+
+- **构建**：vendored 源码本机 `cmake --target llama-tts` 一次通过（-B 在第三方树外）；
+  链接 `llama common mtmd` ✓（tools/tts/CMakeLists.txt 实证）
+- **资产实证**（GGUF 头直读）：
+  - `ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF` 现存 Q4_K_M（**1,035,965,280B**）/Q8_0/bf16；
+    **0.6B 无官方 GGUF**，且 vendored `convert_hf_to_gguf.py` 无 qwen3tts 架构（自转受限），
+    1.7B-Q4_K_M 为当前唯一现成档
+  - **mmproj-Q8_0（446,422,912B，size_label 308M）= 音频全栈**：`clip.audio.projector_type=qwen3tts_spkenc`
+    （说话人编码）+ `a.gen.wav.*`（wav 量化/DAC/上采样）——**codec/wavegen 确在 llama.cpp 内部**，
+    无需 ORT，路线 A′ 铁证
+- **下载陷阱实录**（复证 BUILD 角色档警告）：hf-mirror resolve 对 LFS 302→
+  `cas-bridge.xethub.hf.co`（HF CDN 本体，Range ✓ 206/Content-Range）；
+  `tools/fetch.sh` 单流兜底对这条链**截断在 ~1KB 却报 1035965280B 成功** 并写 `.done`
+  ——修正：P0 用专用分片器（CDN 直链一次解析 + 逐片精确 size 校验 + 终态
+  总大小/GGUF magic 复核），教训回灌 fetch.sh 的改革建议：**终检必须复核目标大小**
+- 冒烟入口（计划的）：`llama-tts -m Q4_K_M.gguf -mm mmproj-…Q8.gguf --tts-lang zh
+  -p … --output out.wav`；RTF = wall/音频时长（python stdlib wave 测长）
+
 ## 社区生态（llama.cpp 路线的现实性证据）
 
 - `HaujetZhao/Qwen3-TTS-GGUF`：**runtime 包（MIT）** `qwen3_tts_gguf`——说明 llama.cpp 已经能载 talker（社区已跑通 PC llama.cpp + onnxruntime 全 CPU 合成）。

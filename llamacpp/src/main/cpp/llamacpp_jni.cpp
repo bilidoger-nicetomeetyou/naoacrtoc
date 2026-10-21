@@ -383,6 +383,8 @@ Java_com_naoacrtoc_llamacpp_LlamaBridge_nativePrefill(
  * 生成 token，通过 Kotlin 回调逐 token 流出。
  * max_tokens 为硬上限；stop_token_id >= 0 时命中即停。
  */
+namespace { std::string to_mutf8(const std::string &in); }  // 前向声明（定义在文件尾部 anon ns）
+
 JNIEXPORT jstring JNICALL
 Java_com_naoacrtoc_llamacpp_LlamaBridge_nativeGenerate(
         JNIEnv *env, jclass, jlong handle,
@@ -433,7 +435,9 @@ Java_com_naoacrtoc_llamacpp_LlamaBridge_nativeGenerate(
     llama_sampler_free(smpl);
 
     dispatch_tokens(s);
-    return env->NewStringUTF(out.c_str());
+    // 返回整段文本同样必须过 to_mutf8（R-LLM-01）：out 是原始 UTF-8 拼接，
+    // 含 4 字节序列（emoji）时 NewStringUTF 直接 SIGABRT
+    return env->NewStringUTF(to_mutf8(out).c_str());
 }
 
 /**
@@ -528,13 +532,24 @@ void dispatch_tokens(Session *s) {
         attached = true;
     }
     {
-        std::lock_guard<std::mutex> lock(s->mu);
-        for (const auto &t : s->pending) {
-            jstring js = env->NewStringUTF(to_mutf8(t).c_str());
-            env->CallVoidMethod(g_token_callback, g_on_token, js);
-            env->DeleteLocalRef(js);
+        // 【乱码根修 “我是���呢？”】Qwen3 的 BPE 会把一个汉字拆成多个 byte-token，
+        //   逐 piece 各自 to_mutf8 时，劈开的多字节序列在单片段口径下成为非法
+        //   UTF-8 → 被消毒成 U+FFFD（用户实测 2026-10-21：AI 回复出现 ���）。
+        //   修复：把整轮 pending **先拼再消毒**——拼接后同一多字节序列复原为
+        //   合法 UTF-8，不会再误伤；真正非法的序列（模型本身吐坏字节）仍按
+        //   R-LLM-01 语义转 U+FFFD。回调粒度不变（本函数在生成循环后统一调用）。
+        std::string joined;
+        {
+            std::lock_guard<std::mutex> lock(s->mu);
+            size_t cap = 0;
+            for (const auto &t : s->pending) cap += t.size();
+            joined.reserve(cap);
+            for (const auto &t : s->pending) joined += t;
+            s->pending.clear();
         }
-        s->pending.clear();
+        jstring js = env->NewStringUTF(to_mutf8(joined).c_str());
+        env->CallVoidMethod(g_token_callback, g_on_token, js);
+        env->DeleteLocalRef(js);
     }
     if (env->ExceptionCheck()) env->ExceptionClear();
     if (attached) g_vm->DetachCurrentThread();
