@@ -422,4 +422,56 @@ app/speech/PipelineProbe.kt:87:（注释级提及，指向死件删除卡号，�
 
 ---
 
-## D-QTTS-r3 实施记录（2026-10-21，in progress → 本节随执行补完）
+## D-QTTS-r3 实施记录（2026-10-21，已按裁决执行完毕）
+
+> commits：`da0c0ac`(范围/状态) → `5739492`(代码) → 本节。**卡状态：DONE-PENDING-REPORT**。
+
+### diff 摘要（2 文件 +7/−3）
+- `SpeechSelfTest.kt`：`File(root(ctx), "llm/qwen2.5-0.5b-instruct-q4_k_m.gguf")` →
+  `File(root(ctx), "llm/" + ModelInstaller.LLM_GGUF)`（注释注明单源 + 探针语义）；
+  模板注释改「ChatML 风格，只验 bridge 机制」。
+- `SpeechEngines.kt`：`TtsEngine.synthesize` 采样率注释按实际纠偏
+  （原 24kHz → 原生采样率口径，VITS≈8kHz / Kokoro 24kHz；ConvEngine 8k→16k 重采样 / 24k 直通）。
+
+### grep 证据
+```
+$ grep -n "qwen2.5-0.5b" app/src/main/java/com/naoacrtoc/app/speech/SpeechSelfTest.kt
+209:        // D-QTTS-r3：常量改由 ModelInstaller 单源（原硬编码 qwen2.5-0.5b 导致探针恒 SKIP；
+$ grep -n "LLM_GGUF" app/src/main/java/com/naoacrtoc/app/speech/SpeechSelfTest.kt
+211:        val gguf = File(root(ctx), "llm/" + ModelInstaller.LLM_GGUF)
+```
+**修复前证据（r1 期现场采得，/tmp/opencode/r1/selftest.log）**：
+`[SpeechSelfTest] LLM 跳过：GGUF 不存在 /data/user/0/com.naoacrtoc.app/files/models/llm/qwen2.5-0.5b-instruct-q4_k_m.gguf`
+
+**修复后（/tmp/opencode/r3/selftest_after.log，19:51）**：
+```
+LLM-LOAD OK nCtx=2048
+LLM-PREFILL OK promptLen=104 promptTokens=36
+LLM-GEN 字符=27 token回调=27 耗时=3737ms（预览=我是一个AI辅助助手…）
+LLM-RELOAD OK
+LLM-RESULT PASS          ← 自检断言 4 PASS → 5 PASS（0 FAIL）
+```
+真机 `files/models/llm/` 实况：`LFM2.5-230M-Q4_0.gguf`（142MB，assets「跳过 23」在册）；
+生产名字仍为 Qwen3-0.6B（`Prefs.llm_model_path` SAF URI → ADR-015 procfd），与探针互不影响。
+
+### 构建与回归（对照 r1 后基线）
+- `assembleDebug` PASS；`:app:clean :app:assembleRelease` PASS = **1,020,831,067 bytes，差 0**
+  （探针面 R8 死分支剥离 → 字节不变，符合「release 不暴露探针」）。
+- zh 冒烟轮：RTF 5.37（基线 5.30±）；预热 prefill 1490ms（基线 ~1.5s）。
+- **未触碰 `BuildConfig.DEBUG` 门控**（MainActivity L171-178 原样）；未碰 r2/r4 范围；无新依赖；minify 未动。
+
+### 漂移对象证据（登记，不做改动；修复归 r2）
+| 文件 | 位置 | 现状 | 影响 |
+|---|---|---|---|
+| `app/conversation/InjectedConversation.kt` | L55 `val vits = SherpaVitsTtsEngine()` | 硬绑 VITS，无 Kokoro 择档 | 注入链英文/中文回合全走 8kHz 回落引擎，与生产（Kokoro int8 24k）两套计时口径 |
+| `app/pet/PetLoop.kt` | L107 / L119 两处构造 | 同上 | 门禁链路测的是回落引擎；prod 择档变更（如 2026-10-21 双语升级）不追踪 |
+| → 验收归 D-QTTS-r2（wrapper 化后择档随生产，双语 LOG 日志证据） | | | |
+
+### 同族常量登记（未改，留意将来）
+`PrefillProbe` / `PrefillThreads` / `KvProbe` / `PipelineProbe` / `QuantBench` / `PerfProbe` /
+`DegenerateProbe` / `LlmBench`（条件引用）亦硬编码 qwen2.5 资产名 —— 真机上这些探针 LLM 段同样
+恒 SKIP（模式与 runLlm 相同）。**超出本卡裁决范围，未改**；如需一并归一，
+须 ARCH 追加裁决（顺手项，可与 r4 合并执行）。
+
+### onNewIntent 盲区
+只登记不动（归 r4）——证据见本文件 r3 问题 4 / `04-perf-baseline.md` §5。

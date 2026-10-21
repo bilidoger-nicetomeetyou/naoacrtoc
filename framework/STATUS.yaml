@@ -484,3 +484,17 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   杀进程恢复 8.51s/RSS 946MB/Threads 27；切后台冒烟无崩；selftest 4 PASS/0 FAIL
 #   （顺带采到 r3 问题1 现场证据：LLM SKIP qwen2.5 常量）
 # - 交付状态：D-QTTS-r1 = DELIVERED-PENDING-REPORT；暂停等 ARCH 确认后进 r3
+# ---- 会话 P · D-QTTS-r3 已执行（ARCH 授权 da0c0ac） ----
+# - r1 关闭（PipelineDeps 追认定语备案；release 边界知悉入 r0 卡）
+# - 追加 D-QTTS-r0：proguard-rules.pro 从未入库 → release 从未可构建（git log --all 零历史）
+#   R8 两断链（LlamaBridge extern / TokenBridge.onToken GetMethodID→f2 NoSuchMethodError）
+#   :app:clean 复现命令与结果入卡；b29f62f 不阻塞 r1，独立档
+# - r3 代码 5739492：runLlm 常量 → llm/ + ModelInstaller.LLM_GGUF（真机资产 LFM2.5-230M 实测可载）；
+#   TtsEngine.synthesize 注释 24kHz → 原生采样率口径（VITS≈8k/Kokoro 24k，ConvEngine 重采样）
+# - r3 验收：selftest 4→5 PASS（LLM 段 SKIP→PASS：LOAD/PREFILL/GEN27字/RELOAD）；
+#   zh 冒烟 RTF 5.37（基线 5.30±）；release :app:clean 真重编 1020831067 bytes 差 0；
+#   DEBUG 门控未触碰；r2/r4 范围零侵入
+# - 登记未改：InjectedConversation L55 / PetLoop L107,L119 硬绑 VITS（验收归 r2）；
+#   探针族 qwen2.5 常量同属 SKIP 模式（PrefillProbe/KvProbe/PipelineProbe/QuantBench/PerfProbe/
+#   DegenerateProbe/PrefillThreads/LlmBench）——超裁决范围未改，将来需 ARCH 追加
+# - 交付状态：D-QTTS-r3 = DONE-PENDING-REPORT；暂停等 ARCH 确认后进 r4（petsay 语义 B 默认）
