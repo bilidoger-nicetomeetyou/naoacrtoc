@@ -35,7 +35,7 @@ object PipelineProbe {
 
     suspend fun run(ctx: Context) = withContext(Dispatchers.IO) {
         val root = ModelPaths.root(ctx)
-        val gguf = File(root, "llm/qwen2.5-0.5b-instruct-q4_k_m.gguf")
+        val gguf = File(root, "llm/" + ModelInstaller.LLM_GGUF)
         val ttsDir = File(root, "tts/vits-aishell3")
         if (!gguf.isFile || !ttsDir.isDirectory) { AppLog.w(TAG, "跳过：模型缺失"); return@withContext }
 

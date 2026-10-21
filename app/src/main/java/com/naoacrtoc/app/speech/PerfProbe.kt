@@ -31,7 +31,7 @@ object PerfProbe {
         val root = ModelPaths.root(ctx)
         AppLog.i(TAG, "=== 性能探针开始 ===")
 
-        probeLlm(File(root, "llm/qwen2.5-0.5b-instruct-q4_k_m.gguf"))
+        probeLlm(File(root, "llm/" + ModelInstaller.LLM_GGUF))
         probeTts("VITS", { SherpaVitsTtsEngine() }, File(root, "tts/vits-aishell3"), SAMPLE_ZH)
         probeTts("KOKORO", { SherpaKokoroTtsEngine() }, File(root, "tts/kokoro-multi-lang-v1_0"), SAMPLE_ZH)
         probeAsr(File(root, "asr/zh"))
