@@ -23,13 +23,20 @@ AGENTS.md §8「hf-mirror 失败」为历史事实，已过时（本文档为据
   - **mmproj-Q8_0（446,422,912B，size_label 308M）= 音频全栈**：`clip.audio.projector_type=qwen3tts_spkenc`
     （说话人编码）+ `a.gen.wav.*`（wav 量化/DAC/上采样）——**codec/wavegen 确在 llama.cpp 内部**，
     无需 ORT，路线 A′ 铁证
-- **下载陷阱实录**（复证 BUILD 角色档警告）：hf-mirror resolve 对 LFS 302→
-  `cas-bridge.xethub.hf.co`（HF CDN 本体，Range ✓ 206/Content-Range）；
-  `tools/fetch.sh` 单流兜底对这条链**截断在 ~1KB 却报 1035965280B 成功** 并写 `.done`
-  ——修正：P0 用专用分片器（CDN 直链一次解析 + 逐片精确 size 校验 + 终态
-  总大小/GGUF magic 复核），教训回灌 fetch.sh 的改革建议：**终检必须复核目标大小**
-- 冒烟入口（计划的）：`llama-tts -m Q4_K_M.gguf -mm mmproj-…Q8.gguf --tts-lang zh
-  -p … --output out.wav`；RTF = wall/音频时长（python stdlib wave 测长）
+- **下载勘误（自纠 2026-10-21）**：先前「fetch.sh 单流截断假成功」系 **MiB 误读**（
+  `ls --block-size=M` 的 988/426=MiB 恰为两文件字节总长 1035965280B/446422912B
+  的 MiB 整值，head 实读 magic/KV/张量名完整）——fetch.sh 单流兜底对该 CDN 链**有效**，无截断；
+  专用分片器 pfetch（逐片精确 size + 终态大小/魔数复核）保留为强化校验层，教训改为：
+  **ls 块单位输出禁止按字节解读**，资产终检以「字节数 == 声明总长 + magic」双承认
+- 冒烟结果（2026-10-21 实测，桌面 12 线程）：
+  - `--tts-lang zh` **一次通过**：3.20s 汉语 WAV（24kHz，153,644B）——Base 无 speaker 也有默认音色
+  - **RTF ≈ 0.42**（audio time = 0.42x process time；frames 40 @ 12Hz = 3.3s 音频；
+    frames/s 10.39）
+  - **Max RSS 8,034,248KB ≈ 7.66GB（警报）**：含 mmap 驻留与音频栈激活缓冲；
+    桌面撑住，但 5T（6/8GB）物理线 + SD845 算力双重紧张 → **P1 手机复测为
+    一票裁决实锤项**；粗算 SD845 RTF 3-6（远超 1 红线），离定论还差实测
+    （embedding override / init_audio experimental 两行为实情已录）
+  - 产物：/tmp/opencode/qttts-spike/out_nospeaker.wav（留档听感用）
 
 ## 社区生态（llama.cpp 路线的现实性证据）
 

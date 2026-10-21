@@ -60,9 +60,9 @@ text ─→ talker LLM（GGUF→llama.cpp，MROPE 双嵌入）→ codec 码 12Hz
 
 ## 6. 阶段与裁决点
 
-- **P0-PRE**（PC spike，2026-10 方案）：本机构建 vendored `llama-tts`（-B 到第三方树外）
-  + 下载 `ggml-org/Qwen3-TTS-12Hz-0.6B-Base-GGUF`（走 hf-mirror/官方已有档，实测大小取代估算）
-  → 中文 `--tts-lang zh` 合成 + `--tts-speaker-file` 克隆链，量 RTF/内存/wav 质量。
+- **P0-PRE**（PC spike，2026-10 方案→**已完成**）：本机构建 vendored `llama-tts`
+  + `ggml-org/1.7B-Q4_K_M`（1.04GB）+ mmproj-Q8_0（446MB，音频全栈含 spkenc/wavegen）
+  ——**中文合成一次通过，RTF 0.42，Max RSS 7.66GB（P1 警报项）**，详见 01-scouting.md。
 - **P1-DEV**（手机 CPU 实测 RTF/内存/流式分片延迟）：RTF<1 才转 P2；≥1.2 直接立项回退案。
 - **P2-INT**：管线接入 ConversatEngine（sayText 换路；句级切分保留;VoicePlayer 不动）；ADR-004 修订/替代（sherpa TTS→Qwen3-TTS，ASR/VAD 保留）；G-XX 门禁（多语种合成 CER/首包延迟）。
 - **P3-GA**：v1.1 tag。

@@ -389,3 +389,12 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   G-10 6/6 PASS 1714ms（JNI 改动无回归）
 # - 多语言支持：即 v1.1 主线（PROJECT-QTTS 十语种 zh/en/…；P0 spike 资产下载与
 #   本机构建已在会话 M/N 推进中）
+# ---- 会话 N 续：P0 spike 完成（PC 侧）——PROJECT-QTTS 第一证 ----
+# - 资产：ggml-org/1.7B-Q4_K_M 1035965280B + mmproj-Q8_0 446422912B（magic/size 双核过；
+#   mmproj=音频全栈 spkenc+wavegen → 纯 llama.cpp 路线铁证）
+# - llama-tts 直跑：--tts-lang zh 一次通过，3.20s 汉语 WAV 24kHz；
+#   RTF≈0.42（快于实时 2.4×，桌面 12 线程）；Max RSS 7.66GB（P1 警报——5T 物理内存与
+#   SD845 算力双紧张，粗算手机 RTF 3-6，P1 实测为一票裁决）
+# - P0 冒烟产物留档 /tmp/opencode/qttts-spike/out_nospeaker.wav
+# - 下载勘误（自纠）：先前「fetch.sh 假成功截断」系 MiB 误读（988/426=MiB 恰为字节
+#   总长整换算，文件全时有效）；ls 块单位教训入册；pfetch 逐片校验器保留为强化层
