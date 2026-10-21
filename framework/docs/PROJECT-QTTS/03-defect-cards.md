@@ -237,7 +237,7 @@ selftest 全探针一轮 + 通用回归口径。
 
 ## D-QTTS-r5 模型资产与引用归一：移除 qwen2.5/LFM2.5，内置模型替换 qwen3（先审计后实施）
 
-**状态**：IN-PROGRESS（2026-10-21 审计阶段：只 grep 归类，未删任何东西）
+**状态**：IN-PROGRESS（2026-10-21 二批五项裁决入册 → **r5-a 完**，等回报确认进 r5-b）
 ｜**优先级**：高于 r2（r2 终稿暂缓）｜**来源**：用户明确要求（qwen2.5/LFM2.5 准确率非常低）
 
 **边界**：四类对象（代码常量/内置资产/探针依赖/文档基线）分开处置；
@@ -254,6 +254,35 @@ zh-en 冒烟（各 ≥5 条固定样例记录输出与失败案例）/杀进程�
 冒烟不达标即暂停回报，不强收卡。
 
 
+
+**裁决入册（二批 2026-10-21，ARCH）**：①内置常量取 archive `Qwen3-0.6B-Q4_K_M.gguf`（sha256
+`ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a`，与真机 SAF 生产体同源）；②QuantBench
+选 A 删除探针 + DebugIntents 同步删条目（删除后全仓可执行命中必须为 0）；③LlmBench else 标签
+`"qwen2.5"`→`"chatml"`（只改标签/注释，不改 fallback 逻辑）；④设备 app-private 旧 LFM 副本随 r5-b 清理
+但必须「先装 qwen3 验证可载可推理，再删旧副本」，失败即保留并暂停回报；⑤本地 models/llm 内 LFM/旧档案
+删除、不留回滚锚（先写 07-llm 退役节：来源/许可/大小）；回滚依据 = fetch-models.sh 注释来源。
+
+### r5-a 实施记录（2026-10-21，commit `099c29c`）
+
+| 改动 | 内容 | 证据 |
+|---|---|---|
+| 删 | `QuantBench.kt` 全文件 + DebugIntents quantbench 条目（26→25） | 代码引用 grep 零残留 |
+| 改 | LlmBench else 标签 qwen2.5→chatml（L79/167）+ 背景注释退役（L14/28） | 可执行面 grep=0 |
+| 删 | push-models-to-device.sh L74-75（LLM 标题 + 递交行整段） | 脚本 grep LLM: 零命中 |
+| 改 | 注释退役 ×4 文件（LlamaLlmPort/PetLoop/SpeechSelfTest×2/PetPromptBuilder） | 零旧家族字面 |
+| 顺修 | LlmBench KDoc 重复行（r4 遗留） | — |
+
+**验收实测**：全仓 `qwen2[._]5` 可执行命中=0（third_party 有 3 处上游自带 bench 脚本文本，构建链
+零引用，vendored 冻结不动）；`:app:assembleDebug` PASS 8s；装机 d5b395cf：`--ez quantbench true`
+零执行痕迹（logcat 全量）；`--ez prefillprobe true` 命中对照成立（短 prefill 90ms/0ms）。
+
+**新发现 A（登记，非 r5-a 引入）**：PrefillProbe 放大段（×8，448 tok）在 LFM 资产上 SIGABRT
+（`ggml_abort → llama_context::decode+4664`，2 次同点确定性复现）。定性：宿主同体资产
+`llama-bench -p 448` 干净通过 → 非资产固有；崩溃栈 native 二进制未变（构建缓存复用）→ 非 r5-a
+Kotlin 改动可致。根因（logcat 实证链）：探针各阶段从 pos=0 重解且不清 KV——重复轮
+`inconsistent sequence positions` 优雅 -1（= r4 既有「第 2-4 轮 ok=false」签名的真实成因），
+big 批量撞脏 KV 走深层断言 → abort。属**探针结构性问题**，处置归 r5-c 复测（qwen3 资产下签名/放大段
+行为实测）或按 r4 预登记随 r2；r5-a 不做任何逻辑修。
 ---
 
 ## D-QTTS-r2 编排收敛（设计卡——先批准设计，不直接改）

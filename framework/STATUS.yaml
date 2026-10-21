@@ -512,3 +512,12 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - 断言 26/26 通过；注入自检捕获 3（剥离失效/KDoc嵌套/内部前缀初版语法）
 # - 范围确认：r2 未动、DEBUG 门控语义未动、无新依赖、minify 未动
 # - 状态：r4 = DONE-PENDING-REPORT；暂停等 ARCH 确认后出 r2 设计卡终稿（批准前不实施）
+
+# ---- 会话 Q · D-QTTS-r5 开卡 + r5-a 完成（二批五项裁决授权） ----
+# - r5 审计通过（A 类 11/B 类 4/C 类 assets/E 类文档退役面）；内置选型 = archive Qwen3-0.6B-Q4_K_M
+#   396705472B sha256 ac2d9771…d524a（与生产 SAF 同体）；APK 预计 +247624544B ≈ 1,268,455,611B（r5-b 实测）
+# - r5-a 099c29c：QuantBench.kt 删 + DebugIntents 26→25；llmbench else→chatml；push 脚本 LLM 段删；
+#   注释退役 4 文件；可执行面 qwen2.5 命中=0；assembleDebug PASS；装机 quantbench 静默 + prefillprobe 对照
+# - 新发现 A：PrefillProbe 放大段 LFM 资产 SIGABRT（宿主 llama-bench pp448 干净 → 探针脏 KV 结构性）；
+#   不改逻辑，归 r5-c 复测 / r2 通道
+# - 状态：r5-a 完等回报确认；r5-b（LFM→qwen3 内置）/r5-c/r5-d 待行；r2 继续不实施
