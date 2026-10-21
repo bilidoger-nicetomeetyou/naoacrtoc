@@ -1,0 +1,47 @@
+# 01 — 侦察实录（2026-10-21，OnePlus 5T 宿主开发机实链）
+
+## 通道实测
+
+| 通道 | 端点 | 实测 |
+|---|---|---|
+| hf-mirror.com | `/Qwen/Qwen3-TTS-12Hz-0.6B-Base/resolve/main/config.json` | **307→200，4494B / 1.27s**；config 确认架构 `Qwen3TTSForConditionalGeneration` |
+| ModelScope API | `/api/v1/models/Qwen/Qwen3-TTS-12Hz-0.6B-Base/repo/files` | **200 / 0.32s**；files：`model.safetensors 1829.3MB`、tokenizer/config 齐全 |
+| ModelScope 大流 | `resolve/master/model.safetensors`（range 20MB） | **200 / 9.7MB/s**（206 partial） |
+| ModelScope Tokenizer | `/api/v1/models/Qwen/Qwen3-TTS-Tokenizer-12Hz/repo/files` | **200**（官方同步存在） |
+
+结论：**ModelScope=主通道（9.7MB/s 与历史 14MB/s 同级）、hf-mirror=可用备路**。
+AGENTS.md §8「hf-mirror 失败」为历史事实，已过时（本文档为据，环境事实表由 ARCH 决定更新）。
+
+## 社区生态（llama.cpp 路线的现实性证据）
+
+- `HaujetZhao/Qwen3-TTS-GGUF`：**runtime 包（MIT）** `qwen3_tts_gguf`——说明 llama.cpp 已经能载 talker（社区已跑通 PC llama.cpp + onnxruntime 全 CPU 合成）。
+- `Solidaxel/Qwen3-TTS-GGUF`（重分发）：~1.5GB（1.7B）=["llama.cpp + ONNX Runtime；No PyTorch required"]（原话）。
+- ONNX 组件分片（0.6B int8 实录，自 sivasub987 量化说明）：
+  codec_embed 3.1MB / speaker_encoder 9.3MB / code_predictor_embed 31MB / code_predictor 111MB /
+  tokenizer12hz_encode 76MB / **tokenizer12hz_decode 221MB** / text_project 317MB（多分片，talker prefill/decode 各 448MB）。
+- `onnx-community/Qwen3-TTS-12Hz-1.7B-Base`：纯 ORT 路线 talker（Olive 导出；MROPE+双嵌入不能 map 到 stock Qwen3）——**mobile 上若走路 B 需 ORT-mobile**。
+
+## 语言与流式
+
+- 语种（README onnx-community 记录）：zh en ja ko de fr ru pt es it——10 语。
+- Streaming：官方 github 描述 supports streaming speech generation（CustomVoice 流式为核心用法的分支）；Base ICL 克隆模式合成延迟 promising（12Hz codec 帧率）。
+
+## 关键未决（进入 P0 前必须落实）
+
+1. ✅ **已闭合（2026-10-21 仓库实测）**：vendored llama.cpp **b11681** **原生支持 Qwen3TTS**，
+   **P0 无需升级 vendored、无需 ADR-003 变更**：
+   - `LLM_ARCH_QWEN3TTS`（llama-arch.h:168）+ 模型工厂 `llama_model_qwen3tts`（llama-model.cpp:121-122）
+     + 完整模型实现 `src/models/qwen3tts.cpp`
+   - **`tools/tts`（llama-tts，PR #26254）端到端原生管线**（README 实录）：
+     `--tts-lang zh|en|de|it|pt|es|ja|ko|fr|ru`（十语种直接命中 v1.1 目标）、
+     `--tts-speaker-file` 声音克隆（说话人经 libmtmd bitmap 编码）、`--output out.wav`
+     —— **codec 解码已打通在 llama.cpp 内部**，官方示例直接 `-hf ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF`
+   - 版本勘误：冻结记录「b6999」为归档旧值，ADR-014 已升 **b11681**
+     （FROZEN-baseline.yaml:69 为准）；BUILD 角色文件的资产校验表待 ARCH 修订。
+2. talker 的 prompt 模板/特殊 token（tts_bos=151672 / assistant / im_start|end 等已由 config.json 读到），ICL 克隆模式与 CustomVoice 模式的调度差异。
+3. ORT-mobile AAR 引入对 APK 体积的影响（sherpa-onnx 已含 ORT 版本冲突要核——同为 onnxruntime-native，多版本共存风险）。
+4. 5T 可用 RSS 峰值实测（现有 LFM/Qwen3 自选 + VITS + 新 TTS ~0.8GB；旧 LLM 可否与 TTS 错峰?）。
+
+## 本轮不动的
+
+- v1.0 代码零改动（探索产出的第三库资产不 pre-binding；P0 下载走 fetch-models 风格新脚本，走 ModelScope）。

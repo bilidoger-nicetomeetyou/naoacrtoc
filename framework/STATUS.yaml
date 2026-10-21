@@ -365,3 +365,15 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - 设备原状已恢复（appops=allow）；用户自选 Qwen3 prefs 保持不动——预载策略
 #   对内置/自选统一走 selectedModelPath，故"内置"语义由同机制覆盖
 # - 本轮纯验证无代码改动；G-10 不重跑（无变更面）
+# ---- 会话 M：v1.0 冻结 + v1.1（PROJECT-QTTS）立项 ----
+# - v1.0：versionName 1.0.0 / versionCode 10，tag v1.0 @ 518385b（本地，未 push）
+# - v1.1 立项：framework/docs/PROJECT-QTTS/（README 裁决点 + 01-scouting 通道实录：
+#   ModelScope 主 9.7MB/s 实测、hf-mirror 今日可通 307→200 4494B/1.27s——AGENTS §8
+#   「hf-mirror 失败」过时待 ARCH 更新；Tokenizer-12Hz 官方同步存在）
+# - 【P0 前最大未决当场闭合】vendored llama.cpp 已升 b11681（ADR-014）且原生含
+#   Qwen3TTS：LLM_ARCH_QWEN3TTS + src/models/qwen3tts.cpp + tools/tts(llama-tts,
+#   PR #26254) 端到端管线（--tts-lang 十语种/--tts-speaker-file 克隆/wav 出，
+#   codec 内部解码）+ 官方 ggml-org/*-GGUF 现成 → 路线 A′纯 llama.cpp，无 ORT
+#   混合栈、无 vendored 升级、ADR-003 无需变更；角色文件校验表「b6999」过时待 ARCH
+# - Android 侧 JNI 现未链 mtmd（llamacpp/src/main/cpp/CMakeLists.txt）→ DEV 阶段并入
+# - 状态 RESEARCH：ADR 签发与 P0 spike 均未开工（待用户 go）
