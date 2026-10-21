@@ -288,3 +288,24 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   临时规避=LFM 内置默认态不受影响（noPrefixReuse 旁路）
 # - AGENTS §4 白名单与代码现实冲突登记：gradlew gates 任务不存在（门禁实测以设备探针断言为准，
 #   待 ARCH 裁决补任务或修文档）
+# ---- 会话 H：主界面重构（用户给 F 逐条规格：底部导航/M3 设置页/微信式聊天页） ----
+# - 全 Compose M3（用户拍板）：PetPages.kt（View 手写页）整体删除，唯一消费者主界面已转 Compose
+# - 新增 ui/theme/Theme.kt：跟随系统深浅双色板 + API31+ 动态色（本机 API29 走手调板，
+#   ROM cmd uimode 不生效未验深色切换——代码路径在）；气泡绿等色值常量唯一出处；
+#   Dimens 集中自定义尺寸；字号走 M3 Type Scale 预设
+# - 新增 ui/main/MainScreen.kt：Scaffold + NavigationBar（对话=图标+文字 / 设置=最右纯齿轮无文字）；
+#   键盘弹起整条导航栏隐藏；标题行保留右上角宠物开关；AnimatedContent 切页，
+#   页内状态 rememberSaveable（输入文字/滚动位/参数框）；
+#   enableEdgeToEdge + imePadding + manifest adjustResize（API29 无 ime inset 的跨版本方案）
+# - 新增 ui/main/ChatPage.kt：LazyColumn 气泡（头像/时间戳/▶语音条回放/用户右绿宠物左灰、
+#   近头像侧收小角）；乐观发送态（发送中→引擎入账撤除 / 忙→失败红字点击重试）；
+#   输入框多行 4 行封顶内滚、IME Action=Send、空文本禁用发送、发送清空留键盘；
+#   键盘弹起/收起/新消息→滚底；点列表失焦收键盘（API29 BACK 残焦兜底）
+# - 新增 ui/main/SettingsPage.kt：分组卡片（权限状态/模型加载/模型加载参数/声音引擎 VITS/关于），
+#   行 ≥48dp、状态行 2s 轮询、OpenDocument 定制契约直达 Download/Models（ADR-015 主线不变），
+#   SAF 回调从 4102 requestCode 迁 rememberLauncherForActivityResult
+# - MainActivity：探针/权限链/节流全数保留，壳=edge-to-edge+主题+MainScreen；删 overlayLauncher/4102
+# - 依赖：BOM 内补 foundation/animation 两 artifact（LazyColumn/AnimatedContent 必需，google 渠道）
+# - 真机：底部导航渲染✓ 齿轮最右纯图标✓；键盘弹起输入行上移完整可见✓；发字/发语音条/回放链✓；
+#   语音按钮静默超时无崩溃✓；保存 Documents/naoacrtoc✓；浅色切换 0 FATAL✓；横屏自适应 0 FATAL✓；
+#   G-10 6/6 PASS（firstAudio=2398ms，探针跟随自选 Qwen3-0.6B——用户当前自选保留）

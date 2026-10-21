@@ -8,47 +8,23 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import android.util.Log
 import com.naoacrtoc.core.util.AppLog
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.naoacrtoc.app.pet.PetService
+import com.naoacrtoc.app.ui.main.MainScreen
+import com.naoacrtoc.app.ui.theme.NaoacrtocTheme
 
 class MainActivity : ComponentActivity() {
 
     private var hasOverlay by mutableStateOf(false)
     private var hasMic by mutableStateOf(false)
-    /** 主界面 tab 页持有（销毁时停其 ticker） */
-    private var onPageHost: com.naoacrtoc.app.pet.PetPages? = null
-
-    private val overlayLauncher =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            hasOverlay = Settings.canDrawOverlays(this)
-        }
 
     private val micLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -60,21 +36,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-    /** SAF 文件浏览回调（PetPages 设置页「浏览文件选择模型…」REQ=4102，ADR-015 零授权主路径） */
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != 4102 || resultCode != RESULT_OK) return
-        val uri = data?.data ?: return
-        // uri: 形式持久化（takePersistableUriPermission）；装载由引擎 /proc/self/fd 直通，
-        // **不做拷贝**（2.9GB 免等待）。零授权协议：授权底账由系统在选择器内完成。
-        if (com.naoacrtoc.app.settings.Prefs.setSelectedModelFromUri(this, uri)) {
-            onPageHost?.refreshAll()
-            Log.i("MainActivity", "模型自选（文件浏览）→ $uri")
-            android.widget.Toast.makeText(this, "已选（下次会话生效）", android.widget.Toast.LENGTH_SHORT).show()
-        } else {
-            android.widget.Toast.makeText(this, "文件授权不可持久化：$uri", android.widget.Toast.LENGTH_LONG).show()
-        }
-    }
+    /** SAF 文件浏览已迁入设置页签（ui/main/SettingsPage 的 OpenDocument launcher，ADR-015 零授权主线） */
 
     override fun onResume() {
         super.onResume()
@@ -389,61 +351,10 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        enableEdgeToEdge()
         setContent {
-            MaterialTheme {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    // R-UI-3：单行标题；R-UI-1/2：右上角 开启宠物/关闭宠物 实时开关
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("naoacrtoc", style = MaterialTheme.typography.headlineSmall)
-                        var petRunning by remember { mutableStateOf(PetService.isRunning.value) }
-                        LaunchedEffect(Unit) {
-                            while (true) {
-                                petRunning = PetService.isRunning.value
-                                kotlinx.coroutines.delay(500)
-                            }
-                        }
-                        Button(
-                            onClick = {
-                                if (petRunning) {
-                                    stopService(Intent(this@MainActivity, PetService::class.java))
-                                } else if (!Settings.canDrawOverlays(this@MainActivity)) {
-                                    android.widget.Toast.makeText(
-                                        this@MainActivity,
-                                        "先在 设置 标签页授予悬浮窗权限",
-                                        android.widget.Toast.LENGTH_SHORT,
-                                    ).show()
-                                    onPageHost?.selectPage(0)
-                                } else {
-                                    startService(Intent(this@MainActivity, PetService::class.java))
-                                }
-                            },
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp),
-                        ) {
-                            Text(if (petRunning) "关闭宠物" else "开启宠物")
-                        }
-                    }
-
-                    // 主界面标签页（用户拍板）：与悬浮窗共用 PetPages 组件；
-                    // 历史来自 PetService.sharedEngine（服务预载后自动就绪）。
-                    // 高度固定，页内自带滚动；加功能=PetPages.pages 注册表加一行。
-                    androidx.compose.ui.viewinterop.AndroidView(
-                        factory = { ctx ->
-                            // activity 传入：API<30 的 READ 权限请求需要 Activity 上下文（ADR-015）
-                            com.naoacrtoc.app.pet.PetPages(ctx, activity = this@MainActivity).also { pp ->
-                                onPageHost = pp
-                            }.build()
-                        },
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                    )
-                    DisposableEffect(Unit) { onDispose { onPageHost?.dispose(); onPageHost = null } }
-                }
+            NaoacrtocTheme {
+                MainScreen()
             }
         }
     }

@@ -293,7 +293,7 @@ class PetService : LifecycleService() {
             handlePetTap()
         }
         // 长按 → **主界面**（用户拍板：不是弹窗——主界面自带 设置/对话 标签页，
-        // 由 PetPages 渲染）。前台服务 + 可见悬浮窗属后台启动 Activity 的豁免
+        // 由主界面（ui/main/ MainScreen，Compose M3）承接标签页。前台服务 + 可见悬浮窗属后台启动 Activity 的豁免
         // 场景（实测可用，同 handlePetTap 权限自愈路径）；服务已运行时主界面
         // 不会自最小化（isRunning 门禁），交互后用户从桌面自己收起。
         v.setOnLongClickListener {
