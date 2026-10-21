@@ -82,6 +82,36 @@ naoacrtoc/
 
 **禁止手工修改上述任何目录**（AGENTS.md §4 禁止事项 #2）。
 
+## 引擎与探针登记册（2026-10-21 增量，来源 PROJECT-QTTS 冗余分析）
+
+引擎实现（多形态属 ADR-004 择档体系，非冗余）：
+
+| 实现 | 地位 | 备注 |
+|---|---|---|
+| `app/speech/SherpaAsrEngine.kt` | **生产** | zh CTC / multi transducer 双形制合一，无 ASR 冗余 |
+| `app/speech/SherpaKokoroTtsEngine.kt` | **生产主档** | int8 优先；电话/英文与中英混合默认 |
+| `app/speech/SherpaVitsTtsEngine.kt` | **生产回落档** | TTS 降级路径判据兜底 |
+| `app/speech/SupertonicTtsEngine.kt` | **评测件 / 待退役** | 仅 `TtsQuality`（ASR 回环 CER 对比）引用；无 OPTIONAL 资产清单。处置候选见 D-QTTS-r3 |
+| `app/speech/SileroVad.kt` | 生产主 VAD | |
+| `core/speech/EnergyVad.kt` | 生产降级 VAD | 有意双轨 |
+
+探针家族（`BuildConfig.DEBUG` 门控 + R8 死分支剥离，release 代价≈0；约为 speech/ 目录 66% 行数）：
+
+| 探针 | 用途 | 现时目标是否过期 |
+|---|---|---|
+| `VadProbe` / `VadCal` / `VadTiming` | Silero/Energy 双 VAD 灵敏度与时序调参（支撑 G-04 门禁三轮实测） | **未过期**（当前 Silero 主轨参数仍由其维护） |
+| `SpeechSelfTest`（含 25 断言） | 门禁自检总入口 | 未过期；内部 `runLlm` 模型常量脱节 → **D-QTTS-r3** |
+| `AcousticLoopback` | 扬声器→麦克风物理回环验证 | 未过期 |
+| `TtsBench` / `TtsQuality` / `StreamTtsProbe` | TTS 引擎矩阵 RTF/质量/流式对比（ADR-010 选型证据链） | 评测价值位；Kokoro 接线后进入维护观测期 |
+| `PipelineProbe` / `DegenerateProbe` / `SrcTest` | 句切边界/退化文本/音源样式 | 未过期 |
+| `InjectedConversation` | 注入式端到端（VAD 无人声环境替代） | **漂移已实证**（硬绑 VITS）→ **D-QTTS-r2** |
+| `PetLoop` | 全链门禁（逐环节复用生产类） | 同上漂移 → **D-QTTS-r2** |
+| `convtest`（MainActivity 探针） | 生产编排器冒烟 | **双实例内存隐患** → **D-QTTS-r2** |
+| `PerfProbe` / `PrefillProbe` / `PrefillThreads` / `QuantBench` / `KvProbe` / `LlmBench` | llama.cpp 参数矩阵证据链（ADR-012/014） | 未过期 |
+| `MicRecord` | 真实麦克风 WAV 落盘（录音质量基准/回环注入料） | 未过期 |
+
+缺陷卡登记：`PROJECT-QTTS/03-defect-cards.md`（D-QTTS-r1~r4，阶段 0 待 ARCH 签署）。
+
 ## 关联
 
 `01-framework-boundary.md`、`tools/README.md`

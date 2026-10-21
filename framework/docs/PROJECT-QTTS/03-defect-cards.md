@@ -1,0 +1,296 @@
+# 缺陷卡 D-QTTS-r1 ~ r4（阶段 0：卡与基线先行，未改生产代码）
+
+> 来源：《应用运行逻辑与模块冗余分析报告（2026-10-21）》（见本目录会话记录与 04-perf-baseline）。
+> 流程依据：AGENTS §9 —— 发现文档/冻结叙事与代码现实矛盾 → 开卡 → ARCH 裁决 → 逐卡落地。
+> **阶段 0 状态：本文档只产卡与基线，生产代码零改动。** 每卡独立 commit、独立可回滚；先文档后代码。
+
+## 0. 通用验收口径（每卡共用）
+
+- 构建三件：`assembleDebug` / `assembleRelease` / `lintVitalRelease` 全过。
+- 物理机回归（OnePlus 5T `d5b395cf`，API 29，debug 包）：冷启动→就绪、
+  悬浮窗点击说话 zh/en 各 1 轮、petsay 注入冒烟、聊天页/设置页走查、杀进程恢复。
+- 性能不退化：对照 `04-perf-baseline.md`（冷启就绪 ≈8.5s；TTS RTF ≈5.0-5.6；en tok/s ≈31-36）。
+- 每卡交付记录：实测断言数 / 通过数 / 注入自检捕获数（记入 `05-risk-and-gates.md` 风格块）。
+- 红线（无卡批准不得触碰的已验证路径）：单 Activity+Compose+前台服务、STATIC 整句播放、
+  LLM 单线程串行、VAD 双轨（Silero 主 + Energy 降级）、SAF/procfd、幂等 preload、
+  onAnswer 即时落盘 + 5s 守护写。「各有专职不合并」清单见报告第三部分
+  （LlamaLlmPort/LlamaBridge、persist/ChatArchive、MicCapture/MicRecord、history/chatLog、
+  双入口 startPreload、双保险落盘）——**r1-r4 一律不涉及**。
+
+---
+
+## D-QTTS-r1 删除 core 死编排器（VoicePipeline / PipelineEvent / PipelineConfig）
+
+**状态**：DRAFT（待 ARCH 签）｜**风险等级**：低｜**冻结面影响**：无（仅修订非冻结文档叙事）
+
+### 问题
+`core/pipeline/VoicePipeline.kt`（164 行）是全仓**零实例化**的死编排器，与生产
+`ConversationEngine` 形成「状态机叙事双轨」：前者自称持有 F-01 状态机、宣称
+「`app.pet` 只订阅 events 渲染」，而生产实际出口是 `AppEngines.pipeline: StateFlow<PetState>`。
+
+### 证据（全部 grep/构建实测）
+- `grep -rn "VoicePipeline(" app core llamacpp` → 唯一命中 `VoicePipeline.kt:25`（定义本身）。
+- `PipelineEvent` / `PipelineConfig` 的全部匹配只出现在 `VoicePipeline.kt` 与其定义处
+  `Pipeline.kt`（生产无人消费）。
+- `TtsEngine.estimateDurationMs` 唯一生产性引用在 `VoicePipeline.kt:113`
+  （`PipelineEvent.Speech(pcm, tts.estimateDurationMs(sentence))`）；次引用为
+  `SpeechSelfTest.kt:178`（探针日志预估展示）。口型调度语义在生产端空转。
+- Release 代价≈0：`app/build.gradle.kts L46 isMinifyEnabled=true`，R8 将
+  `BuildConfig.DEBUG=false` 恒定折叠后死分支不入包。**纯维护面问题。**
+
+### 影响
+维护误导（新人/agent 会误以为 VoicePipeline 是管道所有者）+ 接口语义空转。
+对运行时性能**无主张**：删它不会提速、不会省内存（R8 已剥离）——不与性能优化混同。
+
+### 方案
+1. 删除 `VoicePipeline.kt` 整文件；
+2. `Pipeline.kt` 段删 `PipelineEvent`（含 Stage）与 `PipelineConfig`，
+   保留 `PetState` / `LlmPort` / `PromptBuilder` / `AsyncText` / `Turn`（生产在用）；
+3. `estimateDurationMs` 去留二选一（**需 ARCH 裁决**）：
+   - A. 保留接口与两实现，注释改口径为「探针预估用途，口型调度预埋（未接线）」；
+   - B. 接口与实现一起删（连 `SpeechSelfTest.kt:178` 日志段）。
+4. 文档对齐：`PROJECT-000/03-speech-pipeline.md`（若叙事文件在别处以实际为准）补一行
+   「生产状态出口 = AppEngines.pipeline（StateFlow<PetState>）；Event 型编排器未投产已移除」。
+   **不修改 `FROZEN-*.yaml` 任何定义**（F-01 被 ADR-001 引用受保护，本文档只是叙事澄清）。
+
+### 风险
+极低。零消费者；唯一风险是漏删 import —— 编译器兜底。
+
+### 回滚
+单 commit revert 即恢复原状。
+
+### 涉及文件与预计行数
+| 文件 | 动作 | 行数 |
+|---|---|---|
+| `core/src/main/java/com/naoacrtoc/core/pipeline/VoicePipeline.kt` | 删 | -164 |
+| `core/src/main/java/com/naoacrtoc/core/pipeline/Pipeline.kt` | 段删 | -50 ±10 |
+| `core/src/main/java/com/naoacrtoc/core/speech/SpeechEngines.kt` | 注释/方法（按裁决） | ±5 |
+| `framework/docs/PROJECT-000/03-speech-pipeline.md` | 叙事对齐 | +4 |
+
+净 -215 ±15 行。
+
+### 是否影响 release
+字节级近零（R8 本已剥离）；源码体积 -8KB 左右。不改 minify 配置（冻结约束）。
+
+### 验收标准
+- 全仓 grep `VoicePipeline|PipelineEvent|PipelineConfig` 零引用（附输出）；
+- 构建三件 PASS；
+- 真机 zh/en petsay 回归行为不变（对照 04-perf-baseline 时序无漂移）；
+- selftest 25 断言复跑计数不降。
+
+### 测试计划
+通用验收口径全项 + `--ez selftest`（25 断言）+ 探针一次冒烟（`--ez pipelineprobe` 如有）。
+
+### 需 ARCH 裁决项
+1. `estimateDurationMs` 选 A 还是 B；
+2. `03-speech-pipeline.md` 叙事修订是否构成「触及冻结面描述」（若是需 ARCH+SEC 双签）。
+
+---
+
+## D-QTTS-r3 探针与现实同步（低风险快修）
+
+**状态**：DRAFT｜**风险等级**：低｜**冻结面影响**：无
+
+### 问题与证据
+1. `SpeechSelfTest.runLlm`（`app/speech/SpeechSelfTest.kt:209` 附近）**硬编码**
+   `qwen2.5-0.5b-instruct-q4_k_m.gguf` —— 设备现役为 `Qwen3-0.6B-Q4_K_M.gguf`
+   （`ModelInstaller.LLM_GGUF`），该自检段**恒 skip**（真机 logcat 可证：LLM 段从未 PASS 过）。
+2. `InjectedConversation.kt` / `PetLoop.kt` **硬绑 `SherpaVitsTtsEngine`**
+   （import 直接可见）—— 2026-10-21 双语升级（Kokoro 择档）未追随，注入/门禁链路测的是
+   回退引擎。**实证漂移**。登记为 r2 待修项（本卡只登记 + 注释，不直接改编排）。
+3. `TtsEngine` 接口注释宣称「synthesize 返回 24kHz」：
+   实际 VITS 原生 8k → `ConversationEngine` 重采样 16k 播放；Kokoro 24k 原生。文档漂移。
+4. **【基线期新发现】debug intent 生命周期盲区**：运行态重发 `am start --es petsay`
+   全部被吞 —— `am start` 回
+   `Warning: Activity not started, intent has been delivered to currently running top-most instance`，
+   MainActivity 的 petsay/全部 debug 探针只在 `onCreate` 解析（L129-197 一带），
+   **无 onNewIntent 处理**（2026-10-21 18:47 单发复测：运行态单发 petsay，logcat 零响应，
+   见 `04-perf-baseline.md` 旁路注记）。修复动作归 D-QTTS-r4，本卡登记存证。
+5. `estimateDurationMs` 去留跟随 r1 裁决（本卡不含该项独立实现）。
+
+### 方案
+1. `SpeechSelfTest.runLlm` 模型常量改 `ModelInstaller.LLM_GGUF`，prompt 中立化
+   （探针语义保留在 `LlamaBridge` 层，不升层）；
+2. `InjectedConversation.kt` / `PetLoop.kt` 头部加 `TODO(r2): TTS 择档漂移` 注释 + 本卡号引用；
+3. `TtsEngine` iface 注释改为「返回引擎原生采样率 PCM（各引擎见 companion `SAMPLE_RATE`），
+   消费方按需重采样」；
+4. onNewIntent 盲区登记至 r4（本卡不改 MainActivity）。
+
+### 风险
+低。1 号只改常量+prompt 字串；2、4 号零行为改动；3 号注释级。
+
+### 回滚
+单 commit revert。
+
+### 涉及文件与预计行数
+| 文件 | 动作 | 行数 |
+|---|---|---|
+| `app/speech/SpeechSelfTest.kt` | 常量/prompt | ±8 |
+| `core/speech/SpeechEngines.kt` | 注释 | ±4 |
+| `app/conversation/InjectedConversation.kt` | TODO 注释 | +2 |
+| `app/pet/PetLoop.kt` | TODO 注释 | +2 |
+
+净 ±16 行。
+
+### 是否影响 release
+无（探针路径 release 死分支剥离；注释不入包）。
+
+### 验收标准
+- 真机 `--ez selftest`：LLM 段从 SKIP → PASS（logcat 摘录入卡）；
+- grep 证明常量= `ModelInstaller.LLM_GGUF`、注释口径更新；
+- 注入/门禁链路行为不变（漂移仅登记未动）。
+
+### 测试计划
+selftest 全探针一轮 + 通用回归口径。
+
+### 需 ARCH 裁决项
+`runLlm` 探针保留在 `LlamaBridge` 层的语义是否成立（或要求迁指向 `LlamaLlmPort` 生产层）。
+
+---
+
+## D-QTTS-r4 ModelPaths 纯搬家 + debug intent 收敛（含 onNewIntent 生命周期修复）
+
+**状态**：DRAFT｜**风险等级**：中低｜**冻结面影响**：无
+
+### 问题
+1. **职责错位**：模型根解析（ADR-013 的生产设施）挂在「自检」对象名下 ——
+   `ConversationEngine.init` / `LlamaLlmPort` / 探针群全部引用
+   `SpeechSelfTest.root()/asrDir()/asrMultiDir()/vitsDir()/kokoroDir()/ensureDirs()`。
+   外部目录优先回内部目录的规则 = 生产行为，却由自检件持有。
+2. **MainActivity onCreate 18+ 个 debug intent 分支**（selftest/perf/ttsbench/ttsquality/
+   streamprobe/pipelineprobe/convtest/convinject/prefillprobe/prefillthreads/quantbench/
+   kvprobe/…）且**无 onNewIntent**（r3 问题 4 实证）→ 代码越积越难审 + 运行态重发全空转。
+
+### 方案
+1. 新建 `app/speech/ModelPaths.kt`：把上述 6 个路径设施**原样搬入**（外部优先判据
+   `hasModels` 逐行保持）；调用点全仓改引（预估 ≤11 处，sed 级 diff）。
+   `SpeechSelfTest` 不保留委托（消灭双入口，grep 一次断根）。
+2. 新建 `app/speech/DebugIntents.kt`：`intent 名 → handler` 映射表，onCreate 单循环分发；
+   `onNewIntent(intent)` 走**同一入口**。生命周期语义二选一（**需 ARCH 裁决**）：
+   - **候选 A**：全部探针 + petsay 运行态可重触发（改变 petsay 现语义：从“仅冷启动一次”
+     变“每次 intent 有效”）—— 探针批量采数最方便；
+   - **候选 B（最保守）**：仅探针类运行态生效；petsay 维持冷启动单次语义，onNewIntent
+     只处理探针 extra。**未裁决前默认 B 供评审。**
+   BuildConfig.DEBUG 双保险保留；不新增权限、不扩大 release 探针暴露。
+
+### 风险
+中低：触碰 Activity 入口时序。候选 B 里 petsay 行为零变化；ModelPaths 搬家逐字节同文。
+
+### 回滚
+两段式：ModelPaths 与 DebugIntents 各自独立 commit，可单独 revert。
+
+### 涉及文件与预计行数
+| 文件 | 动作 | 行数 |
+|---|---|---|
+| `app/speech/ModelPaths.kt` | 新建 | +95 |
+| `app/speech/SpeechSelfTest.kt` | 搬出 | -75 |
+| 调用点（ConvEngine/LlamaLlmPort 等 ≤11 处） | 改引用 | 每处 1 行 |
+| `app/MainActivity.kt` | onCreate 收敛 + onNewIntent | -110 / +25 |
+| `app/speech/DebugIntents.kt` | 新建 | +120 |
+
+净 ≈ +40 行（含新文件）。
+
+### 是否影响 release
+无（DEBUG 门控保留；R8 剥离不变；不改 minify）。
+
+### 验收标准
+- ModelPaths 部分：`git diff` 逐行可审（行为不变），真机冷启动时间与基线一致（±1s）；
+- DebugIntents 部分：debug 入口逐项冒烟 ≥8 项（selftest / ttsbench / ttsquality /
+  streamprobe / pipelineprobe / convtest / convinject / micrecord …），保持原语义输出；
+- 按 ARCH 勾选的生命周期语义复测：运行态重发 intent 行为符合裁决（B：探针重触发、petsay 空泛注释）。
+
+### 测试计划
+通用回归口径 + 探针逐项冒烟 + （候选 A 时）zh/en petsay 各 2 轮运行态重发。
+
+### 需 ARCH 裁决项
+1. 生命周期语义 A/B；
+2. `SpeechSelfTest` 是否保留薄委托向后兼容（默认不保留）。
+
+---
+
+## D-QTTS-r2 编排收敛（设计卡——先批准设计，不直接改）
+
+**状态**：DRAFT（设计待批）｜**风险等级**：高｜**冻结面影响**：无（不触碰已验证路径语义）
+
+### 问题
+三套编排器三写同一条流水线（ASR→LLM→句切→TTS→播放）：
+- `ConversationEngine`（生产）
+- `InjectedConversation`（275 行，convinject 探针）
+- `PetLoop`（332 行，petloop 门禁，注释自承「无法注入音频源，故逐环节复用生产类」）
+
+漂移已实证（r3 问题 2：后两者硬绑 VITS）；另 `--ez convtest`
+（`MainActivity.kt:230` 附近）直接 `new ConversationEngine` 与 `AppEngines` 实例并存，
+探针运行期**双份全引擎内存**（基线 RSS≈1GB → 会冲到 ~2GB，7.9GB 设备尚可撑，属隐患）。
+
+### 已证明的边界（设计中不得破坏）
+STATIC 播放、LLM 单线程串行、VAD 双轨、SAF/procfd、幂等 preload、双保险落盘 ——
+全部**原样保留**；本卡只收敛「谁调用流水线」，不改流水线内部语义。
+
+### 设计（呈报稿）
+1. `ConversationEngine` 增加**第二入口**：
+   ```kotlin
+   suspend fun runSession(injected: InjectedSource, sink: Sink = defaultSink)
+   // InjectedSource = InjectedPcm(ShortArray) | InjectedText(String)
+   // 文本注入入口已存在（runSession injected 文本已在 L276 附近）——扩展 pcm 轨道；
+   // 注入音频跳过 mic 启动与 VAD 触发，直接走 ASR accept→finish。
+   ```
+2. `InjectedConversation` 降为**薄 wrapper**：构造参数→`runSession`调用 + 断言计数
+   （保留现有 intent 参数与输出格式，外部零感知）；
+3. `convtest` 改 `AppEngines.engine()` 复用（双实例消除）；
+4. `PetLoop` **双方案呈报（需 ARCH 裁决）**：
+   - 方案 A（彻底收敛）：改为调用 `runSession` 的门禁 wrapper —— 消 332 行平行实现；
+   - 方案 B（保留探针独立性）：PetLoop 保持逐环节复用，但加「生产类升级同步契约测试」
+     （编译期断言 + 每次生产 TTS 择档变更时必检清单）—— 承认探针故意不依赖生产
+     orchestration 的隔离价值。**未裁决前默认 B 供评审。**
+5. 迁移次序：先 InjectedConversation → 真机 zh/en 3+3 轮 → 再 PetLoop；
+   每步独立 commit + 回滚开关 = 单 revert（**不做运行时 feature flag**，避免长期旗标债）。
+
+### 风险
+高：触碰生产编排器；回归面=全部语音路径。缓解：分步迁移 + 每步全回归 +
+断言计数不降（门禁断言清单随卡更新）。
+
+### 回滚
+分步 commit 链式回滚；InjectedConversation/PetLoop wrapper 保留旧 intent 兼容，
+revert 恢复原实现零残留。
+
+### 涉及文件与预计行数
+| 文件 | 动作 | 行数 |
+|---|---|---|
+| `app/conversation/ConversationEngine.kt` | runSession 第二入口 | +80 ±20 |
+| `app/conversation/InjectedConversation.kt` | 降 wrapper | -200 ±30 |
+| `MainActivity.java`（convtest 分支） | 改复用 AppEngines | ±6 |
+| `app/pet/PetLoop.kt` | A 收敛 -260 / B +30 契约测试 | 二选 |
+
+### 是否影响 release
+无（主入口仍是生产 ConversationEngine；探针 release 死分支；不改 minify）。
+
+### 验收标准（含未决基线口径）
+- **zh/en 各 3 轮物理机全过** —— 因 petsay 目前只冷启生效：修复入口后（r4 按 A/B 裁决）
+  在运行态采齐；若先于 r4 落地则「每轮 force-stop+冷启注回」补采（本卡注明该口径）；
+- convtest 单实例：内存实测（基线 notes 里无 convtest 运行前后 RSS 差值条目，
+  验收时补 `run-as … /proc/<pid>/status` 前后对照）；
+- 门禁断言计数不降；双语择档在生产/注入/门禁三路一致（Kokoro int8 路径日志证据）。
+
+### 测试计划
+通用回归口径 + zh/en 各 3 轮 + selftest + 趁机补 TTS 降级路径（手动把 device 目录
+kokoro fp32/int8 移出 → 确认回退 VITS 路径）+ LLM SAF 覆盖回归。
+
+### 需 ARCH 裁决项
+1. PetLoop 方案 A / B；
+2. InjectedSource 抽象归属 core 还是 app 层；
+3. r4 若先按候选 B 落地：petsay 运行态采数口径是否符合 r2 验收（否则倒逼 A）。
+
+---
+
+## 新发现登记（本阶段不开新卡号）
+
+| # | 发现 | 证据 | 归属 |
+|---|---|---|---|
+| N-1 | 运行态 debug intent（含 petsay）全部空转 | r3 问题 4（2026-10-21 18:47 复测） | D-QTTS-r4 |
+| N-2 | convtest 双实例内存隐患 | r2 问题段（代码现状） | D-QTTS-r2 |
+| N-3 | gfx janky 77.78%（18 帧样本） | 04-perf-baseline 注记 | 已定性为采样偏置，不开卡 |
+
+## 建议签署顺序
+
+**r1 → r3 → r4 → r2**（r1 纯删零风险探路；r3 快修清探针债；
+r4 搬家+生命周期为 r2 验收口径铺路；r2 设计在 r4 勾选语义后终稿）。

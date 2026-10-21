@@ -452,3 +452,21 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - 虚警归因：陈年监听壳用 [ -s ] 等 0 字节 .done 标记（fetch.sh touch 约定）→ 2h 超时空响；
 #   连沿三次触发「ls --block-size=K 读作 KB」教训（305077KiB 误读 305KB）——STATUS 已两度入册，三度自纠
 # - 修复：tools/fetch.sh L18 skip 判定 -s→-f（0 字节完成标记约定下 -s 恒假，SKIP 从不触发）
+# ---- 会话 P 阶段 0：缺陷卡 + 性能基线（AGENTS §9，未改生产代码） ----
+# - 新增 PROJECT-QTTS/03-defect-cards.md：D-QTTS-r1(删 core 死编排 VoicePipeline/PipelineEvent/Config
+#   ~220 行，连 estimateDurationMs 裁决) / r3(探针与现实同步：runLlm 常量脱节、Injected/PetLoop
+#   VITS 漂移登记、iface 24kHz 文档、estimateDurationMs 去留) / r4(ModelPaths 纯搬家 +
+#   debug intents 收敛 onCreate→map+onNewIntent，petsay 生命周期语义 A/B 待裁) /
+#   r2(设计卡：三套编排器收敛 runSession(injectedPcm/Text)，convtest 双实例消除，
+#   PetLoop A/B 双方案呈报)
+# - 新发现 N-1 坐实：运行态 am start --es petsay 全被吞（onCreate-only，无 onNewIntent
+#   处理；18:47 单发复测零响应）——基线轮次全改「每轮 force-stop+冷启注回」
+# - 新增 PROJECT-QTTS/04-perf-baseline.md（OnePlus 5T d5b395cf debug 同源码树）：
+#   冷启→就绪 8.49-8.53s×7 样本（ASR 4.1/Kokoro 3.7/LLM 0.7 + warmup prefill ~1.5s → ≈10s 可对话）；
+#   对话轮 zh×3/en×3：TTS RTF≈4.92-6.17（主导项 ≥85% 墙钟）、LLM en 31-36 tok/s zh 7-18 tok/s、
+#   prefill 278-487ms；资源：VmRSS≈1.02GB(HWM 1.05GB)、Native PSS 546MB、Threads 27→39、
+#   CPU 稳态 1.3%、GC 征兆无、underrun=0、gfx 77.78% janky=18 帧采样偏置不作论据；
+#   初判瓶颈=Kokoro RTF + 冷启串行加载——r1-r4 无性能承诺，D-PERF 另立
+# - PROJECT-000/06-repo-layout.md 增「引擎与探针登记册」节：Supertonic=评测件/待退役；
+#   VadCal/VadTiming/VadProbe 目标未过期；探针家族 release 代价≈0（R8 死分支剥离）
+# - 待 ARCH 签署顺序建议：r1→r3→r4→r2（r2 设计批准后终稿）
