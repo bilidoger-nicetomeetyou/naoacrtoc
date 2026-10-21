@@ -40,7 +40,7 @@
 
 ## D-QTTS-r1 删除 core 死编排器（VoicePipeline / PipelineEvent / PipelineConfig）
 
-**状态**：APPROVED（裁决记录见上节）｜**风险等级**：低｜**冻结面影响**：无（仅修订非冻结文档叙事）
+**状态**：DONE / CLOSED（2026-10-21 ARCH 二裁关闭；验收证据见本文件 §r1 实施记录）
 
 ### 问题
 `core/pipeline/VoicePipeline.kt`（164 行）是全仓**零实例化**的死编排器，与生产
@@ -108,7 +108,8 @@
 
 ## D-QTTS-r3 探针与现实同步（低风险快修）
 
-**状态**：APPROVED（裁决记录见上节）｜**风险等级**：低｜**冻结面影响**：无
+**状态**：IN-PROGRESS（2026-10-21；裁决：仅改 runLlm 常量 `ModelInstaller.LLM_GGUF`，
+保留 bridge 层直测；VITS 漂移/24kHz/onNewIntent 在本卡范围见下）｜**风险等级**：低｜**冻结面影响**：无
 
 ### 问题与证据
 1. `SpeechSelfTest.runLlm`（`app/speech/SpeechSelfTest.kt:209` 附近）**硬编码**
@@ -378,3 +379,47 @@ app/speech/PipelineProbe.kt:87:（注释级提及，指向死件删除卡号，�
 ### 是否触发裁决项
 - **PipelineDeps 同族删除**：超出 ARCH 点名的三件（VoicePipeline/PipelineEvent/PipelineConfig），
   同 commit 交付——如不认可，仅 `git clone` 后重加 9 行 data class 即可恢复（单独 revert 粒度足够）。
+  **ARCH 2026-10-21 追认：批准。定语备案——同族死件，经 grep 零引用确认后随卡删除。**
+- r1 状态（ARCH 2026-10-21 二裁）：**DONE / CLOSED**（四条呈报：PipelineDeps 批准、
+  b29f62f 转独立 r0 登记、release 无探针边界知悉、叙事现状节保留）。
+
+---
+
+## D-QTTS-r0 构建基础设施缺陷：proguard-rules.pro 从未入库（已修复，追加登记）
+
+**状态**：FIXED（不阻塞任何卡；单独立档防误读）｜**发现/修复 commit**：`b29f62f`
+
+### 问题
+`app/build.gradle.kts` release 块引用 `"proguard-rules.pro"`，而该文件**从未入库** →
+`:app:assembleRelease` 在本仓库历史上**从未成功构建过**（debug 不跑 R8，缺陷被掩盖）。
+
+### 证据
+1. 修复前取证（2026-10-21 19:0x）：
+   - `ls app/proguard-rules.pro` → No such file or directory；
+   - `git check-ignore -v app/proguard-rules.pro` → 未被 ignore；
+   - `git log --oneline --all -- app/proguard-rules.pro` → **空输出（全历史零提交）**；
+   - 首次 `:app:assembleRelease` → `minifyReleaseWithR8 FAILED: Supplied proguard
+     configuration does not exist: …app/proguard-rules.pro`。
+2. R8 两处原生面断链（缺 keep 时）：①`LlamaBridge` C 侧按 mangled Java 名
+   （`Java_com_naoacrtoc_llamacpp_*`）extern 绑定，改名即断链；②`TokenBridge.onToken`
+   被改名 → 真机实拍 `NoSuchMethodError: no non-static method "Lf2;.onToken
+   (Ljava/lang/String;)V"`（release 冒烟 logcat 19:08:37.326）。
+3. 修复内容：`-keep class com.naoacrtoc.llamacpp.** { *; }` +
+   `-keep class com.k2fsa.sherpa.onnx.** { *; }` + `SourceFile/LineNumberTable`。
+4. 复现/验证命令与结果：
+   ```bash
+   bash tools/gradlew.sh :app:clean :app:assembleRelease   # BUILD SUCCESSFUL（13s 组）
+   # release 大小 1,020,831,067 bytes；mapping.txt 中
+   #   LlamaBridge 保持原名；com.k2fsa.sherpa.onnx.* 123 个类保留
+   # 真机（debug-keystore 签名安装）冷启动加载链全通：
+   #   模型安装(新增0) → ASR 就绪 → TTS 就绪 → LLM 已加载 → 预热 prefill ok
+   ```
+
+### 影响与教训
+- release「从未构建」**非 r1 引入**，是仓库初始配置缺陷；r1 的体积对比因 r0 修复才成为可能。
+- 新结论（登记）：release 回归口径 = **冷启动加载链级**（探针/petsay 全部 `BuildConfig.DEBUG`
+  门控，MainActivity L171-178）；r3/r4 不得为跑探针放宽门控；r4 DebugIntents 按 debug-only 设计。
+
+---
+
+## D-QTTS-r3 实施记录（2026-10-21，in progress → 本节随执行补完）
