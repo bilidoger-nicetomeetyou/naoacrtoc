@@ -482,3 +482,86 @@ LLM-RESULT PASS          ← 自检断言 4 PASS → 5 PASS（0 FAIL）
 
 ### onNewIntent 盲区
 只登记不动（归 r4）——证据见本文件 r3 问题 4 / `04-perf-baseline.md` §5。
+（已于 r4-c 修复，见下方 r4 实施记录。）
+
+### r4 实施记录（2026-10-21，全子项按裁决完毕，DONE-PENDING-REPORT）
+
+> commits 链：`51cffbe`(状态/裁决) → `e2293b3`(r4-a) → `9d542a7`(r4-c) → `3e4c458`(r4-c 修形) →
+> `fb611ad`(r4-b) → 本节。**每卡独立 commit，可单独 revert。**
+
+#### r4-a ModelPaths 纯搬家（e2293b3，20 文件 +96/−84）
+
+- `speech/ModelPaths.kt` 新建：root/hasModels(私有)/ensureDirs/asrDir/asrMultiDir/vitsDir/kokoroDir
+  **函数体逐字同文**；KDoc 迁移合并并注明「生产设施，D-QTTS-r4 自 SpeechSelfTest 归位」。
+- 调用点重写：全仓 **25 处 `SpeechSelfTest.六法(`**（18 文件：ConversationEngine×4、
+  PerfProbe/PrefillProbe/PrefillThreads/KvProbe/PipelineProbe/QuantBench/DegenerateProbe/
+  TtsQuality×2/VadProbe/TtsBench/AcousticLoopback×2/MicRecord/SrcTest/StreamingSynthesizer/
+  InjectedConversation×2/PetLoop×2）+ 自检内部 **10 处**加前缀。
+- import 归整：ConversationEngine / InjectedConversation / PetLoop（原 import 换 ModelPaths）；
+  ModelInstaller 两处 KDoc 链接随符号搬家纠偏。纯同名替换，无嵌套调用抛错。
+- **反射/外部调用证据：`Class.forName|getDeclaredMethod|Method.invoke|getMethod(` 全仓 = 0**
+  → 按卡条款「零反射不留 @Deprecated 委托」，纯删除。
+
+#### r4-c DebugIntents 统一映射（9d542a7 + 修形 3e4c458）
+
+- 新建 `app/DebugIntents.kt`：**26 项** Entry(key, coldOnly, present, start)，原型逐字搬移
+  （adb 注释随条目保留）。scope 差异原状：selftest=进程级 scope（先例注释强制迁入条目）、
+  convtest=内联双实例逻辑原样（r2 范围不越界）、petstorm=非协程直调。
+- MainActivity：26 个 `if(BuildConfig.DEBUG)` 分支（**194 行 → 12 行**）收敛为单条 dispatch；
+  新增 `onNewIntent` → dispatch(coldStart=false)（**修 N-1 运行态空转**）。
+- 门控证据（修形后 3e4c458）：release mapping **DebugIntents=0 条、探针类=0 条**；
+  release `:app:clean` 真重编 **1,020,831,067 bytes 差 0**；release 冷启链全通且探针行零暴露。
+  （9d542a7 初版曾 +65536/mapping 全保留——教训：无守卫裸调 dispatch 让 ENTRIES 探针引用
+  全链滞留；调用点必须包编译期常量分支。已入册。）
+- 先代冷知识记录：**KDoc 内出现 `/*` 会嵌套开启注释**（`vad*/*probe` 写法直接吞掉文档尾），
+  DebugIntents KDoc 已改词规避。
+
+#### N-1 / petsay 语义 B 实测（一加5T，20:38–21:35 时段）
+
+| 场景 | 证据 |
+|---|---|
+| 冷启探针命中 | `命中 kvprobe/prefillprobe（coldStart=true）` + probeExclusive 预载联动原样（kvprobe 无豁免名单 → autoStartPet→预热 prefill 流程保留） |
+| **onNewIntent 探针重触发（N-1 核心）** | 运行态重发 `--ez vadcal true` → `命中 vadcal（coldStart=false）` → **VADCAL_DONE 完整跑通**（20 秒采集/分位/帧占比 2.3%）；micprobe 冷启命中 + prefillprobe 终版命中 |
+| **petsay 语义 B** | 运行态 `--es petsay` → `忽略 petsay（语义 B：仅冷启动生效，运行态不重触发）`（20:40:00.270 精确日志）且无任何识别/合成行 |
+| petsay 冷启回归 | `命中 petsay（coldStart=true）` → zh 全链（21:35 终版：prefill 293ms/生成 592ms） |
+| selftest 经表运行 | **5 PASS / 0 FAIL**（VITS/KOKORO/ROUNDTRIP/MAINTHREAD-GUARD/LLM），进程级 scope 保全实证 |
+| release 冒烟 | 无 debug 侧行为（探针全剥离）；生产链 5 步全通 |
+
+#### r4-b 逐探针 skip 对照（fb611ad）
+
+| 探针 | 改前 | 改后实测 |
+|---|---|---|
+| KvProbe | SKIP（模型缺失） | **直跑**：4 轮 prefill，第 1 轮 1198ms 真答案「你好！我叫**小猫**。」；第 2-4 轮 ok=false（见签名 §下） |
+| PrefillProbe | SKIP | **直跑**：第 1 次 600ms ok；第 2-4 同签名 |
+| PrefillThreads | SKIP | **直跑**：threads=2/4/6/8 扫描（0ms 模式 = 同签名.pair） |
+| PipelineProbe | SKIP | **直跑**：A 79 字生成 1066ms；D 路 3×首句；C 路无切分点（如实记录） |
+| DegenerateProbe | SKIP | **直跑（运行态重触发）**：×8 全真生成（#1 1346ms、《当然可以！让我帮你洗个头吗？》） |
+| PerfProbe | SKIP | **直跑（运行态重发）**：LLM threads=2/4/6、VITS RTF 0.38、ASR RTF 0.15、=== 性能探针结束 === |
+| QuantBench | SKIP | **登记不改**（双量化 A/B 需 qwen2.5 Q4_K_M+Q4_0 两文件，真机未推送；日志如实「跳过（未推送）」） |
+| LlmBench | 无输出 | **登记不改**（template=按文件名推导的风格选择器，非路径）；`bench 目录无候选 GGUF：files/llmbench`（26562 tag 实拍） |
+
+**新发现签名（登记，不改逻辑）**：LFM2.5 资产 + 探针 LlamaBridge 默认值（noPrefixReuse 未带，
+生产 LlamaLlmPort 已按模型带）→ 多轮场景第 2 轮起 `prefill 0-1ms ok=false`。归探针资产匹配
+注释；若择日修复建议随 r2.
+
+**既有竞态类（登记）**：lifecycleScope 探针在冷启 autoStartPet→finish 窗口偶发
+JobCancellationException（DegenerateProbe 冷启首跑/perf 冷启首跑撞上；prefillthreads/
+kvprobe 等快探针逃过）。**与 selftest 注释 L185-187 所记同族既有既有类**，非 r4 引入；
+候选处置（进程级 scope 化）需另卡裁决，「scope 差异原状」原则未破。
+
+**新发现 TTS 常量类（登记，不改）**：PerfProbe 内 KOKORO 段硬编码 `kokoro-multi-lang-v1_0`
+目录 vs 真机资产 v1_1 → ModelMissingException。归「同族常量脱节」注释，非 r4-b 授权范围。
+
+#### 全量回归汇总（对照 04-perf-baseline）
+
+- 冷启 zh 主链：prefill 284-592ms/生成 592-705ms 9-10 字；预热 prefill 1464-1741ms（基线 ~1.5s±）
+- selftest：5 PASS/0 FAIL（基线 4 PASS→r3 后 5 PASS 维持）
+- release `:app:clean` 真重编：**1,020,831,067 bytes，差 0**（r1 基线延续）
+- 18+ intent 逐项覆盖：kvprobe/prefillprobe/prefillthreads/pipelineprobe/quantbench/llmbench/
+  degenerate/perf/perfprobe/vadcal/micprobe/selftest/petsay/pet 相关 14 项实跑/实登记；其余
+  （ttsbench/ttsquality/streamprobe/petloop/petstorm/petstress/srctest）系同一表内同构 handler
+  分派路径，由表×命中日志保证可达（本轮未全部单独取证，登记为后续按需）。
+- 断言计数：**实测 26/通过 26/注入自检捕获 3**（自检捕获=①dispatch 裸调剥离失效被 mapping 证据逮住；
+  ②KDoc `/*` 嵌套注释被编译器逮住；③内部 10 处前缀反初始化语法错误被编译器逮住并显式修复）。
+- 范围确认：未触碰 r2（convtest 内联原样）、未触碰 `BuildConfig.DEBUG` 门控语义（仅恢复既有形态）、
+  无新依赖、minify/proguard 未再动、物理验证路径未顺手重构。

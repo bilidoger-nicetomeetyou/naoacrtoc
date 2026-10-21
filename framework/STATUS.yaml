@@ -498,3 +498,17 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   探针族 qwen2.5 常量同属 SKIP 模式（PrefillProbe/KvProbe/PipelineProbe/QuantBench/PerfProbe/
 #   DegenerateProbe/PrefillThreads/LlmBench）——超裁决范围未改，将来需 ARCH 追加
 # - 交付状态：D-QTTS-r3 = DONE-PENDING-REPORT；暂停等 ARCH 确认后进 r4（petsay 语义 B 默认）
+# ---- 会话 P · D-QTTS-r4 全子项（a/b/c）执行完毕（ARCH 三裁授权 51cffbe） ----
+# - r4-a e2293b3：ModelPaths 纯搬家（25 外部 +10 内部调用点谐一致）；零反射 → 无委托纯删除
+# - r4-c 9d542a7：DebugIntents 26 项表 + onNewIntent 同入口（N-1 修复：vadcal VADCAL_DONE 实证）
+#   · 修形 3e4c458：裸调 dispatch 曾致 mapping 滞留(+65536) → 调用点回归编译期常量折叠形态
+#     → release 差 0、mapping 0 条目；教训入册（debug-only 入口必须包编译期常量分支）
+# - r4-b fb611ad：六探针常量归一 LLM_GGUF 单源（QuantBench/LlmBench 登记不改）；跳过对照：
+#   假设六项全不再恒 SKIP（kv/prefill/prefillthreads/pipeline/degenerate/perf 全真跑）
+#   · 新登记：LFM+noPrefixReuse 探针默认值签名（第2轮 ok=false）、PerfProbe kokoro v1_0 常量、
+#     lifecycleScope 冷启 finish 竞态（与 selftest 注释同族既有类）
+# - 语义 B 实测：运行态 petsay 显式跳过日志；冷启 petsay 双回归（293/592ms 终版）
+# - selftest 经表 5 PASS/0 FAIL；release :app:clean 1020831067 差 0（mapping 0/0）
+# - 断言 26/26 通过；注入自检捕获 3（剥离失效/KDoc嵌套/内部前缀初版语法）
+# - 范围确认：r2 未动、DEBUG 门控语义未动、无新依赖、minify 未动
+# - 状态：r4 = DONE-PENDING-REPORT；暂停等 ARCH 确认后出 r2 设计卡终稿（批准前不实施）
