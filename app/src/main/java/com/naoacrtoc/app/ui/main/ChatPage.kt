@@ -40,8 +40,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,13 +65,14 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 /**
  * 对话页（微信式气泡；R-UI-6/7/8 的 Compose M3 重写）。
  *
  * 数据源 = 引擎 [AppEngines.engine()] 的 chatLog（1s 轮询，引擎无 Flow）。
- * 发送状态：乐观气泡——点发送立即入列「发送中」，引擎入账后由轮询撤掉；
- * 引擎忙（sayText=false）→ 气泡转「失败」，点击重试。
+ * 发送状态三态（乐观气泡）：等待引擎就绪（预载期发送→就绪自动发出）→
+ * 发送中→引擎入账转正；真实忙（录音/思考/说话中）→ 失败红字，点击重试。
  */
 @Composable
 fun ChatScreen() {
@@ -78,19 +81,22 @@ fun ChatScreen() {
     var text by rememberSaveable { mutableStateOf("") }
     var entries by remember { mutableStateOf<List<ChatEntry>>(emptyList()) }
     var pendingText by rememberSaveable { mutableStateOf<String?>(null) }
-    var pendingFailed by rememberSaveable { mutableStateOf(false) }
+    /** 乐观条目三态：1=等待引擎就绪（预载期发送→就绪自动发出） 2=已受理待入账 3=失败可重试 */
+    var pendingState by rememberSaveable { mutableIntStateOf(0) }
     var inputFocused by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         while (isActive) {
             val snap = AppEngines.engine()?.chatSnapshot().orEmpty()
             entries = snap
-            if (pendingText != null && !pendingFailed) {
+            if (pendingText != null && pendingState == 2) {
                 // 引擎已入账真实用户气泡 → 撤掉乐观条目（发完即「已发」）
                 if (snap.any { it.role == Turn.Role.USER && it.text == pendingText }) {
                     pendingText = null
+                    pendingState = 0
                 }
             }
             delay(1000)
@@ -100,12 +106,33 @@ fun ChatScreen() {
     fun submit(raw: String) {
         val t = raw.trim()
         if (t.isEmpty()) return
-        val ok = AppEngines.engine()?.sayText(t) == true
+        val eng = AppEngines.engine()
+        if (eng == null || AppEngines.preloadActive()) {
+            // 引擎未就绪（应用冷启预载 ~18s）：**不是失败**——转排队等待态，
+            // 宿主就绪后自动发出（随应用启动体验的收尾：聊天等引擎，不让用户
+            // 感知加载窗）。真实机缺陷：曾于此窗口直接判失败+误导性「宠物正忙」。
+            pendingText = t
+            pendingState = 1
+            scope.launch {
+                while (AppEngines.engine() == null || AppEngines.preloadActive()) {
+                    delay(500)
+                }
+                val ok = AppEngines.engine()?.sayText(t) == true
+                if (pendingText == t && pendingState == 1) { // 用户没动它（没重试/没删）
+                    pendingState = if (ok) 2 else 3
+                    if (!ok) {
+                        Toast.makeText(ctx, "引擎已就绪但受理失败，可点重试", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            return
+        }
+        val ok = eng.sayText(t)
         pendingText = t
-        pendingFailed = !ok
+        pendingState = if (ok) 2 else 3
         if (!ok) {
             Toast
-                .makeText(ctx, "宠物正忙（录音/思考/说话中）", Toast.LENGTH_SHORT)
+                .makeText(ctx, "稍候再试（录音/思考/说话中）", Toast.LENGTH_SHORT)
                 .show()
         }
     }
@@ -139,9 +166,9 @@ fun ChatScreen() {
                 item {
                     PendingRow(
                         text = p,
-                        failed = pendingFailed,
+                        state = pendingState,
                         time = timeFmt.format(Date()),
-                        onRetry = { if (pendingFailed) submit(p) },
+                        onRetry = { if (pendingState == 3) submit(p) },
                     )
                 }
             }
@@ -306,10 +333,31 @@ private fun BubbleRow(e: ChatEntry, idx: Int, timeFmt: SimpleDateFormat) {
     }
 }
 
-/** 乐观发送条目：发送中 / 失败（点击重试）。 */
+/** 乐观发送条目：等待引擎就绪 / 发送中 / 失败（点击重试）。 */
 @Composable
-private fun PendingRow(text: String, failed: Boolean, time: String, onRetry: () -> Unit) {
+private fun PendingRow(text: String, state: Int, time: String, onRetry: () -> Unit) {
     val colors = chatColors()
+    // 1=等待引擎就绪（中性） 2=发送中（品牌绿） 3=失败（错误底）
+    val bubbleColor = when (state) {
+        3 -> MaterialTheme.colorScheme.errorContainer
+        1 -> MaterialTheme.colorScheme.surfaceContainerHigh
+        else -> colors.bubbleUser
+    }
+    val textColor = when (state) {
+        3 -> MaterialTheme.colorScheme.onErrorContainer
+        1 -> MaterialTheme.colorScheme.onSurface
+        else -> colors.onBubbleUser
+    }
+    val caption = when (state) {
+        1 -> "等待引擎就绪…"
+        3 -> "发送失败 · 重试 $time"
+        else -> "发送中 $time"
+    }
+    val captionColor = if (state == 3) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -323,7 +371,7 @@ private fun PendingRow(text: String, failed: Boolean, time: String, onRetry: () 
                 .padding(horizontal = 6.dp),
         ) {
             Surface(
-                color = if (failed) MaterialTheme.colorScheme.errorContainer else colors.bubbleUser,
+                color = bubbleColor,
                 shape = RoundedCornerShape(
                     topStart = Dimens.bubbleCorner,
                     topEnd = Dimens.bubbleTail,
@@ -334,21 +382,21 @@ private fun PendingRow(text: String, failed: Boolean, time: String, onRetry: () 
                 Text(
                     text,
                     style = MaterialTheme.typography.bodyLarge,
-                    color = if (failed) MaterialTheme.colorScheme.onErrorContainer else colors.onBubbleUser,
+                    color = textColor,
                     modifier = Modifier
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
-                            enabled = failed,
+                            enabled = state == 3,
                             onClick = onRetry,
                         ),
                 )
             }
             Text(
-                if (failed) "发送失败 · 点击重试 $time" else "发送中 $time",
+                caption,
                 style = MaterialTheme.typography.labelSmall,
-                color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = captionColor,
                 modifier = Modifier
                     .padding(top = 2.dp)
                     .align(Alignment.End),
