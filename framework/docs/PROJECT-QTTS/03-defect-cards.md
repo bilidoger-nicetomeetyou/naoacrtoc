@@ -2,7 +2,26 @@
 
 > 来源：《应用运行逻辑与模块冗余分析报告（2026-10-21）》（见本目录会话记录与 04-perf-baseline）。
 > 流程依据：AGENTS §9 —— 发现文档/冻结叙事与代码现实矛盾 → 开卡 → ARCH 裁决 → 逐卡落地。
-> **阶段 0 状态：本文档只产卡与基线，生产代码零改动。** 每卡独立 commit、独立可回滚；先文档后代码。
+
+## 裁决记录（2026-10-21 ARCH，本节即授权书）
+
+- **r1 approved**：删 `VoicePipeline.kt`/`PipelineEvent`/`PipelineConfig`；
+  `estimateDurationMs` **删接口方法**（自检需要时长则本地诊断日志或删日志，不留半死接口）；
+  F-01 叙事修订允许（只改过时注释/文档，不触 ADR/冻结面）。
+- **r3 approved**：`runLlm` **保留 bridge 层直测**，仅改 `ModelInstaller.LLM_GGUF` 常量；
+  Injected/PetLoop 漂移只登记（修复归 r2）；iface 24kHz 按 VITS 8k/Kokoro 24k 修正。
+- **r4 approved**：ModelPaths **纯搬家不留委托**（除非 grep 证明反思/外部调用）；18+ intent 收敛
+  `DebugIntents` 映射表，onCreate/onNewIntent 同一入口；petsay 生命周期**默认 B（仅探针重触发）**，
+  生产幂等不引入生产开关；N-1 修复需日志/断言证据；18+ intent 逐项可用。
+- **r2 设计终稿待批（不实施）**：PetLoop **选 A 收敛**；`InjectedSource` 定义 core 层、
+  ConversationEngine 拥有；convtest 复用 AppEngines 或显式释放；两步迁移 + 旧入口兼容 + 单 revert +
+  无 feature flag；设计卡须含断言计数/zh+en 各 3 轮/回滚步骤/迁移前后基线对比/文件行数。
+- 总则：顺序 r1→r3→r4→r2 终稿；每卡暂停回报再进；性能只承诺「不退化」（对照 04-perf-baseline）；
+  「各有专职」清单不动；N-1 归 r4、N-2 归 r2、N-3 不开卡。
+- **BUILD 补充事实（执行 r1 时实证）**：build.gradle.kts 引用的 `app/proguard-rules.pro`
+  从未入库 → release 首次被修通。R8 两处断链实锤（LlamaBridge extern 绑定、
+  TokenBridge.onToken GetMethodID 回调）→ 整包 keep `com.naoacrtoc.llamacpp.**` 与
+  AAR 包 keep 修复（详见 r1 实施证据）。
 
 ## 0. 通用验收口径（每卡共用）
 
@@ -21,7 +40,7 @@
 
 ## D-QTTS-r1 删除 core 死编排器（VoicePipeline / PipelineEvent / PipelineConfig）
 
-**状态**：DRAFT（待 ARCH 签）｜**风险等级**：低｜**冻结面影响**：无（仅修订非冻结文档叙事）
+**状态**：APPROVED（裁决记录见上节）｜**风险等级**：低｜**冻结面影响**：无（仅修订非冻结文档叙事）
 
 ### 问题
 `core/pipeline/VoicePipeline.kt`（164 行）是全仓**零实例化**的死编排器，与生产
@@ -89,7 +108,7 @@
 
 ## D-QTTS-r3 探针与现实同步（低风险快修）
 
-**状态**：DRAFT｜**风险等级**：低｜**冻结面影响**：无
+**状态**：APPROVED（裁决记录见上节）｜**风险等级**：低｜**冻结面影响**：无
 
 ### 问题与证据
 1. `SpeechSelfTest.runLlm`（`app/speech/SpeechSelfTest.kt:209` 附近）**硬编码**
@@ -150,7 +169,7 @@ selftest 全探针一轮 + 通用回归口径。
 
 ## D-QTTS-r4 ModelPaths 纯搬家 + debug intent 收敛（含 onNewIntent 生命周期修复）
 
-**状态**：DRAFT｜**风险等级**：中低｜**冻结面影响**：无
+**状态**：APPROVED（裁决记录见上节；petsay 默认 B）｜**风险等级**：中低｜**冻结面影响**：无
 
 ### 问题
 1. **职责错位**：模型根解析（ADR-013 的生产设施）挂在「自检」对象名下 ——
@@ -210,7 +229,7 @@ selftest 全探针一轮 + 通用回归口径。
 
 ## D-QTTS-r2 编排收敛（设计卡——先批准设计，不直接改）
 
-**状态**：DRAFT（设计待批）｜**风险等级**：高｜**冻结面影响**：无（不触碰已验证路径语义）
+**状态**：DESIGN-FINAL-PENDING（PetLoop A / InjectedSource core 层 / convtest 复用 / 两步迁移已裁决；终稿在 r4 后提交，批准前不实施）｜**风险等级**：高｜**冻结面影响**：无（不触碰已验证路径语义）
 
 ### 问题
 三套编排器三写同一条流水线（ASR→LLM→句切→TTS→播放）：
