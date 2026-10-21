@@ -95,7 +95,7 @@ class ConversationEngine(
     private var llm: LlamaLlmPort? = null
     /**
      * prompt 构造器：风格/noThink 按**当前生效模型**在 init 时重建（见 refreshPrompt）——
-     * 这是因为用户可在设置页把主模型换成 gemma/Qwen3/LFM2 任意一族。
+     * 这是因为用户可在设置页把主模型换成 gemma/Qwen3 任意一族（任意自选 GGUF）。
      */
     private var prompt: PetPromptBuilder = PetPromptBuilder(style = ModelInstaller.PROMPT_STYLE, noThink = ModelInstaller.NO_THINK)
 

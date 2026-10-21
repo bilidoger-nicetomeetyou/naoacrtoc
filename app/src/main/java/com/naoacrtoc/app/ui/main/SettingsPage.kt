@@ -147,11 +147,11 @@ fun SettingsScreen() {
 
         // ── 模型加载 ──
         SettingGroup("模型加载") {
-            SettingRow(title = "当前模型", sub = modelLabel ?: "内置随包（LFM2.5-230M）")
+            SettingRow(title = "当前模型", sub = modelLabel ?: "内置随包（Qwen3-0.6B-Q4_K_M）")
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             SettingRow(
                 title = "使用内置随包模型",
-                sub = "恢复 LFM2.5-230M（下次会话生效）",
+                sub = "恢复内置 Qwen3-0.6B-Q4_K_M（下次会话生效）",
                 onClick = {
                     Prefs.setSelectedModelPath(ctx, null)
                     refreshTick++

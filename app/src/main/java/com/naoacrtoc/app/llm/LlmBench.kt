@@ -23,7 +23,6 @@ import java.io.File
  * 候选文件用 adb push 到 files/llmbench 目录（不经 ModelInstaller），
  *   Qwen3* → qwen3（assistant 段后直接注入空 think 闭合块，等价 enable_thinking=false，
  *                  否则 128 token 预算全被思考吃掉）
- *   LFM2*  → lfm2（Liquid 官方 llama.cpp 示例格式，<|startoftext|> 起）
  *   Llama* → llama3（start_header_id 格式）
  *   其余   → chatml（族外兜底）
  *
@@ -73,7 +72,6 @@ object LlmBench {
     private fun benchOne(gguf: File) {
         val template = when {
             gguf.name.startsWith("Qwen3") -> "qwen3"
-            gguf.name.startsWith("LFM2") -> "lfm2"
             gguf.name.startsWith("Llama") -> "llama3"
             gguf.name.startsWith("gemma") -> "gemma4"
             else -> "chatml"
@@ -83,7 +81,7 @@ object LlmBench {
         try {
             val t0 = System.currentTimeMillis()
             if (bridge.loadModel(gguf.absolutePath, N_CTX, N_THREADS,
-                    gguf.name.startsWith("LFM2")).isFailure) {
+                    false).isFailure) {   // 前缀复用豁免家族已退役（07 退役节）
                 Log.i(TAG, "[FAIL] 加载失败: ${bridge.lastPrefillError}")
                 return
             }
@@ -151,7 +149,6 @@ object LlmBench {
         // Qwen3：官方软开关 /no_think 挂 system 尾（空闭合块注入已被实测证伪：
         // think 照跑，96 token 预算被思考吃穿）。直接答，等价 enable_thinking=false。
         "qwen3" -> imChain(userText, assistantSuffix = "", sysExtra = " /no_think")
-        "lfm2" -> imChain(userText)  // add_special=true 自注 BOS；再带 <|startoftext|> 字面量会双 BOS（实证警告）
         "llama3" -> (
             "<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\n" +
                 PERSONA + "<|eot_id|><|start_header_id|>user<|end_header_id|>\n\n" +

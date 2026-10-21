@@ -45,7 +45,7 @@ chk_model() {
     else bad "$d/$f 缺失或为空"; fi
   done
 }
-chk_model models/llm LFM2.5-230M-Q4_0.gguf
+chk_model models/llm/archive Qwen3-0.6B-Q4_K_M.gguf
 chk_model models/asr/zh model.int8.onnx tokens.txt bbpe.model
 chk_model models/tts/kokoro-multi-lang-v1_0 model.onnx voices.bin tokens.txt lexicon-zh.txt
 

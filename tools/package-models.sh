@@ -34,8 +34,8 @@ for f in models/asr/zh/*; do
   copy "$f" "asr/zh/$(basename "$f")"
 done
 
-# LLM：LFM2.5-230M Q4_0（142MB，llm2→lfm2 架构 b11681 原生；用户二轮指定，包内只内置它）
-copy models/llm/LFM2.5-230M-Q4_0.gguf "llm/LFM2.5-230M-Q4_0.gguf"
+# LLM：Qwen3-0.6B-Q4_K_M（约 397MB Q4_K_M；D-QTTS-r5 二批选型，包内只内置它）
+copy models/llm/archive/Qwen3-0.6B-Q4_K_M.gguf "llm/Qwen3-0.6B-Q4_K_M.gguf"
 
 # TTS VITS aishell3
 for f in models/tts/vits-aishell3/*; do

@@ -104,8 +104,8 @@ class LlamaLlmPort(
         if (loaded && bridge.isLoaded) return@withContext
         val gguf = ggufOverride?.takeIf { it.isFile } ?: modelDir.resolve(ggufName)
         check(gguf.isFile) { "GGUF 不存在: $gguf" }
-        // 家族旗标按**实际生效文件名**判定（自选模型可能是任意架构的 GGUF）
-        val noReuse = effectiveGgufName().startsWith("LFM2")
+        // 前缀复用豁免仅历史 conv 记忆家族需要（已退役）；现役 qwen3 支持复用
+        val noReuse = false
         bridge.loadModel(gguf.absolutePath, nCtx, nThreads, noReuse)
             .onSuccess { loaded = true; AppLog.i(TAG, "LLM 已加载 ${effectiveGgufName()} threads=$nThreads nCtx=$nCtx") }
             .getOrThrow()

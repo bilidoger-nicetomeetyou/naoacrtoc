@@ -60,14 +60,13 @@ asr)
   ms_get "$R" tokens.txt        models/asr/zh/tokens.txt
   ms_get "$R" bbpe.model        models/asr/zh/bbpe.model
   ;;
-# LLM：gemma-4-E2B-it Q4_0（2.9GB，用户 2026-10-20 指定替换；
+# LLM：现役 Qwen3-0.6B-Q4_K_M（约 397MB；D-QTTS-r5 二批选型，打包源 = archive）
 llm)
-  # LFM2.5-230M Q4_0（142MB；用户 2026-10-20 二轮指定替换；lfm2 架构 b11681 原生）
-  # 上一代（可一键回滚，模型已在 models/llm/archive/）：
-  #   Gemma-4 E2B: ms_get unsloth/gemma-4-E2B-it-GGUF gemma-4-E2B-it-Q4_0.gguf models/llm/<同>
-  #   Qwen3-0.6B:  ms_get unsloth/Qwen3-0.6B-GGUF Qwen3-0.6B-Q4_K_M.gguf models/llm/<同>
-  ms_get LiquidAI/LFM2.5-230M-GGUF LFM2.5-230M-Q4_0.gguf \
-         models/llm/LFM2.5-230M-Q4_0.gguf
+  ms_get unsloth/Qwen3-0.6B-GGUF Qwen3-0.6B-Q4_K_M.gguf \
+         models/llm/archive/Qwen3-0.6B-Q4_K_M.gguf
+  # 退役档案一键回滚（本地文件已删，需要时按此恢复）：
+  #   Gemma-4 E2B:      ms_get unsloth/gemma-4-E2B-it-GGUF gemma-4-E2B-it-Q4_0.gguf models/llm/<同>
+  #   LFM2.5-230M-Q4_0: ms_get LiquidAI/LFM2.5-230M-GGUF LFM2.5-230M-Q4_0.gguf models/llm/<同>
   ;;
 all) for g in runtime asr llm tts-vits tts-int8 tts; do echo "===== $g ====="; bash tools/fetch-models.sh "$g"; done ;;
 esac

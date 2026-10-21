@@ -33,15 +33,16 @@ object ModelInstaller {
     private const val ASSET_DIR = "install"
 
     /**
-     * LLM 主模型（LFM2.5-230M Q4_0，用户 2026-10-20 二轮指定替换）。
+     * LLM 主模型（Qwen3-0.6B Q4_K_M，D-QTTS-r5 二批选型；来源/许可见
+     * framework/docs/PROJECT-000/07-llm-model-selection.md）。
      * 相关派生：提示模板风格、prefix 复用豁免。随模型 Families 同步调。
      */
-    const val LLM_GGUF = "LFM2.5-230M-Q4_0.gguf"
+    const val LLM_GGUF = "Qwen3-0.6B-Q4_K_M.gguf"
 
-    /** prompt 模板风格（LFM2/2.5 用 ChatML 标记，与 qwen 同构但消费不到 /no_think） */
-    const val PROMPT_STYLE = "lfm2"
+    /** prompt 模板风格（qwen：ChatML + /no_think 软开关，Qwen3 家族生效） */
+    const val PROMPT_STYLE = "qwen"
 
-    /** /no_think 软开关仅 Qwen3 家族需要（LFM2.5 无 think 机制、Gemma4 默认关） */
+    /** /no_think 软开关仅 Qwen3 家族需要（Gemma4 默认关思考） */
     val NO_THINK: Boolean = LLM_GGUF.startsWith("Qwen3")
 
     /**
@@ -50,17 +51,15 @@ object ModelInstaller {
      */
     fun promptStyleFor(ggufName: String): String = when {
         ggufName.startsWith("gemma", ignoreCase = true) -> "gemma4"
-        ggufName.startsWith("LFM2", ignoreCase = true) -> "lfm2"
         ggufName.startsWith("qwen", ignoreCase = true) -> "qwen"
         else -> PROMPT_STYLE
     }
 
     /**
-     * LFM2 家族（含 LFM2.5-*）conv 插件层记忆不可用 llama_memory_seq_rm 剪枝——
-     * 第二轮 decode 必报 err（b6999 与 b11681 均实证）。按文件名下发到 JNI 的
-     * no_prefix_reuse：豁免前缀复用，一律全量重算（142MB 模型全量 prefill 也只要 ~1s）。
+     * 前缀复用豁免仅「conv 插件层记忆家族」需要（该家族已退役，实证见
+     * 07-llm-model-selection 已退役节）；现役 qwen3 家族支持前缀复用 → 恒 false。
      */
-    val NO_PREFIX_REUSE: Boolean = LLM_GGUF.startsWith("LFM2")
+    val NO_PREFIX_REUSE: Boolean = false
 
 
     /**
@@ -80,7 +79,7 @@ object ModelInstaller {
         "asr/zh/model.int8.onnx",
         "asr/zh/tokens.txt",
         "asr/zh/bbpe.model",
-        // LLM（LFM2.5-230M Q4_0：142MB，lfm2 架构 b11681 原生支持；包内只此一个 LLM）
+        // LLM（Qwen3-0.6B-Q4_K_M：约 397MB；包内只此一个 LLM）
         "llm/" + LLM_GGUF,
         // TTS (VITS aishell3)
         "tts/vits-aishell3/model.onnx",
