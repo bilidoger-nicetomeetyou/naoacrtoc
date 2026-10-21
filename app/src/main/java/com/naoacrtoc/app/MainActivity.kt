@@ -10,10 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.lifecycle.lifecycleScope
 import android.util.Log
-import com.naoacrtoc.core.util.AppLog
-import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -165,205 +162,23 @@ class MainActivity : ComponentActivity() {
             else ensureMicGranted()
         }
 
-        // 仅 Debug 构建：门禁 G-02 的机器可测入口
-        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez pet_autostart true
-        // Debug 注入文本驱动的生产会话：--es petsay "你好"（服务转发给 PetService）
-        if (com.naoacrtoc.app.BuildConfig.DEBUG) {
-            val petsay = intent?.getStringExtra("petsay")
-            if (!petsay.isNullOrEmpty()) {
-                startService(
-                    Intent(this, PetService::class.java).putExtra("petsay", petsay),
-                )
-            }
-        }
-        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("pet_autostart", false) == true) {
-            startService(Intent(this, PetService::class.java))
-        }
 
-        // 仅 Debug 构建：语音引擎自检（G-03-001/002/003）
-        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez selftest true
-        // 实测（2026-10-21 一加5T）：activity 随桌宠启动销毁时 lifecycleScope 会把
-        // 自检中途取消（ASR[zh]-LOAD FAIL JobCancellationException）。探针是诊断件，
-        // 必须活过 activity 销毁 → 用进程级 scope，不用 lifecycleScope。
-        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("selftest", false) == true) {
-            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
-                com.naoacrtoc.app.speech.SpeechSelfTest.runAll(applicationContext)
-            }
-        }
-
-        // 仅 Debug 构建：性能探针（真机）
-        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez perf true
-        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("perf", false) == true) {
-            lifecycleScope.launch {
-                com.naoacrtoc.app.speech.PerfProbe.run(applicationContext)
-            }
-        }
-
-        // 仅 Debug 构建：TTS 引擎横向对比
-        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez ttsbench true
-        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("ttsbench", false) == true) {
-            lifecycleScope.launch { com.naoacrtoc.app.speech.TtsBench.run(applicationContext) }
-        }
-
-        // 仅 Debug 构建：TTS 质量（ASR 回环 CER）
-        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez ttsquality true
-        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("ttsquality", false) == true) {
-            lifecycleScope.launch { com.naoacrtoc.app.speech.TtsQuality.run(applicationContext) }
-        }
-
-        // 仅 Debug 构建：流式 vs 阻塞 首字延迟对比
-        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez streamprobe true
-        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("streamprobe", false) == true) {
-            lifecycleScope.launch { com.naoacrtoc.app.speech.StreamTtsProbe.run(applicationContext) }
-        }
-
-        // 仅 Debug 构建：句级流水线收益探针
-        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez pipelineprobe true
-        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("pipelineprobe", false) == true) {
-            lifecycleScope.launch { com.naoacrtoc.app.speech.PipelineProbe.run(applicationContext) }
-        }
-
-        // 仅 Debug 构建：端到端实时对话（需要真实麦克风输入）
-        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez convtest true
-        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("convtest", false) == true) {
-            lifecycleScope.launch {
-                val e = com.naoacrtoc.app.conversation.ConversationEngine(
-                    context = applicationContext,
-                    scope = lifecycleScope,
-                    onState = { st -> AppLog.i("ConvTest", "状态 → $st") },
-                    onHeard = { AppLog.i("ConvTest", "听到: [$it]") },
-                    onAnswer = { AppLog.i("ConvTest", "回答: [$it]") },
-                )
-                if (e.init()) {
-                    AppLog.i("ConvTest", "引擎就绪，8 秒后自动开始一轮对话")
-                    kotlinx.coroutines.delay(8_000)
-                    e.startListening()
-                }
-            }
-        }
-
-        // 仅 Debug 构建：端到端链路（注入音频自举，无需真人说话）
-        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez convinject true --es q "你好"
-        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("convinject", false) == true) {
-            val q = intent?.getStringExtra("q") ?: "你好，你叫什么名字"
-            lifecycleScope.launch {
-                com.naoacrtoc.app.conversation.InjectedConversation(applicationContext).run(q)
-            }
-        }
-
-        // 仅 Debug 构建：prefill 性能探针（分辨冷启动 vs 批处理失效）
-        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez prefillprobe true
-        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("prefillprobe", false) == true) {
-            lifecycleScope.launch { com.naoacrtoc.app.speech.PrefillProbe.run(applicationContext) }
-        }
-
-        // 仅 Debug 构建：prefill 线程扩展性扫描
-        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez prefillthreads true
-        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("prefillthreads", false) == true) {
-            lifecycleScope.launch { com.naoacrtoc.app.speech.PrefillThreads.run(applicationContext) }
-        }
-
-        // 仅 Debug 构建：量化格式横向对比（KleidiAI 是否真能加速）
-        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez quantbench true
-        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("quantbench", false) == true) {
-            lifecycleScope.launch { com.naoacrtoc.app.speech.QuantBench.run(applicationContext) }
-        }
-
-        // 仅 Debug 构建：多轮对话 KV 前缀缓存验证
-        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez kvprobe true
-        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("kvprobe", false) == true) {
-            lifecycleScope.launch { com.naoacrtoc.app.speech.KvProbe.run(applicationContext) }
-        }
-
-        // 仅 Debug 构建：LLM 候选基准（候选 GGUF 先 adb push 到 files/llmbench/）
-        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez llmbench true
-        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("llmbench", false) == true) {
-            lifecycleScope.launch { com.naoacrtoc.app.llm.LlmBench.run(applicationContext) }
-        }
-
-        // 仅 Debug 构建：悬浮窗生命周期压力测试（复现「点几下 → 黑屏」）
-        // 仅 Debug 构建：VAD 时序诊断（验证录音能否正确切分）
-        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez vadtiming true
-        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("vadtiming", false) == true) {
-            lifecycleScope.launch { com.naoacrtoc.app.speech.VadTiming.run(this@MainActivity) }
-        }
-
-        // 仅 Debug 构建：小模型退化测试（首个 token 即 EOS → 空回答）
-        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez degenerate true
-        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("degenerate", false) == true) {
-            lifecycleScope.launch { com.naoacrtoc.app.speech.DegenerateProbe.run(applicationContext) }
-        }
-
-        // 仅 Debug 构建：声学回环测试（手机自播自录，判定 ASR 对真实录音是否可用）
-        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez loopback true
-        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("loopback", false) == true) {
-            val say = intent?.getStringExtra("say") ?: "你好你叫什么名字"
-            lifecycleScope.launch { com.naoacrtoc.app.speech.AcousticLoopback.run(this@MainActivity, say) }
-        }
-
-        // 仅 Debug 构建：VAD 阈值实测校准（不再猜阈值）
-        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez vadcal true
-        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("vadcal", false) == true) {
-            lifecycleScope.launch { com.naoacrtoc.app.speech.VadCal.run(this@MainActivity) }
-        }
-
-        // 仅 Debug 构建：VAD A/B（Silero vs EnergyVad，R-16 取证）
-        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez vadab true
-        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("vadab", false) == true) {
-            val say = intent?.getStringExtra("say") ?: "你好你叫什么名字"
-            lifecycleScope.launch { com.naoacrtoc.app.speech.VadProbe.run(this@MainActivity, say) }
-        }
-
-        // 仅 Debug 构建：真实麦克风录音（两步闭环验证第一步）
-        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez micrecord true --ei sec 10
-        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("micrecord", false) == true) {
-            val sec = intent?.getIntExtra("sec", 10) ?: 10
-            val nm = intent?.getStringExtra("name") ?: "mic"
-            lifecycleScope.launch { com.naoacrtoc.app.speech.MicRecord.run(this@MainActivity, sec, nm) }
-        }
-
-        // 仅 Debug 构建：麦克风 AudioSource 选型（VOICE_RECOGNITION 可能过度预处理）
-        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez srctest true
-        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("srctest", false) == true) {
-            lifecycleScope.launch { com.naoacrtoc.app.speech.SrcTest.run(this@MainActivity) }
-        }
-
-        // 仅 Debug 构建：麦克风信号实测（区分「没声音」与「阈值太高」）
-        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez micprobe true
-        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("micprobe", false) == true) {
-            lifecycleScope.launch { com.naoacrtoc.app.speech.MicProbe.run(this@MainActivity) }
-        }
-
-        // 仅 Debug 构建：完整闭环门禁（注入音频，无需真人说话）
-        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez petloop true
-        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("petloop", false) == true) {
-            val wavN = intent?.getStringExtra("wav")
-            val forcedQ = intent?.getStringExtra("q")
-            val fe = intent?.getBooleanExtra("forceempty", false) == true
-            lifecycleScope.launch { com.naoacrtoc.app.pet.PetLoop.run(this@MainActivity, wavN, forcedQ, fe) }
-        }
-
-        // 前台路径重启风暴回归
-        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez petstorm true --ei n 8
-        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("petstorm", false) == true) {
-            val n = intent?.getIntExtra("n", 8) ?: 8
-            com.naoacrtoc.app.pet.PetStormProbe(this).run(n)
-        }
-        // 仅 Debug 构建：旧版 startService 压测（保留对比用）
-        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez petstress true --ei n 5
-        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("petstress", false) == true) {
-            val n = intent?.getIntExtra("n", 8) ?: 8
-            lifecycleScope.launch {
-                kotlinx.coroutines.delay(1500)
-                com.naoacrtoc.app.pet.PetStress.run(this@MainActivity, n)
-            }
-        }
-
+        // Debug 探针/注入意图：26 项映射表（D-QTTS-r4c）。onCreate=冷启入口；
+        // 运行态 onNewIntent 走同一 dispatch（N-1 修复）。探针独占（预载豁免）
+        // 语义保持在上方原位（ADR-014 附），不进映射表。
+        DebugIntents.dispatch(this, intent, coldStart = true)
         enableEdgeToEdge()
         setContent {
             NaoacrtocTheme {
                 MainScreen()
             }
         }
+    }
+
+    /** 运行态重发：同一映射入口（D-QTTS-r4c）。探针类重触发=修 N-1；
+     *  petsay/pet_autostart 为语义 B（冷启动 only），运行态给显式跳过日志。 */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        DebugIntents.dispatch(this, intent, coldStart = false)
     }
 }
