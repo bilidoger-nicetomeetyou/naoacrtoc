@@ -425,3 +425,23 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   WAV，RTF 0.42/0.44（1.7B 0.44/0.44 差距微小）；RSS 6.08GB（-1.6GB）
 # - 手机最优组合建议：0.6B-Q4_K_M × 官方 Q8 mmproj（446MB）——待 P1 实测
 # - 资产迁移：/tmp(tmpfs 7.5G,RAM 驻留)→/home/user/qttts-spike（真实磁盘）
+
+# ---- 会话 P：中英混合全链补口（双语 ASR 默认档 + Kokoro zh-en TTS）（用户指令闭环） ----
+# - 输入侧：sherpa zipformer zh-en transducer 五件（69/5/1MB+tokens/bbpe）adb push→run-as 落
+#   files/models/asr/multi/；双形制自适应 engineId=sherpa-zipformer-zh-en-trans；
+#   「识别语言」设置位默认 multi（用户拍板），缺件自动回落 zh
+# - 真机自检（总量 25 断言 25 PASS）：probe_mix → 「HELLO 我是你的KITTY 捉宠WELCOME BACK HOME」
+#   （中英混全出字，仅 1 同音字）；probe_en → HELLO...（与 PC 预验一致）；旧 zh 档对英文 <unk> 反证
+# - 输出侧：Kokoro-multi-lang-v1_1 装机（int8 109MB 模型；fp32 作候选）；v1_1 适配=103 sid 表
+#   （zh 女 3-57 / 男 58-102 / en 0-2；DEFAULT 47 zf_083 / 0 af_maple）、lexicon-us-en+zh 逗号
+#   join、dictDir 补传、numThreads=4、model.int8.onnx 优先二选一
+# - 真机会话链（petsay，Qwen3-0.6B-Q4_K_M 37字符回答零 FFFD→Kokoro 合成播放）：
+#   英回合 sid=0 两句 24k；中文回合「我是小猫。」→ sid=47 女声——语种音色路由对
+# - 量测：RTF fp32+1线程≈8-13 → int8+4线程≈4.5（首句含 jieba/espeak 懒初始化≈12）；5T 可用偏慢，
+#   优化候补=线程拉满/melo-tts-zh_en/P2 Qwen3-TTS 原生
+# - 勘误（IMPORTANT）：「0.6B×官方 Q8 mmproj」作废——n_embd 1024 vs 2048 mismatch 实证报错；
+#   手机可拷组合=0.6B-Q4_K_M(361MB) × 自产 mmproj-0.6B-f16(593MB)
+# - 修补：MainActivity 自检触发改进程级 scope（activity 随桌宠销毁会取消自检，JobCancellation 实证；
+#   ASR zh LOAD FAIL 首证于 16:33 轮）
+# - 文档：PROJECT-QTTS/02-zhen-voice.md（全链证据+sid 表+RTF 表+勘误）；README §8 索引
+# - 门禁面：冻结面影响=无（ADR-004 体系内换引擎实例；F-02 未触碰；ADR-005 通道合规：gh-proxy 镜像实测 2393KB/s）

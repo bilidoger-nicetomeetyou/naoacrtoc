@@ -66,8 +66,14 @@ object ModelInstaller {
     /**
      * assets 内的模型清单（相对 ASSET_DIR）。
      *
-     * 注意：ASR 是 zipformer-**ctc** 单文件模型（model.int8.onnx），
-     * 没有独立的 encoder/decoder/joiner —— 那是 transducer 模型的形态。
+     * REQUIRED = 必需（缺失 → installIfNeeded=false）。
+     * OPTIONAL = 机会性安装：assets 里有就解压，**不**计入缺失——中英双语 ASR
+     *   （asr/multi，zipformer-transducer 形制，~72MB）属此类，是否随包由
+     *   打包侧自定；运行时由「识别语言」设置位择档（ConversationEngine）。
+     *
+     * 形制对照——
+     *   CTC（zh）：        model.int8.onnx 单文件
+     *   transducer（multi）：encoder/decoder/joiner 三件套
      */
     private val REQUIRED = listOf(
         // ASR (zipformer-ctc-zh, int8)
@@ -84,8 +90,35 @@ object ModelInstaller {
         "tts/vits-aishell3/dict/jieba.dict.txt",
     )
 
+    /** 机会性安装：assets 里有就装，不在缺失检查里（双语 ASR 档位用户可选） */
+    private val OPTIONAL = listOf(
+        // —— 中英双语 ASR（asr/multi，transducer 形制，~72MB）——
+        "asr/multi/encoder.int8.onnx",
+        "asr/multi/decoder.onnx",
+        "asr/multi/joiner.int8.onnx",
+        "asr/multi/tokens.txt",
+        "asr/multi/bbpe.model",
+        // —— 中英混合 TTS（kokoro-multi-lang-v1_1，flat 单文件部分 ~370MB）——
+        // 注意：dict/ 与 espeak-ng-data/ 是目录级资产（jieba + espeak 上百文件），
+        // 本清单只覆盖单文件；随包分发需打包侧实现递归目录解压（DIRS 目前仅 mkdirs）。
+        // 半装态由 ConversationEngine 的 espeak-ng-data/cmn_dict 就绪判据兜底回落 VITS。
+        "tts/kokoro-multi-lang-v1_1/model.int8.onnx",
+        "tts/kokoro-multi-lang-v1_1/voices.bin",
+        "tts/kokoro-multi-lang-v1_1/tokens.txt",
+        "tts/kokoro-multi-lang-v1_1/lexicon-zh.txt",
+        "tts/kokoro-multi-lang-v1_1/lexicon-us-en.txt",
+        "tts/kokoro-multi-lang-v1_1/lexicon-gb-en.txt",
+        "tts/kokoro-multi-lang-v1_1/date-zh.fst",
+        "tts/kokoro-multi-lang-v1_1/number-zh.fst",
+        "tts/kokoro-multi-lang-v1_1/phone-zh.fst",
+    )
+
     /** 需要目录存在的附属文件（如 dict/） */
-    private val DIRS = listOf("tts/vits-aishell3/dict")
+    private val DIRS = listOf(
+        "tts/vits-aishell3/dict",
+        "tts/kokoro-multi-lang-v1_1/dict",
+        "tts/kokoro-multi-lang-v1_1/espeak-ng-data",
+    )
 
     /**
      * 内部存储的模型根目录（系统不会清理）。
@@ -128,7 +161,8 @@ object ModelInstaller {
 
         var installed = 0
         var skipped = 0
-        for (rel in REQUIRED) {
+        val all = REQUIRED + OPTIONAL
+        for (rel in all) {
             val assetPath = "$ASSET_DIR/$rel"
             val out = File(root, rel)
             // 已存在且非空则跳过（幂等）

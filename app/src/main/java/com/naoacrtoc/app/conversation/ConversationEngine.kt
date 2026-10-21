@@ -138,16 +138,42 @@ class ConversationEngine(
     suspend fun init(): Boolean = withContext(Dispatchers.IO) {
         val root = SpeechSelfTest.root(context)
         return@withContext try {
-            val asrDir = SpeechSelfTest.asrDir(context)
-            val ttsDir = File(root, "tts/vits-aishell3")
+            val asrDir = run {
+                // 识别语言档位（Prefs 约定：读取发生在引擎创建那一刀，下次会话生效）
+                if (Prefs.asrLanguage(context) == "multi") {
+                    val d = SpeechSelfTest.asrMultiDir(context)
+                    if (d.resolve("encoder.int8.onnx").isFile) d
+                    else {
+                        AppLog.w(TAG, "双语 ASR 模型缺失（asr/multi），回落中文档")
+                        SpeechSelfTest.asrDir(context)
+                    }
+                } else SpeechSelfTest.asrDir(context)
+            }
             val llmDir = File(root, "llm")
 
+            // TTS 择档：kokoro v1_1（zh-en 混合）在位则优先，否则回落 VITS（中文档）。
+            // 就绪判据用 espeak 中文数据文件，防「打包只带 flat 文件清单」的半装态：
+            // 半装olist直接回落 VITS，而不是让 OfflineTts 加载时崩掉整个 init。
+            val ttsDir = run {
+                val kokoro = File(root, "tts/kokoro-multi-lang-v1_1")
+                if ((kokoro.resolve("model.int8.onnx").isFile || kokoro.resolve("model.onnx").isFile) &&
+                    kokoro.resolve("voices.bin").isFile &&
+                    kokoro.resolve("espeak-ng-data/cmn_dict").isFile
+                ) kokoro else File(root, "tts/vits-aishell3")
+            }
             asr = SherpaAsrEngine().also { it.load(asrDir) }
-            val vits = SherpaVitsTtsEngine()
-            vits.attach(context)
-            vits.load(ttsDir)
-            tts = vits
-            rawTts = vits.raw()
+            if (ttsDir.name.startsWith("kokoro")) {
+                AppLog.i(TAG, "TTS 档位: kokoro（zh-en 混合）")
+                tts = SherpaKokoroTtsEngine().also { it.load(ttsDir) }
+                rawTts = null // Kokoro 走整句合成路径，无 raw 流式
+            } else {
+                AppLog.i(TAG, "TTS 档位: vits（中文档）")
+                val vits = SherpaVitsTtsEngine()
+                vits.attach(context)
+                vits.load(ttsDir)
+                tts = vits
+                rawTts = vits.raw()
+            }
             // 注意：这里**不**调 warmUp —— 由调用方在 init 返回后串行调一次。
             // 若 init 内部已预热、外部又并发预热，两个 prefill 争用同一
             // llama context，实测报 llama_decode failed (ret=-1) 且损坏 KV cache。

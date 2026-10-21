@@ -182,8 +182,11 @@ class MainActivity : ComponentActivity() {
 
         // 仅 Debug 构建：语音引擎自检（G-03-001/002/003）
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez selftest true
+        // 实测（2026-10-21 一加5T）：activity 随桌宠启动销毁时 lifecycleScope 会把
+        // 自检中途取消（ASR[zh]-LOAD FAIL JobCancellationException）。探针是诊断件，
+        // 必须活过 activity 销毁 → 用进程级 scope，不用 lifecycleScope。
         if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("selftest", false) == true) {
-            lifecycleScope.launch {
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
                 com.naoacrtoc.app.speech.SpeechSelfTest.runAll(applicationContext)
             }
         }

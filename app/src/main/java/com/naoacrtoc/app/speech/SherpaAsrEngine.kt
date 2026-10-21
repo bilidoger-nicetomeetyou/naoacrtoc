@@ -5,6 +5,7 @@ import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineStream
+import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
 import com.k2fsa.sherpa.onnx.OfflineZipformerCtcModelConfig
 import com.naoacrtoc.core.speech.AsrEngine
 import com.naoacrtoc.core.speech.ModelMissingException
@@ -14,17 +15,22 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * sherpa-onnx Zipformer-CTC 中文 ASR 实现（ADR-004 / F-06）。
+ * sherpa-onnx 离线 ASR 实现（ADR-004 / F-06），**按目录形制自适应**：
  *
- * 模型目录必需文件：
+ * 形制 A —— zipformer-**CTC** 中文单档（zipformer-ctc-zh-int8-2025-07-03）：
  *   model.int8.onnx / tokens.txt / bbpe.model
+ * 形制 B —— zipformer-**transducer** 中英双语（zipformer-zh-en-2023-11-22）：
+ *   encoder.int8.onnx / decoder.onnx / joiner.int8.onnx / tokens.txt
+ *   （bbpe.model 仅训练期用，不参与运行时）
+ *
+ * 两者同属 OfflineRecognizer 非流式整段语义，accept/finish 行为完全一致。
  *
  * **禁止**回落到系统 [android.speech.SpeechRecognizer]（ADR-006 / F-02）：
  * 模型缺失时直接抛 [ModelMissingException]。
  */
 class SherpaAsrEngine(
-    override val engineId: String = ENGINE_ID,
-    override val supportedLanguages: Set<String> = setOf("zh"),
+    override var engineId: String = ENGINE_ID,
+    override var supportedLanguages: Set<String> = setOf("zh"),
 ) : AsrEngine {
 
     private var recognizer: OfflineRecognizer? = null
@@ -32,27 +38,48 @@ class SherpaAsrEngine(
 
     override suspend fun load(modelDir: File) {
         withContext(Dispatchers.IO) {
-            requireFiles(modelDir, "model.int8.onnx", "tokens.txt", "bbpe.model")
-
-            val model = OfflineZipformerCtcModelConfig(
-                model = File(modelDir, "model.int8.onnx").absolutePath,
-            )
+            val encoder = File(modelDir, "encoder.int8.onnx")
+            val modCfg: OfflineModelConfig = if (encoder.isFile && encoder.length() > 0L) {
+                // 形制 B：中英双语 transducer。int8 encoder/joiner + fp32 decoder（文档推荐组合）
+                requireFiles(
+                    modelDir,
+                    "encoder.int8.onnx", "decoder.onnx", "joiner.int8.onnx", "tokens.txt",
+                )
+                engineId = ENGINE_ID_MULTI
+                supportedLanguages = setOf("zh", "en")
+                OfflineModelConfig(
+                    transducer = OfflineTransducerModelConfig(
+                        encoder = encoder.absolutePath,
+                        decoder = File(modelDir, "decoder.onnx").absolutePath,
+                        joiner = File(modelDir, "joiner.int8.onnx").absolutePath,
+                    ),
+                    tokens = File(modelDir, "tokens.txt").absolutePath,
+                )
+            } else {
+                // 形制 A：中文 CTC 单文件。
+                requireFiles(modelDir, "model.int8.onnx", "tokens.txt", "bbpe.model")
+                engineId = ENGINE_ID
+                supportedLanguages = setOf("zh")
+                OfflineModelConfig(
+                    // tokens 是 OfflineModelConfig 的顶层字段（不是 ZipformerCtc 的），
+                    // 缺失会在 sherpa 校验阶段报 "tokens: '' does not exist"（实测踩过）
+                    zipformerCtc = OfflineZipformerCtcModelConfig(
+                        model = File(modelDir, "model.int8.onnx").absolutePath,
+                    ),
+                    tokens = File(modelDir, "tokens.txt").absolutePath,
+                )
+            }
             // 1.13.8 的 OfflineRecognizerConfig 无 numThreads 字段；
             // assetManager 可为 null（我们从绝对路径加载模型文件，不用 assets）。
             val cfg = OfflineRecognizerConfig(
                 featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
-                // tokens 是 OfflineModelConfig 的顶层字段（不是 ZipformerCtc 的），
-                // 缺失会在 sherpa 校验阶段报 "tokens: '' does not exist"（实测踩过）
-                modelConfig = OfflineModelConfig(
-                    zipformerCtc = model,
-                    tokens = File(modelDir, "tokens.txt").absolutePath,
-                ),
+                modelConfig = modCfg,
                 decodingMethod = "greedy_search",
             )
             recognizer = OfflineRecognizer(null, cfg).also {
                 stream = it.createStream()
             }
-            AppLog.i(TAG, "ASR 就绪: ${modelDir.name}")
+            AppLog.i(TAG, "ASR 就绪: ${modelDir.name} id=$engineId langs=$supportedLanguages")
         }
     }
 
@@ -124,6 +151,7 @@ class SherpaAsrEngine(
 
     companion object {
         const val ENGINE_ID = "sherpa-zipformer-ctc-zh"
+        const val ENGINE_ID_MULTI = "sherpa-zipformer-zh-en-trans"
         const val SAMPLE_RATE = 16_000
         private const val TAG = "SherpaAsr"
 

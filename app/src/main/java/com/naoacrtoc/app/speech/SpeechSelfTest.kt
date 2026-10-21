@@ -20,7 +20,7 @@ import java.io.File
  * 模型目录约定（由 tools/fetch-models.sh 推送到设备）：
  *   /sdcard/naoacrtoc/models/asr/zh
  *   /sdcard/naoacrtoc/models/tts/vits-aishell3
- *   /sdcard/naoacrtoc/models/tts/kokoro-multi-lang-v1_0
+ *   /sdcard/naoacrtoc/models/tts/kokoro-multi-lang-v1_1
  */
 object SpeechSelfTest {
 
@@ -68,27 +68,95 @@ object SpeechSelfTest {
     /** 自检前确保目录树存在（应用创建的目录属主正确，shell 才能推送进去） */
     fun ensureDirs(ctx: Context) {
         listOf(asrDir(ctx), vitsDir(ctx), kokoroDir(ctx),
+               asrMultiDir(ctx), File(root(ctx), "inject"),
                File(vitsDir(ctx), "dict"), File(root(ctx), "llm")).forEach { it.mkdirs() }
     }
 
     fun asrDir(ctx: Context) = File(root(ctx), "asr/zh")
+    fun asrMultiDir(ctx: Context) = File(root(ctx), "asr/multi")
     fun vitsDir(ctx: Context) = File(root(ctx), "tts/vits-aishell3")
-    fun kokoroDir(ctx: Context) = File(root(ctx), "tts/kokoro-multi-lang-v1_0")
+    fun kokoroDir(ctx: Context) = File(root(ctx), "tts/kokoro-multi-lang-v1_1")
 
-    suspend fun runAsr(ctx: Context) = withContext(Dispatchers.IO) {
-        val dir = asrDir(ctx)
+    suspend fun runAsr(ctx: Context) {
+        // zh 档（必需档，G-03 门禁口径）+ multi 档（若在位，注音探测）。
+        // inject/ 目录测试 wav 由投放方保证 16k/mono/16bit。
+        probeAsrDir(ctx, asrDir(ctx), "zh")
+        val multi = asrMultiDir(ctx)
+        if (multi.resolve("encoder.int8.onnx").isFile) probeAsrDir(ctx, multi, "multi")
+    }
+
+    /**
+     * 载入指定目录并做**注音探测**：root/inject/ 下的 wav 文件逐个送入引擎产出转写文本。
+     * 这是真机识别质量的确定性闭环验证（无需人耳/麦克风）。
+     */
+    private suspend fun probeAsrDir(ctx: Context, dir: File, label: String) = withContext(Dispatchers.IO) {
         if (!dir.isDirectory) {
-            AppLog.w(TAG, "ASR 跳过：模型目录不存在 $dir")
+            AppLog.w(TAG, "ASR[$label] 跳过：目录不存在 $dir")
             return@withContext
         }
         val engine = SherpaAsrEngine()
         try {
             engine.load(dir)
-            AppLog.i(TAG, "ASR-LOAD OK engine=${engine.engineId}")
+            AppLog.i(TAG, "ASR[$label]-LOAD OK engine=${engine.engineId}")
+            val inj = File(root(ctx), "inject")
+            val wavs = inj.listFiles { f -> f.isFile && f.name.endsWith(".wav") }
+                ?.sortedBy { it.name } ?: emptyList()
+            for (f in wavs) {
+                val pcm = shortsFromWav(f) ?: continue
+                try {
+                    engine.reset()
+                    engine.accept(pcm)
+                    val text = engine.finish()
+                    AppLog.i(TAG, "ASR[$label]-TRANS ${f.name}(${pcm.size}样本) → 「$text」")
+                } catch (e: Exception) {
+                    AppLog.e(TAG, "ASR[$label]-TRANS ${f.name} FAIL: ${e::class.java.simpleName}: ${e.message}")
+                }
+            }
         } catch (e: Exception) {
-            AppLog.e(TAG, "ASR-LOAD FAIL ${e::class.java.simpleName}: ${e.message}")
+            AppLog.e(TAG, "ASR[$label]-LOAD FAIL ${e::class.java.simpleName}: ${e.message}")
         } finally {
             engine.close()
+        }
+    }
+
+    /** 极简 WAV 读取：RIFF 扫 data 块，16-bit mono → ShortArray（小端） */
+    private fun shortsFromWav(f: File): ShortArray? {
+        return try {
+            val b = f.readBytes()
+            if (b.size < 44 || b[0] != 'R'.code.toByte() || b[1] != 'I'.code.toByte()) {
+                AppLog.w(TAG, "wav 不合法：${f.name}")
+                return null
+            }
+            var off = 12
+            var dataOff = -1
+            var dataLen = 0
+            while (off + 8 <= b.size) {
+                val cid = String(b, off, 4, Charsets.US_ASCII)
+                var len = 0L
+                for (k in 1..4) len = len or ((b[off + 4 + k - 1].toLong() and 0xff) shl (8 * (k - 1)))
+                if (cid == "data") {
+                    dataOff = off + 8
+                    dataLen = len.toInt().coerceAtMost(b.size - dataOff)
+                    break
+                }
+                off += 8 + len.toInt() + (len.toInt() % 2)
+            }
+            if (dataOff <= 0) {
+                AppLog.w(TAG, "wav 无 data 块：${f.name}")
+                return null
+            }
+            val n = dataLen / 2
+            if (n <= 0) return null
+            val out = ShortArray(n)
+            for (i in 0 until n) {
+                val lo = b[dataOff + 2 * i].toInt() and 0xff
+                val hi = b[dataOff + 2 * i + 1].toInt()
+                out[i] = ((hi shl 8) or lo).toShort()
+            }
+            out
+        } catch (e: Exception) {
+            AppLog.w(TAG, "wav 读取失败 ${f.name}: ${e.message}")
+            null
         }
     }
 

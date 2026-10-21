@@ -75,3 +75,10 @@ text ─→ talker LLM（GGUF→llama.cpp，MROPE 双嵌入）→ codec 码 12Hz
 | ADR-004（sherpa-onnx AAR）：脚本运行 | ACCEPTED | **需 SUPERSEDED/修订**（TTS 部件替换；ASR/VAD 保留） |
 | ADR-005（依赖源） | ACCEPTED | 增补 hf-mirror 备用通道记录（不改禁令） |
 | ADR-003（llama.cpp vendored，ADR-014 已升 b11681） | ACCEPTED | **无需变更**——b11681 原生含 Qwen3TTS + tools/tts |
+
+## 8. 中间补口（2026-10-21，先行交付）：中英混合链路已通电
+
+- 输入：sherpa zipformer zh-en transducer（默认「识别语言=multi」，缺件回落 zh 档）
+- 输出：SherpaKokoroTtsEngine × kokoro-multi-lang-v1_1（103 音色 zh-en，24kHz，int8）
+- 真机全链实证（自检注音 + petsay 双语回合 + chat_history 逐字取证）见 **02-zhen-voice.md**；
+  含：真假中英转写对照表、sid 路由表（v1_1）、RTF 表、以及「0.6B×官方 Q8 mmproj」勘误（不兼容实证）。

@@ -76,6 +76,7 @@ fun SettingsScreen() {
     var nseWV by rememberSaveable { mutableStateOf(fmt(Prefs.noiseScaleW(ctx))) }
     var nctxV by rememberSaveable { mutableStateOf(Prefs.nCtx(ctx).toString()) }
     var thrV by rememberSaveable { mutableStateOf(Prefs.nThreads(ctx).toString()) }
+    var asrLangV by rememberSaveable { mutableStateOf(Prefs.asrLanguage(ctx)) }
 
     LaunchedEffect(Unit) {
         while (isActive) {
@@ -199,6 +200,29 @@ fun SettingsScreen() {
             FieldRow("语速（0.5-2.0）", speedV, KeyboardType.Decimal) { speedV = it }
             FieldRow("noiseScale（越小越稳）", nseV, KeyboardType.Decimal) { nseV = it }
             FieldRow("noiseScaleW", nseWV, KeyboardType.Decimal) { nseWV = it }
+        }
+
+        // ── 语音识别 ──
+        SettingGroup("语音识别") {
+            val multiReady = File(ctx.filesDir, "models/asr/multi/encoder.int8.onnx").isFile ||
+                File(ctx.getExternalFilesDir(null), "models/asr/multi/encoder.int8.onnx").isFile
+            SettingRow(
+                title = "识别语言（英文对话）",
+                sub = when {
+                    asrLangV == "multi" && multiReady ->
+                        "中英双语 zipformer（转写含英文，约 72MB）— 点击切回仅中文"
+                    asrLangV == "multi" -> "双语模型未就位，会话将回落中文档 — 点击切回仅中文"
+                    multiReady -> "仅中文 — 点击切换为中英双语（下次会话生效）"
+                    else -> "仅中文（双语模型未安装：需 APK 内含 asr/multi 或 adb 推送）"
+                },
+                onClick = {
+                    val next = if (asrLangV == "multi") "zh" else "multi"
+                    asrLangV = next
+                    Prefs.setAsrLanguage(ctx, next)
+                    val shown = if (next == "multi") "中英双语" else "仅中文"
+                    Toast.makeText(ctx, "识别语言→${shown}（下次会话生效）", Toast.LENGTH_SHORT).show()
+                },
+            )
         }
 
         // ── 聊天记录 ──
