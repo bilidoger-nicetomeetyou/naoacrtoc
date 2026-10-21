@@ -206,7 +206,9 @@ object SpeechSelfTest {
      * 必须在**非主线程**调用（ADR-002 / F-04）：`runAll` 本身已在 Dispatchers.IO 下。
      */
     private suspend fun runLlm(ctx: Context) = withContext(Dispatchers.IO) {
-        val gguf = File(root(ctx), "llm/qwen2.5-0.5b-instruct-q4_k_m.gguf")
+        // D-QTTS-r3：常量改由 ModelInstaller 单源（原硬编码 qwen2.5-0.5b 导致探针恒 SKIP；
+        // 现役资产 = files/models/llm/LFM2.5-230M-Q4_0.gguf，生产 SAF 覆盖不受此探针影响）
+        val gguf = File(root(ctx), "llm/" + ModelInstaller.LLM_GGUF)
         if (!gguf.isFile) {
             AppLog.w(TAG, "LLM 跳过：GGUF 不存在 $gguf")
             return@withContext
@@ -217,7 +219,8 @@ object SpeechSelfTest {
             bridge.loadModel(gguf.absolutePath, nCtx = 2048, nThreads = 2)
             AppLog.i(TAG, "LLM-LOAD OK nCtx=${bridge.contextSize()}")
 
-            // Qwen2.5 的 ChatML 模板
+            // ChatML 风格模板；探针只验 bridge 机制（加载/prefill/生成/重载），
+            // 模板与现役常量（LFM2.5）不做严格匹配——见 D-QTTS-r3
             val prompt = buildString {
                 append("<|im_start|>system\n你是一个简洁的桌面宠物助手。<|im_end|>\n")
                 append("<|im_start|>user\n用一句话介绍你自己。<|im_end|>\n")

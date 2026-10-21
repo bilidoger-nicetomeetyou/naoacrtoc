@@ -58,7 +58,8 @@ interface TtsEngine {
      * 合成一段文本。
      * @param text 待合成文本（调用方需保证是适合朗读的片段，不含 markdown）
      * @param voiceId 音色 ID，null 表示由引擎按语种自动选择
-     * @return 24kHz 单声道 16bit PCM
+     * @return 引擎**原生采样率**的单声道 16bit PCM（实现各自声明：VITS≈8kHz / Kokoro 24kHz）；
+     *         消费方负责按播放链重采样——ConvEngine：VITS 8k→16k 后播放，Kokoro 24k 直通
      */
     suspend fun synthesize(text: String, voiceId: String? = null): ShortArray
 }
