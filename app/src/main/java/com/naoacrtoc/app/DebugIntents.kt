@@ -141,12 +141,6 @@ object DebugIntents {
             a.lifecycleScope.launch { com.naoacrtoc.app.speech.PrefillThreads.run(a.applicationContext) }
         },
 
-        // 仅 Debug 构建：量化格式横向对比（KleidiAI 是否真能加速）
-        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez quantbench true
-        Entry("quantbench") { a, _ ->
-            a.lifecycleScope.launch { com.naoacrtoc.app.speech.QuantBench.run(a.applicationContext) }
-        },
-
         // 仅 Debug 构建：多轮对话 KV 前缀缓存验证
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez kvprobe true
         Entry("kvprobe") { a, _ ->

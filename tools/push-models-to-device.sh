@@ -71,9 +71,6 @@ for d in sherpa-onnx-supertonic-tts-int8-2026-03-06 sherpa-onnx-pocket-tts-int8-
   fi
 done
 
-echo "LLM:"
-push_if_exists models/llm/qwen2.5-0.5b-instruct-q4_k_m.gguf "$EXT/llm"
-
 # 关键：`adb push dir/.` 会把目录属主改成 shell（权限 drwxrwx---），
 # 应用（u0_a2xx）既非属主也不在 shell 组，"other" 无权限 → 无法穿越子目录，
 # 表现为 sherpa 报 "xxx does not exist" 而文件其实在（实测踩过）。

@@ -15,7 +15,7 @@ class PetPromptBuilder(
     private val maxHistoryTurns: Int = 4,
     /**
      * prompt 模板风格：
-     *  - "qwen"   ：ChatML（<|im_start|>…<|im_end|>），Qwen2.5/Qwen3 家族
+     *  - "qwen"   ：ChatML（<|im_start|>…<|im_end|>），Qwen3 家族（前代同构型已退役）
      *  - "gemma4" ：Gemma4 canonical（<|turn>role\n…<turn|>\n），b11681 运行时
      * 风格由 ModelInstaller.PROMPT_STYLE（随模型家族）下发。
      */

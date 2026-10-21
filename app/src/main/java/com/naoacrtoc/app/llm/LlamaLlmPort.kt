@@ -46,7 +46,7 @@ class LlamaLlmPort(
      *
      * 状态机：初始 inThink=true（Qwen3 必然先产出闭合标记）；遇闭合后
      * 透传；再遇开启标记（极罕见，防御）重新进入丢弃态。
-     * 非 Qwen3 模型（qwen2.5 archive 版）不启用，行为与旧版一致。
+     * 非 Qwen3 家族模型不启用本剥离器（保持旧版直通行为）；家族归一见 D-QTTS-r5。
      */
     private class ThinkStripper {
         private var inThink = true

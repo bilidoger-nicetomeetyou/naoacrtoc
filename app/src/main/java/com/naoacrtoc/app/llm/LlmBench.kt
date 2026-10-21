@@ -11,7 +11,8 @@ import java.io.File
 /**
  * LLM 候选基准探针（仅 Debug，`--ez llmbench true`）。R-LLM-01。
  *
- * 背景：用户反馈 qwen2.5-0.5b 体验差（回复空洞、极短输入退化）。
+ * 背景：用户反馈替换前的旧一代模型体验差（回复空洞、极短输入退化；
+ * 前代退役史与现役选型见 framework/docs/PROJECT-000/07-llm-model-selection.md，D-QTTS-r5）。
  * 本探针在**同一真机、同一 llama.cpp、同一人格 system prompt**下顺序
  * 加载候选 GGUF，量化并输出 raw 文本供人工评审：
  *   - 加载耗时 / native 内存增量
@@ -22,10 +23,9 @@ import java.io.File
  * 候选文件用 adb push 到 files/llmbench 目录（不经 ModelInstaller），
  *   Qwen3* → qwen3（assistant 段后直接注入空 think 闭合块，等价 enable_thinking=false，
  *                  否则 128 token 预算全被思考吃掉）
- *                  否则 128 token 预算全被思考吃掉）
  *   LFM2*  → lfm2（Liquid 官方 llama.cpp 示例格式，<|startoftext|> 起）
  *   Llama* → llama3（start_header_id 格式）
- *   其余   → qwen2.5（现状）
+ *   其余   → chatml（族外兜底）
  *
  * 运行契约：
  *   - 全程 Dispatchers.IO（LlamaBridge 禁主线程，ADR-002/F-04）；
@@ -76,7 +76,7 @@ object LlmBench {
             gguf.name.startsWith("LFM2") -> "lfm2"
             gguf.name.startsWith("Llama") -> "llama3"
             gguf.name.startsWith("gemma") -> "gemma4"
-            else -> "qwen2.5"
+            else -> "chatml"
         }
         Log.i(TAG, "--- ${gguf.name} ${gguf.length() / 1048576}MB template=$template ---")
         val bridge = LlamaBridge()
@@ -164,7 +164,7 @@ object LlmBench {
                 "<|turn>user\n" + userText + "<turn|>\n" +
                 "<|turn>model\n"
             )
-        else -> imChain(userText)  // qwen2.5
+        else -> imChain(userText)  // chatml（族外兜底）
     }
 
     private fun imChain(userText: String, assistantSuffix: String = "", sysExtra: String = ""): String =
