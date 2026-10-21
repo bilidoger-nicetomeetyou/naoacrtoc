@@ -338,3 +338,19 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   3（红字重试）。busy 失败 toast 文案改「稍候再试（录音/思考/说话中）」。
 # - 真机锁屏（图案，需用户密码）拦 UI 断言：等待→自动发出链 NOT_RUN 待用户解锁复验；
 #   构建通过+编译级。用户实测入参恰好同窗。
+# ---- 会话 K：用户报 崩溃+记录丢+未就绪告知（三题一链） ----
+# - 崩溃根因（crash buffer 抓实 CLS）：ChatPage 气泡 key=e.ts，引擎 user/回答
+#   同毫秒入账 → LazyColumn IllegalArgumentException FATAL（13:19:39 实录）。
+#   修复=itemsIndexed 去 key（默认 index=引擎 chatLog 追加序，与
+#   replayChatAudio(idx) 索引天然自洽；持久文件四条含同毫秒对，ts-key 必崩实证）。
+# - 记录丢失：chatLog=内存态，进程死即失（crash/13:0x LMK 回收实证 5762→5764）。
+#   修复三层：ConversationEngine.restoreHistory(引擎 app 内文件可动)；AppEngines
+#   宿主落 files/chat_history.json（onHeard/onAnswer 即时+5s 守护，tmp+rename
+#   原子写）；ensureReady 就绪后回填+log「历史回填 N 条」。音频不持久（回放仅当轮）。
+#   实证：2 条→落盘→force-stop→重启回填 2 条→续写至 4 条；设置页加「清空聊天记录」。
+# - 未就绪告知（用户要求）：ChatPage 就绪状态条 collectAsState(pipeline)+轮询
+#   engineReady——LOADING:「语音引擎加载中… 发消息会排队，就绪后自动发出」；
+#   非就绪非加载:「语音引擎未就绪——发消息将重试加载」(error 色)。
+#   语侧 voice 按钮早有 toast；发送等待逻辑(J会话)即"相应逻辑"。
+# - G-10 6/6 PASS（1844ms）；build ✓
+# - NOT_RUN（锁屏）：状态条/清空行 UI 走查；key 修的真实 measure（默认 key 按定义无重复）

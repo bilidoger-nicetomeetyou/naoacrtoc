@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +61,7 @@ import com.naoacrtoc.app.engine.AppEngines
 import com.naoacrtoc.app.ui.theme.Dimens
 import com.naoacrtoc.app.ui.theme.chatColors
 import com.naoacrtoc.core.pipeline.Turn
+import com.naoacrtoc.core.pipeline.PetState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -87,10 +89,14 @@ fun ChatScreen() {
     val listState = rememberLazyListState()
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val scope = rememberCoroutineScope()
+    val pipelineSt by AppEngines.pipeline.collectAsState()
+    var engineReady by remember { mutableStateOf(true) }
 
     LaunchedEffect(Unit) {
         while (isActive) {
-            val snap = AppEngines.engine()?.chatSnapshot().orEmpty()
+            val eng = AppEngines.engine()
+            engineReady = eng != null
+            val snap = eng?.chatSnapshot().orEmpty()
             entries = snap
             if (pendingText != null && pendingState == 2) {
                 // 引擎已入账真实用户气泡 → 撤掉乐观条目（发完即「已发」）
@@ -159,7 +165,11 @@ fun ChatScreen() {
                 ) { focusManager.clearFocus(force = true) },
             contentPadding = PaddingValues(vertical = 8.dp),
         ) {
-            itemsIndexed(entries, key = { _, e -> e.ts }) { idx, e ->
+            itemsIndexed(entries) { idx, e ->
+                // key 采用默认 index（局部追加序）——**禁用业务 key**：ts 同毫秒
+                // （user turn/回答/音频条目可同毫秒入账）曾致 LazyColumn
+                // IllegalArgumentException FATAL（用户实测 13:19）；index 与引擎
+                // chatLog 序一致，replayChatAudio(idx) 语义自洽
                 BubbleRow(e, idx, timeFmt)
             }
             pendingText?.let { p ->
@@ -172,6 +182,24 @@ fun ChatScreen() {
                     )
                 }
             }
+        }
+
+        // 就绪状态条（用户要求：模型/声音未就绪需明确告知 + 相应逻辑）
+        when {
+            !engineReady && pipelineSt == PetState.LOADING ->
+                Text(
+                    "语音引擎加载中… 发消息会排队，就绪后自动发出",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            !engineReady ->
+                Text(
+                    "语音引擎未就绪——发消息将重试加载",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
         }
 
         // 低强调保存入口（聊天的导出能力，全量 chatLog）

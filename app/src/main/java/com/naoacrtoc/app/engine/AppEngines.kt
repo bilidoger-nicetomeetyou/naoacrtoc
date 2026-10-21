@@ -2,14 +2,18 @@ package com.naoacrtoc.app.engine
 
 import android.content.Context
 import android.util.Log
+import com.naoacrtoc.app.conversation.ChatEntry
 import com.naoacrtoc.app.conversation.ConversationEngine
 import com.naoacrtoc.app.speech.ModelInstaller
 import com.naoacrtoc.core.pipeline.PetState
+import com.naoacrtoc.core.pipeline.Turn
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,6 +51,7 @@ object AppEngines {
     private val warmupDone = AtomicBoolean(false)
 
     private var preloadJob: Job? = null
+    private var persistJob: Job? = null
 
     @Volatile
     private var engine: ConversationEngine? = null
@@ -79,7 +84,7 @@ object AppEngines {
                 Log.w(TAG, "模型不完整，缺失 ${missing.size} 项: ${missing.take(3)}")
             }
 
-            // 2) 加载三个引擎（约 16 秒）
+            // 2) 加载三个引擎（约 16 秒）→ 就绪后回填磁盘历史（进程重启不丢聊天记录）
             val ok = ensureReady(appContext)
             if (!ok) {
                 Log.e(TAG, "预加载失败，将在用户点击时重试")
@@ -96,8 +101,20 @@ object AppEngines {
 
             Log.i(TAG, "预加载完成，耗时 ${System.currentTimeMillis() - t0}ms")
             _pipeline.value = PetState.IDLE
+
+            // 4) 记录守护写：5s 全量落盘 + 各轮 onAnswer 即时写（崩溃/进程回收最多丢当轮）
+            persistJob = scope.launch {
+                while (true) {
+                    delay(5000)
+                    persist(appContext)
+                }
+            }
         }
     }
+
+    // ================= 聊天记录持久化（进程级，非 app files 外发） =================
+
+    private const val HISTORY_FILE = "chat_history.json"
 
     /**
      * 幂等初始化引擎（点击兜底/预载共用）。
@@ -111,11 +128,67 @@ object AppEngines {
                 context = appContext,
                 scope = scope,
                 onState = { st -> _pipeline.value = st },
-                onHeard = { text -> Log.i(TAG, "听到: [$text]") },
-                onAnswer = { text -> Log.i(TAG, "回答: [$text]") },
+                onHeard = { text ->
+                    Log.i(TAG, "听到: [$text]")
+                    persist(appContext)
+                },
+                onAnswer = { text ->
+                    Log.i(TAG, "回答: [$text]")
+                    persist(appContext) // 每轮末即时落盘（崩溃只丢未说完的当轮）
+                },
             )
             if (!e.init()) return@withLock false
+            val saved = loadHistory(appContext)
+            if (saved.isNotEmpty()) {
+                e.restoreHistory(saved)
+                Log.i(TAG, "历史回填 ${saved.size} 条（进程重启不丢记录）")
+            }
             engine = e
             true
         }
+
+    /**
+     * 清空聊天记录（宿主+磁盘）。设置页入口调用。
+     */
+    fun clearHistory(appContext: Context) {
+        engine?.restoreHistory(emptyList())
+        runCatching { File(appContext.filesDir, HISTORY_FILE).delete() }
+        Log.i(TAG, "聊天记录已清空")
+    }
+
+    private fun persist(appContext: Context) {
+        val snap = engine?.chatSnapshot().orEmpty()
+        runCatching {
+            val arr = org.json.JSONArray()
+            snap.forEach { e ->
+                arr.put(
+                    org.json.JSONObject()
+                        .put("r", e.role.name)
+                        .put("t", e.text)
+                        .put("ts", e.ts),
+                )
+            }
+            val f = File(appContext.filesDir, HISTORY_FILE)
+            val tmp = File(appContext.filesDir, "$HISTORY_FILE.tmp")
+            tmp.writeText(arr.toString())
+            f.delete()
+            if (!tmp.renameTo(f)) tmp.delete()
+        }.onFailure { Log.w(TAG, "记录落盘失败: ${it.message}") }
+    }
+
+    private fun loadHistory(appContext: Context): List<ChatEntry> = runCatching {
+        val f = File(appContext.filesDir, HISTORY_FILE)
+        if (!f.exists()) return@runCatching emptyList()
+        val a = org.json.JSONArray(f.readText())
+        (0 until a.length()).map { i ->
+            val o = a.getJSONObject(i)
+            ChatEntry(
+                role = Turn.Role.valueOf(o.getString("r")),
+                text = o.getString("t"),
+                audio = null,
+                sr = 0,
+                ts = o.optLong("ts", 0L),
+            )
+        }
+    }.getOrDefault(emptyList())
 }

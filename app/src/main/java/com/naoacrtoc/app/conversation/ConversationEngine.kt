@@ -191,6 +191,16 @@ class ConversationEngine(
     /** 聊天页快照（含音频；气泡 + ▶ 回放用） */
     fun chatSnapshot(): List<ChatEntry> = chatLog.toList()
 
+    /**
+     * 回填历史（进程重启后宿主从磁盘恢复 UI 历史，ADR-016 随想：记录不随进程死）。
+     * 仅恢复文字/时间；audio 一律 null（音频不持久化，回放只对当轮有效）。
+     * 调用只在引擎就绪后、任何会话启动前（宿主 init 回填路径），非线程安全期外。
+     */
+    fun restoreHistory(entries: List<ChatEntry>) {
+        chatLog.clear()
+        entries.forEach { chatLog.addLast(it) }
+    }
+
     /** 聊天页发送文本：忙（录音/思考/说话）时拒绝，返回 false 供 UI 提示 */
     fun sayText(text: String): Boolean {
         if (_state.value != PetState.IDLE) return false

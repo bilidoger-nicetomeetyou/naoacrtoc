@@ -201,6 +201,18 @@ fun SettingsScreen() {
             FieldRow("noiseScaleW", nseWV, KeyboardType.Decimal) { nseWV = it }
         }
 
+        // ── 聊天记录 ──
+        SettingGroup("聊天记录") {
+            SettingRow(
+                title = "清空聊天记录",
+                sub = "清空不可恢复（按钮小、无确认；手抖自负）",
+                onClick = {
+                    com.naoacrtoc.app.engine.AppEngines.clearHistory(ctx)
+                    Toast.makeText(ctx, "已清空聊天记录", Toast.LENGTH_SHORT).show()
+                },
+            )
+        }
+
         Button(
             onClick = {
                 val sid = sidV.toIntOrNull()?.coerceIn(0, 173) ?: 0
