@@ -237,7 +237,7 @@ selftest 全探针一轮 + 通用回归口径。
 
 ## D-QTTS-r5 模型资产与引用归一：移除 qwen2.5/LFM2.5，内置模型替换 qwen3（先审计后实施）
 
-**状态**：IN-PROGRESS（2026-10-21 二批五项裁决入册 → **r5-a 完**，等回报确认进 r5-b）
+**状态**：IN-PROGRESS（2026-10-21 r5-a done / **r5-b 完**，等回报确认进 r5-c）
 ｜**优先级**：高于 r2（r2 终稿暂缓）｜**来源**：用户明确要求（qwen2.5/LFM2.5 准确率非常低）
 
 **边界**：四类对象（代码常量/内置资产/探针依赖/文档基线）分开处置；
@@ -283,6 +283,41 @@ Kotlin 改动可致。根因（logcat 实证链）：探针各阶段从 pos=0 �
 `inconsistent sequence positions` 优雅 -1（= r4 既有「第 2-4 轮 ok=false」签名的真实成因），
 big 批量撞脏 KV 走深层断言 → abort。属**探针结构性问题**，处置归 r5-c 复测（qwen3 资产下签名/放大段
 行为实测）或按 r4 预登记随 r2；r5-a 不做任何逻辑修。
+
+### r5-b 实施记录（2026-10-21，commit `ba03aac`）
+
+**常量/映射翻转（6 处）**：`LLM_GGUF`→`Qwen3-0.6B-Q4_K_M.gguf`；`PROMPT_STYLE`→`"qwen"`；
+`NO_PREFIX_REUSE`→`false`（conv 记忆家族已退役，采包名豁免存档）；`promptStyleFor` 删 LFM 行
+（qwen3→qwen 保持；退役名落 else→qwen）；`NO_THINK` 注释收窄；REQUIRED 列表注释更新（常量插值自动跟随）。
+
+**界面/端口（4 处）**：SettingsPage 两文案 → Qwen3-0.6B-Q4_K_M；ConversationEngine 注释；
+PetPromptBuilder 注释；`LlamaLlmPort.noReuse`→`false`（语义变化域 = 仅「用户 SAF 手动导入已退役
+conv 记忆家族」场景，现役体系不存在）。
+
+**探针退役（LlmBench 4 处）**：模板 when 删 LFM 行 / 头注 bullet 删 / `buildPrompt` 删 lfm2 分支 /
+loadModel 豁免参数 `false`（注释指 07 退役节）。
+
+**三脚本翻转**：fetch(ms_get→unsloth/Qwen3-0.6B-GGUF→models/llm/archive/…；LFM 移入**裁决⑤指定
+回滚注释**，全仓唯一 lfm2 剩余命中)；package(copy 源 = archive 体)；verify(chk_model → archive
+Qwen3-0.6B-Q4_K_M.gguf)。
+
+**资产与装配**：`assets/install/llm/LFM2.5-230M-Q4_0.gguf`（gitignored 旧打包残留）删除并重打包 →
+396,705,472 B / sha256 `ac2d9771…d524a`（与生产 SAF 同体）。
+
+**构建**：assembleDebug PASS 32s；`:app:clean :app:assembleRelease` PASS 57s →
+**实测 1,268,455,612 B**（预计 1,268,455,611，差 1 = zip 元数据舍入；noCompress=gguf 线性字节数模型兑现）。
+
+**装机（d5b395cf，debug）**：
+1. 首装复制：`[ModelInstaller] 已解压 llm/Qwen3-0.6B-Q4_K_M.gguf (378MB)` +
+   `模型安装完成：新增 1，跳过 22，缺失 0`；窗口（am start → 完装）≈1.5-1.8s（写 396MB ~230MB/s 级）。
+2. 加载/推理验证（删除旧副本前的强制门）：`--ez kvprobe true` → 4 轮 **全 ok=true**，真实生成
+   （第1轮 prefill 2014ms/生成 2193ms → 第2-4轮 1500/1244/660ms 单调骤降 = 前缀缓存生效）。
+   **r4 登记签名「第 2 轮起 ok=false」在 qwen3 资产上消失**（预验证 r5-c 预期）。
+3. 安全顺序清理：验证通过后才 `run-as rm files/models/llm/LFM2.5-230M-Q4_0.gguf`；
+   后确证 app-private 仅剩 qwen3（396,705,472 B）。
+4. `/sdcard/Download/Models/` 用户外部文件（LFM/qwen3/qwen2.5×2/gemma）**全体原样未动**。
+
+**边界确认**：DEBUG 门控语义未触、r2 编排未触、minify/proguard 未动、无新依赖、release 探针暴露未放宽。
 ---
 
 ## D-QTTS-r2 编排收敛（设计卡——先批准设计，不直接改）

@@ -521,3 +521,12 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - 新发现 A：PrefillProbe 放大段 LFM 资产 SIGABRT（宿主 llama-bench pp448 干净 → 探针脏 KV 结构性）；
 #   不改逻辑，归 r5-c 复测 / r2 通道
 # - 状态：r5-a 完等回报确认；r5-b（LFM→qwen3 内置）/r5-c/r5-d 待行；r2 继续不实施
+
+# ---- 会话 Q2 · D-QTTS-r5b 完成（内置 LFM→qwen3 归一） ----
+# - ba03aac：三常量（GGUF/PROMPT_STYLE/NO_PREFIX_REUSE）+ promptStyleFor/SettingsPage/LlmBench/
+#   LlamaLlmPort 三脚本翻转；assets 残留 LFM 删除并重打包（sha 同体）
+# - clean release 实测 1,268,455,612 B（预计差 1 = zip 元数据舍入）；首装复制 ≈1.5-1.8s（378MB）
+# - kvprobe qwen3 4 轮 ok=true 全真生成；r4「第2轮起 ok=false」签名消失（预验证 r5-c 预期）
+# - app-private 旧 LFM 副本验证通过后删除；/sdcard 用户外部文件全体原样
+# - 可执行命中：qwen2.5=0；lfm2=1（fetch-models.sh 裁决⑤回滚注释，唯一保留）
+# - 状态：r5-b 完等回报确认；r5-c/r5-d 待行；r2 继续不实施
