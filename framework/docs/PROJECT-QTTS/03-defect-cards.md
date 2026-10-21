@@ -18,6 +18,12 @@
   无 feature flag；设计卡须含断言计数/zh+en 各 3 轮/回滚步骤/迁移前后基线对比/文件行数。
 - 总则：顺序 r1→r3→r4→r2 终稿；每卡暂停回报再进；性能只承诺「不退化」（对照 04-perf-baseline）；
   「各有专职」清单不动；N-1 归 r4、N-2 归 r2、N-3 不开卡。
+- **r4-b 追加裁决（2026-10-21 三裁）**：同族 qwen2.5 硬编码探针
+  （PrefillProbe/PrefillThreads/KvProbe/PipelineProbe/QuantBench/PerfProbe/DegenerateProbe/LlmBench）
+  ——**仅模型路径常量归一**到 `ModelInstaller.LLM_GGUF` 单源；不改探针逻辑/断言/采样/线程/量化参数；
+  依赖 qwen2.5 特定文件名或维度的（预判：QuantBench 双量化 A/B、LlmBench 风格选择器）登记「不强行改」及原因；
+  单独 commit；验收=不再因常量恒 SKIP，或说明资产不匹配原因，不要求全 PASS；
+  不得放宽 DEBUG 门控，release 不暴露探针。
 - **BUILD 补充事实（执行 r1 时实证）**：build.gradle.kts 引用的 `app/proguard-rules.pro`
   从未入库 → release 首次被修通。R8 两处断链实锤（LlamaBridge extern 绑定、
   TokenBridge.onToken GetMethodID 回调）→ 整包 keep `com.naoacrtoc.llamacpp.**` 与
@@ -108,8 +114,7 @@
 
 ## D-QTTS-r3 探针与现实同步（低风险快修）
 
-**状态**：IN-PROGRESS（2026-10-21；裁决：仅改 runLlm 常量 `ModelInstaller.LLM_GGUF`，
-保留 bridge 层直测；VITS 漂移/24kHz/onNewIntent 在本卡范围见下）｜**风险等级**：低｜**冻结面影响**：无
+**状态**：DONE / CLOSED（r3 二裁 2026-10-21：常量归一/bridge 直测/5 PASS 均接受）｜**风险等级**：低｜**冻结面影响**：无
 
 ### 问题与证据
 1. `SpeechSelfTest.runLlm`（`app/speech/SpeechSelfTest.kt:209` 附近）**硬编码**
@@ -170,7 +175,9 @@ selftest 全探针一轮 + 通用回归口径。
 
 ## D-QTTS-r4 ModelPaths 纯搬家 + debug intent 收敛（含 onNewIntent 生命周期修复）
 
-**状态**：APPROVED（裁决记录见上节；petsay 默认 B）｜**风险等级**：中低｜**冻结面影响**：无
+**状态**：IN-PROGRESS（2026-10-21 执行）；子项：**a)** ModelPaths 纯搬家（行为不变，默认不留委托）
+**b)** 同族常量归一（r4-b 追加裁决，见 r3 状态行附录）
+**c)** DebugIntents 映射 + onNewIntent 统一入口（修 N-1；petsay 语义 B）；分别独立 commit｜**风险等级**：中低｜**冻结面影响**：无
 
 ### 问题
 1. **职责错位**：模型根解析（ADR-013 的生产设施）挂在「自检」对象名下 ——
