@@ -71,3 +71,34 @@ AGENTS.md §8「hf-mirror 失败」为历史事实，已过时（本文档为据
 ## 本轮不动的
 
 - v1.0 代码零改动（探索产出的第三库资产不 pre-binding；P0 下载走 fetch-models 风格新脚本，走 ModelScope）。
+
+## P0 扩增：十语种引擎矩阵（1.7B-Q4_K_M 与 mmproj 同栈，2026-10-21 实测全过）
+
+| lang | 音频 | RTF | lang | 音频 | RTF |
+|---|---|---|---|---|---|
+| zh | 3.28s | 0.44 | pt | 4.00s | 0.47 |
+| en | 3.36s | 0.44 | es | 2.80s | 0.41 |
+| ja | 4.40s | 0.50 | it | 4.56s | 0.48 |
+| ko | 4.80s | 0.51 | de | 2.88s | 0.41 |
+| fr | 3.52s | 0.45 | ru | 3.68s | 0.46 |
+
+- 全部 10/10 产出有效 WAV（134-230KB / frames 40-42 @12Hz）；RTF 窗带 0.41-0.51
+- 引擎级多语言裁决：**纯 llama.cpp 路线语种全覆盖一枚旗标**（--tts-lang ISO 639-1）
+- 全链（VAD→ASR→LLM→TTS→播放）多语闭环仍受限于 ASR=zh（v1.1 范围=TTS 多语，
+  LLM 指令切换应答语言；ASR 多语=后续版本独立项，不在本次范围）
+- 留档：/tmp/opencode/qttts-spike/out_{zh,en,ja,ko,de,fr,ru,pt,es,it}.wav
+
+## 0.6B 自转（用户指令）——准备工作实录
+
+- ModelScope 官方 0.6B（composer 主通道）：config 全件 + vocab.json(2.78MB)/
+  merges.txt(1.67MB) 修复重取 + model.safetensors（1,829,344,272B，分片下载
+  逐片精确校验过；safetensors 头验证 OK。注：pfetch 魔数断言此文件非 GGUF
+  ——按 safetensors 口径检验，属脚本适用面限制非资产问题）
+- 上游 converting（github git 协议 sparse clone 成功；raw.githubusercontent 墙内超时，
+  git 协议可用）：**official converters 支持 Qwen3TTS 完整双模型注册**——
+  `Qwen3TTSTalkerModel`（主 GGUF）+ `Qwen3TTSSpeakerEncoderModel`（mmproj），
+  conversion/qwen3tts.py + conversion/__init__ 双映射 ✓
+- 依赖：gguf-py（仓库自带）; torch CPU 轮子安装中（pypi 主库可快直连；
+  download.pytorch.org CPU 源 600s 超时未完 → 已转后台续装）
+- 计划：talker→主 f16→llama-quantize Q4_K_M；话者/音频栈沿用 1.7B 官方 mmproj
+  （0.6B/1.7B 共用 12Hz tokenizer 家族），除非官方 0.6B 内嵌栈差异证据出现
