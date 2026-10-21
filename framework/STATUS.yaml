@@ -470,3 +470,17 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - PROJECT-000/06-repo-layout.md 增「引擎与探针登记册」节：Supertonic=评测件/待退役；
 #   VadCal/VadTiming/VadProbe 目标未过期；探针家族 release 代价≈0（R8 死分支剥离）
 # - 待 ARCH 签署顺序建议：r1→r3→r4→r2（r2 设计批准后终稿）
+# ---- 会话 P · D-QTTS-r1 已执行（ARCH 授权 a1bafb9） ----
+# - 前置修复 fix(build) b29f62f：app/proguard-rules.pro 从未入库 → release 从未可构建；
+#   R8 断链实锤×2（LlamaBridge extern 改名 / TokenBridge.onToken GetMethodID 回调→f2）
+#   → 整包 keep llamacpp + sherpa；release 首次链路级验证通过（OnePlus 5T）
+# - 新事实：release 包无探针驱动（petsay/全部探针 BuildConfig.DEBUG 门控 L171-178）
+#   → release 回归口径=冷启动加载链；注入轮仅 debug（已在 06-repo-layout 登记册补语义）
+# - r1 代码 feb4326→eb4adbd：VoicePipeline(165 行)全删 + Pipeline.kt 段删
+#   PipelineEvent/Config/Deps（同族死件）+ estimateDurationMs 接口级删除（ARCH 裁决）
+#   + 自检预估日志段删 + PipelineProbe 注释对齐；8 文件 +5/−245
+# - r1 验收：grep 零符号引用；构建三件 PASS；release A/B 真重编体积差=0 bytes；
+#   真机 zh z3 合成 41172 采样位等同基线 RTF 5.30、en e2 RTF 5.01（基线 4.92±）；
+#   杀进程恢复 8.51s/RSS 946MB/Threads 27；切后台冒烟无崩；selftest 4 PASS/0 FAIL
+#   （顺带采到 r3 问题1 现场证据：LLM SKIP qwen2.5 常量）
+# - 交付状态：D-QTTS-r1 = DELIVERED-PENDING-REPORT；暂停等 ARCH 确认后进 r3

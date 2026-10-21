@@ -313,3 +313,68 @@ kokoro fp32/int8 移出 → 确认回退 VITS 路径）+ LLM SAF 覆盖回归。
 
 **r1 → r3 → r4 → r2**（r1 纯删零风险探路；r3 快修清探针债；
 r4 搬家+生命周期为 r2 验收口径铺路；r2 设计在 r4 勾选语义后终稿）。
+
+---
+
+## D-QTTS-r1 实施记录（2026-10-21，已交付）
+
+> commits：`a1bafb9`(裁决归档) → `b29f62f`(proguard 前置修复) → `feb4326/eb4adbd`(r1 代码) → 本节
+> （文档/证据）。**卡状态：DELIVERED-PENDING-REPORT**（等 ARCH 确认后转 DELIVERED）。
+
+### diff 摘要
+- 8 文件：`+5 / −245` 行
+  - `VoicePipeline.kt` 全删（−165）
+  - `Pipeline.kt` −53（PipelineEvent+Stage / PipelineConfig / PipelineDeps 同族删除）
+  - `SpeechEngines.kt` −3（estimateDurationMs 方法+KDoc）
+  - Kokoro/VITS/Supertonic 各 −6~7（override 删）
+  - `SpeechSelfTest.kt` SYNTH-ZH 日志去预估段；`PipelineProbe.kt` 注释对齐 +3
+
+### grep 证据（改后，.kt 全仓）
+```
+$ grep -rn "VoicePipeline|PipelineEvent|PipelineConfig|PipelineDeps|estimateDurationMs" \
+    --include="*.kt" app core llamacpp
+app/speech/PipelineProbe.kt:87:（注释级提及，指向死件删除卡号，无符号引用）
+>>> 生产代码零引用 <<<
+```
+
+### 构建
+- `assembleDebug` / `assembleRelease` / `lintVitalRelease` 三件 PASS（55s 内增量）。
+
+### release 体积对比（A/B 真重编，`:app:clean` 后各自 assembleRelease）
+| 版本 | bytes |
+|---|---|
+| 改前（b29f62f，VoicePipeline 在位） | 1,020,831,067 |
+| 改后（eb4adbd） | 1,020,831,067 |
+| **差值** | **0 bytes** |
+
+结论：**≈0 如期**——R8 在改前就因零引用剥离了死编排器；r1 在 release 的收益是
+源码/心智维护面，不是字节。debug 包不再含该类（dex −KB 级）。
+
+### 物理机回归（OnePlus 5T `d5b395cf`，对照 04-perf-baseline）
+| 项 | 基线（改前） | r1 改后 | 判 |
+|---|---|---|---|
+| 冷启 install→就绪 | 8.49-8.53s ×7 | 8.51s（恢复轮）/ release 8.53s | 持平 |
+| zh 轮 z3「一加一等于几？」 | RTF 5.30（41172 样本） | RTF **5.30**（合成 41172 样本，**位等同**） | 持平 |
+| en 轮 e2「What is one plus one?」 | RTF 4.92（31375 样本） | RTF 5.01（31374 样本） | 持平（±1 样本噪声） |
+| LLM | e2 22tok/713ms | e2 22tok/675ms（32.6 tok/s） | 持平 |
+| 杀进程恢复 | — | 就绪 8.51s，RSS 946MB / Threads 27 | 持平 |
+| 切后台/恢复前台 | — | 浮层收起/服务存活，无崩溃 | PASS |
+| selftest | （历史口径） | **4 断言 PASS / 0 FAIL**（VITS/Kokoro/ROUNDTRIP/MAINTHREAD-GUARD） | 计数不降 |
+| release 加载链 | — | 模型/ASR/Kokoro/LLM+预热+就绪全通（R8 keep 修复后） | PASS |
+
+（其它直证：zh 合成 41172 采样位等同基线，纯函数级零漂移。）
+
+### 本卡期间的 BUILD 事实（对 r3/r4 有用）
+1. **`app/proguard-rules.pro` 从未入库**（历史 `$ git log --all` 零提交）——release 首次修通；
+   R8 两断链：`LlamaBridge` Java_* extern 绑定改名、`TokenBridge.onToken` GetMethodID 回调
+   改名（`NoSuchMethodError: Lf2;.onToken`）→ 整包 keep `com.naoacrtoc.llamacpp.**`。
+2. **release 包无探针驱动**：petsay/全部探针被 `BuildConfig.DEBUG` 门控
+   （MainActivity L171-178）→ release 仅可验「冷启动加载链」，无法跑注入轮
+   ——记入 06-repo-layout 登记册语义；r4 的 DebugIntents 设计时需明确此边界。
+3. selftest 现场证据行：`[SpeechSelfTest] LLM 跳过：GGUF 不存在 …qwen2.5-0.5b-instruct-q4_k_m.gguf`
+   ——r3 卡问题 1 的直接 logcat 凭证。
+4. 遗留设备态：当前真机装的是 r1 后 debug 包（探针可用）。
+
+### 是否触发裁决项
+- **PipelineDeps 同族删除**：超出 ARCH 点名的三件（VoicePipeline/PipelineEvent/PipelineConfig），
+  同 commit 交付——如不认可，仅 `git clone` 后重加 9 行 data class 即可恢复（单独 revert 粒度足够）。

@@ -2,6 +2,13 @@
 
 > 实现 `core` 中的编排逻辑。核心是把「顺序流水线」与「流式反馈」同时做好。
 
+**实现现状（D-QTTS-r1，2026-10-21）**：本文档是设计叙事；生产实现为
+`app` 层 `ConversationEngine`（状态出口 `AppEngines.pipeline: StateFlow<PetState>`，
+错误原因走 `AppLog.e` 分段前缀）。曾经存在的 `core` 事件型编排器
+（`VoicePipeline`/`PipelineEvent`/`Stage`/`PipelineConfig`/`PipelineDeps`）
+从未被生产或探针实例化，本卡按 ARCH 裁决删除；不变式与句级流水语义由
+`ConversationEngine` 承接（`SentenceSplitter` 规则表仍以本页 §2.1 为契约）。
+
 ---
 
 ## 1. 状态机
