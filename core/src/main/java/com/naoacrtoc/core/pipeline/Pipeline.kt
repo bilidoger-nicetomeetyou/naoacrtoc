@@ -1,8 +1,5 @@
 package com.naoacrtoc.core.pipeline
 
-import com.naoacrtoc.core.speech.AsrEngine
-import com.naoacrtoc.core.speech.TtsEngine
-
 /**
  * 宠物状态机（ADR-001 冻结条款 F-01）。
  *
@@ -32,56 +29,6 @@ enum class PetState {
      */
     LOADING,
 }
-
-/**
- * 语音管道的事件流。UI 与悬浮窗都只消费这个。
- */
-sealed interface PipelineEvent {
-    /** 状态迁移 */
-    data class StateChanged(val from: PetState, val to: PetState) : PipelineEvent
-
-    /** VAD 切分出的一句话结束 */
-    data class Utterance(val text: String) : PipelineEvent
-
-    /** LLM 增量 token */
-    data class Token(val text: String) : PipelineEvent
-
-    /** LLM 一句完成（已按句切分，可送 TTS） */
-    data class Sentence(val text: String) : PipelineEvent
-
-    /** TTS 音频就绪（含时长，供口型动画调度） */
-    data class Speech(val pcm: ShortArray, val durationMs: Int) : PipelineEvent {
-        override fun equals(other: Any?): Boolean =
-            other is Speech && durationMs == other.durationMs
-
-        override fun hashCode(): Int = durationMs
-    }
-
-    /** 错误 */
-    data class Failure(val stage: Stage, val message: String) : PipelineEvent
-
-    enum class Stage { AUDIO, ASR, LLM, TTS, MODEL }
-}
-
-/**
- * 语音管道配置。
- */
-data class PipelineConfig(
-    val vadSilenceHoldMs: Int = 700,
-    val maxLlmTokens: Int = 256,
-    val temperature: Float = 0.7f,
-    val autoListenAfterSpeak: Boolean = true,
-)
-
-/**
- * 管道需要的依赖。由 app 层注入，core 不持有具体实现。
- */
-data class PipelineDeps(
-    val asr: AsrEngine,
-    val tts: TtsEngine,
-    val promptBuilder: PromptBuilder,
-    val llm: LlmPort,
-)
 
 /**
  * LLM 端口。core 不依赖 llamacpp 模块（保持依赖方向，见 01-framework-boundary）。

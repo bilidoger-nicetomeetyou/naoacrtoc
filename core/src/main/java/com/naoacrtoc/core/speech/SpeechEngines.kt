@@ -61,9 +61,6 @@ interface TtsEngine {
      * @return 24kHz 单声道 16bit PCM
      */
     suspend fun synthesize(text: String, voiceId: String? = null): ShortArray
-
-    /** 估计朗读时长（毫秒），用于提前调度口型动画 */
-    fun estimateDurationMs(text: String): Int
 }
 
 /**

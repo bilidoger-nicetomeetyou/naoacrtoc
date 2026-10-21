@@ -114,12 +114,6 @@ class SherpaVitsTtsEngine(
             }
         }
 
-    override fun estimateDurationMs(text: String): Int {
-        val cjk = text.count { it.code in 0x4E00..0x9FFF }
-        val other = text.length - cjk
-        return ((cjk / 4.0 + other / 13.0) * 1000).toInt() + 120
-    }
-
     private fun requireFiles(dir: File, vararg names: String) {
         names.forEach { n ->
             val f = File(dir, n)

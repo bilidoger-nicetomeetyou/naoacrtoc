@@ -98,13 +98,6 @@ class SherpaKokoroTtsEngine(
             out
         }
 
-    override fun estimateDurationMs(text: String): Int {
-        // 中文约 4.5 字/秒，英文约 14 字符/秒，取经验值
-        val cjk = text.count { it.code in 0x4E00..0x9FFF }
-        val other = text.length - cjk
-        return ((cjk / 4.5 + other / 14.0) * 1000).toInt() + 120
-    }
-
     /**
      * 语种 → 音色路由（ADR-007 / F-08）。
      * 含中日韩字符 → 中文音色；否则英文音色。

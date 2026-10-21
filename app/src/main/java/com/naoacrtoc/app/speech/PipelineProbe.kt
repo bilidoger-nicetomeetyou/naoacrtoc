@@ -82,10 +82,10 @@ object PipelineProbe {
             val synthMsC = arrayOf(0L)
             var i = 0
             // 注意：generate 的 token 回调是非挂起的（LlamaBridge 同步 JNI），
-            // 所以句级合成不能直接 await。生产实现应把「切句」与「合成」解耦成
-            // 两个阶段：回调只入队，独立的 TTS 线程消费队列——这正是
-            // core/pipeline/VoicePipeline 的 ttsQueue 设计。此处用 runBlocking
-            // 做等价测量（仅探针，生产不走这条路径）。
+            // 所以句级合成不能直接 await。句级流水要把「切句」与「合成」解耦成
+            // 两个阶段：回调只入队，独立的 TTS 线程消费队列——生产版见
+            // ConversationEngine ttsWorker（core 死编排队列设计已随 D-QTTS-r1 删除）。
+            // 此处用 runBlocking 做等价测量（仅探针，生产不走这条路径）。
             val pieces = mutableListOf<String>()
             bridge.generate(maxTokens = 96, temperature = 0.7f) { piece ->
                 if (i == 0) firstTokenMs = System.currentTimeMillis() - t0

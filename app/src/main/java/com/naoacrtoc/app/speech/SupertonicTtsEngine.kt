@@ -85,12 +85,6 @@ class SupertonicTtsEngine(
             }
         }
 
-    override fun estimateDurationMs(text: String): Int {
-        val cjk = text.count { it.code in 0x4E00..0x9FFF }
-        val other = text.length - cjk
-        return ((cjk / 4.5 + other / 14.0) * 1000).toInt() + 120
-    }
-
     private fun f(dir: File, name: String) = File(dir, name).absolutePath
 
     private fun requireFiles(dir: File, vararg names: String) {

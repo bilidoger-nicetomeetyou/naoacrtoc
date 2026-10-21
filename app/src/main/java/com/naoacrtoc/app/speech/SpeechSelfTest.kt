@@ -175,7 +175,7 @@ object SpeechSelfTest {
             }
             try {
                 val zh = engine.synthesize("小米的核心价值观是什么？答案是真诚热爱！", null)
-                AppLog.i(TAG, "$name-SYNTH-ZH 采样=${zh.size} 预估=${engine.estimateDurationMs("测试")}ms")
+                AppLog.i(TAG, "$name-SYNTH-ZH 采样=${zh.size}")
                 val en = engine.synthesize("Hello, I am your desktop pet.", null)
                 AppLog.i(TAG, "$name-SYNTH-EN 采样=${en.size}")
                 // 判据：非空且不是全零
