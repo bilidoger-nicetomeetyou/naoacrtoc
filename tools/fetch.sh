@@ -15,7 +15,7 @@ CANDIDATES=("$@")
 [ ${#CANDIDATES[@]} -eq 0 ] && { echo "缺少 URL"; exit 1; }
 
 CHUNK=$((2 * 1024 * 1024))
-[ -s "$OUT.done" ] && { echo "[SKIP] 已完成 $OUT"; exit 0; }
+[ -f "$OUT.done" ] && { echo "[SKIP] 已完成 $OUT"; exit 0; }
 mkdir -p "$(dirname "$OUT")"
 
 # 并发锁：同一目标只允许一个实例写分片。

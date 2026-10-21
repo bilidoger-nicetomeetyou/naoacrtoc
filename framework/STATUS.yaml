@@ -445,3 +445,10 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   ASR zh LOAD FAIL 首证于 16:33 轮）
 # - 文档：PROJECT-QTTS/02-zhen-voice.md（全链证据+sid 表+RTF 表+勘误）；README §8 索引
 # - 门禁面：冻结面影响=无（ADR-004 体系内换引擎实例；F-02 未触碰；ADR-005 通道合规：gh-proxy 镜像实测 2393KB/s）
+
+# ---- 会话 P 补遗：资产链复核 + fetch.sh skip 判定修复 ----
+# - 喂料复核：feed/ 三 tar（zipformer 298MB / kokoro fp32 348MB / int8 140MB）bz2 流测试全过；
+#   解包目录 md5 = app assets 暂存复本（1e9c09b2…）= 真机直推件，证据链闭合
+# - 虚警归因：陈年监听壳用 [ -s ] 等 0 字节 .done 标记（fetch.sh touch 约定）→ 2h 超时空响；
+#   连沿三次触发「ls --block-size=K 读作 KB」教训（305077KiB 误读 305KB）——STATUS 已两度入册，三度自纠
+# - 修复：tools/fetch.sh L18 skip 判定 -s→-f（0 字节完成标记约定下 -s 恒假，SKIP 从不触发）
