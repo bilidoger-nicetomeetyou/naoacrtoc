@@ -411,3 +411,17 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - 环境勘误两说：①ls --block-size=M 的 988/426=MiB（二度自纠，文件全时完好）
 #   ②/tmp=tmpfs 7.5G——多 GB 资产驻留 RAM 危险 → spike 资产全迁 /home 磁盘
 # - 转换→量化→冒烟管线后台进行中（/home/user/qttts-spike/conv06b.sh，阶段化可重入）
+# ---- 会话 O 续：0.6B 自转 GGUF 全管线通过（用户指令②交付） ----
+# - 依赖行：git 协议取上游 conversion/（Qwen3TTSTalkerModel 双注册）；pypi 补
+#   torch-2.14.1+cpu / numpy / safetensors / sentencepiece（set_vocab 的
+#   FileNotFoundError 兜底路径被 ModuleNotFoundError 打断——装之）；
+#   gguf-py 用仓库自带（pypi 版无 QWEN3TTS arch——pypi 不适配论据）
+# - 两跑转换定点：TEXT 分支=talker（f16,f32 混合 1155MiB）；--mmproj 分支=
+#   音频栈 clip（593MiB，spkenc+code+wav）；单跑带 --mmproj 会产 clip 而非
+#   talker（本次以 gguf_dump 读 arch 当场定性）
+# - 量化：llama-quantize <in> <out> Q4_K_M（type 为第3参——顺序曾写反，报
+#   "invalid ftype" 定位即改）
+# - 成果：0.6B Q4_K_M=361MB（vs 1.7B 988MiB -63%）；zh 3.44s/en 2.88s 有效
+#   WAV，RTF 0.42/0.44（1.7B 0.44/0.44 差距微小）；RSS 6.08GB（-1.6GB）
+# - 手机最优组合建议：0.6B-Q4_K_M × 官方 Q8 mmproj（446MB）——待 P1 实测
+# - 资产迁移：/tmp(tmpfs 7.5G,RAM 驻留)→/home/user/qttts-spike（真实磁盘）
