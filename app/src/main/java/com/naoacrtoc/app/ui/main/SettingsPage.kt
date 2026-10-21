@@ -41,7 +41,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -62,7 +61,7 @@ import kotlinx.coroutines.isActive
  * ADR-015 零授权主线：浏览文件选择模型（SAF DocumentsUI + EXTRA_INITIAL_URI 直达 Download/Models）。
  */
 @Composable
-fun SettingsScreen(onInputFocus: (Boolean) -> Unit) {
+fun SettingsScreen() {
     val ctx = LocalContext.current
     var overlayOk by remember { mutableStateOf(Settings.canDrawOverlays(ctx)) }
     var micOk by remember { mutableStateOf(false) }
@@ -112,9 +111,7 @@ fun SettingsScreen(onInputFocus: (Boolean) -> Unit) {
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            // 键盘联动：设置页输入框获焦同样收起底部导航（onFocusEvent 覆盖所有子输入框）
-            .onFocusEvent { onInputFocus(it.hasFocus) },
+            .padding(horizontal = 16.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // ── 权限状态 ──

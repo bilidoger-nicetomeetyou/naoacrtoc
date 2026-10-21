@@ -4,21 +4,16 @@ import android.content.Intent
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -27,9 +22,9 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,28 +37,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.naoacrtoc.app.pet.PetService
 
 /**
- * 主界面（Compose M3 重写，用户拍板三项：全 Compose / 双页签 / 跟随系统双色板）。
+ * 主界面（第二轮拍板：**标签栏移顶部**，两页签均纯图标——「对话」图标无文字，
+ * 「设置」齿轮最右）。
  *
  * 结构：
  * ```
- * Scaffold(.imePadding)                       ← edge-to-edge；API31+ 用 ime inset，API29 靠 adjustResize
- * ├─ bottomBar: NavigationBar（对话 | 设置）    ← 键盘弹起时整条隐藏（AnimatedVisibility）
- * └─ content: 标题行（含右上角宠物开关）
- *            + AnimatedContent(对话页 | 设置页)  ← 页内状态经 rememberSaveable 存活
+ * Scaffold(.imePadding)                 ← API31+ 真 ime inset；API29 靠 adjustResize 窗口缩放
+ * └─ Column(padding(inner))             ← inner 含 状态栏/导航栏 inset
+ *    ├─ 标题行（naoacrtoc + 右上角宠物开关）
+ *    ├─ TabRow（对话=图标 | 设置=齿轮，均无文字；高 48dp）
+ *    └─ AnimatedContent(对话页 | 设置页)  ← 页内状态 rememberSaveable 存续
  * ```
- * 页面切换状态保持：对话输入框文字 / 滚动位（rememberLazyListState）/ 设置页参数框
- * 全部走 rememberSaveable，切页（ AnimatedContent 会摘除组合）后恢复。
+ *
+ * 用户实测缺陷的根因修复：旧版标签栏在底部且随键盘隐藏（焦点代理信号在
+ * API29 BACK 收键盘后失真→不恢复）。移顶后标签栏与 IME **无重叠**，
+ * 不再有任何隐藏逻辑——键盘收起后它永远在。
  */
 @Composable
 fun MainScreen() {
     val ctx = LocalContext.current
     var page by rememberSaveable { mutableIntStateOf(0) } // 0=对话 1=设置
-    var inputFocused by rememberSaveable { mutableStateOf(false) }
 
     var petRunning by remember { mutableStateOf(PetService.isRunning.value) }
     LaunchedEffect(Unit) {
@@ -73,47 +70,17 @@ fun MainScreen() {
         }
     }
 
-    // 键盘可见性：API30+ 用真实 ime inset；API29（本机）无 ime inset（恒 0），
-    // 以「输入框聚焦」为代理信号。妥协点：BACK 收起键盘后焦点可残留 → 底部栏保持隐藏，
-    // 点一下列表即失焦恢复（ChatScreen 已在列表上挂 clearFocus）。窗口本身由
-    // adjustResize 保证输入框不被遮挡 —— 不用固定 padding 估算键盘高度。
-    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    val typing = imeVisible || inputFocused
-
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
             .imePadding(),
-        bottomBar = {
-            AnimatedVisibility(
-                visible = !typing,
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut(),
-            ) {
-                NavigationBar {
-                    NavigationBarItem(
-                        selected = page == 0,
-                        onClick = { page = 0 },
-                        icon = { Icon(Icons.Filled.Face, contentDescription = null) },
-                        label = { Text("对话") },
-                    )
-                    // 用户拍板：设置固定最右侧，纯齿轮，无文字
-                    NavigationBarItem(
-                        selected = page == 1,
-                        onClick = { page = 1 },
-                        icon = { Icon(Icons.Filled.Settings, contentDescription = "设置") },
-                        label = null,
-                    )
-                }
-            }
-        },
     ) { inner ->
         Column(
             Modifier
                 .fillMaxSize()
                 .padding(inner),
         ) {
-            // 标题行（R-UI-3 单行标题）+ 宠物开关（用户拍板：右上角，R-UI-1/2）
+            // 标题行 + 宠物开关（用户前轮拍板：右上角；停止服务不再释放引擎）
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -146,6 +113,24 @@ fun MainScreen() {
                 }
             }
 
+            // 顶部标签栏：M3 TabRow，两页签 icon-only（icon-only= 48dp，M3 规范自带）
+            TabRow(
+                selectedTabIndex = page,
+                containerColor = MaterialTheme.colorScheme.surface,
+            ) {
+                Tab(
+                    selected = page == 0,
+                    onClick = { page = 0 },
+                    icon = { Icon(Icons.Filled.Face, contentDescription = "对话") },
+                )
+                // 设置固定最右（前轮拍板沿用）
+                Tab(
+                    selected = page == 1,
+                    onClick = { page = 1 },
+                    icon = { Icon(Icons.Filled.Settings, contentDescription = "设置") },
+                )
+            }
+
             AnimatedContent(
                 targetState = page,
                 modifier = Modifier
@@ -155,8 +140,8 @@ fun MainScreen() {
                 label = "mainTabs",
             ) { p ->
                 when (p) {
-                    0 -> ChatScreen(onInputFocus = { inputFocused = it })
-                    else -> SettingsScreen(onInputFocus = { inputFocused = it })
+                    0 -> ChatScreen()
+                    else -> SettingsScreen()
                 }
             }
         }

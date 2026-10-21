@@ -309,3 +309,21 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - 真机：底部导航渲染✓ 齿轮最右纯图标✓；键盘弹起输入行上移完整可见✓；发字/发语音条/回放链✓；
 #   语音按钮静默超时无崩溃✓；保存 Documents/naoacrtoc✓；浅色切换 0 FATAL✓；横屏自适应 0 FATAL✓；
 #   G-10 6/6 PASS（firstAudio=2398ms，探针跟随自选 Qwen3-0.6B——用户当前自选保留）
+# ---- 会话 I：用户第二轮三改（标签栏顶置纯图标 / 引擎预载随应用） ----
+# - 问题根因（用户实测）：底部标签栏在键盘弹起时隐藏，BACK 收起键盘后 API29
+#   焦点代理信号失真（focus 残留）→ 底栏不恢复。修复=标签栏移**顶部**（TabRow），
+#   顶部栏与 IME 无重叠→删除全部隐藏逻辑（AnimatedVisibility/typing/onInputFocus
+#   通路全摘）——键盘收起后标签栏永远在（真机 IME 开/收两态各 dump 断言 2 tab 节点）。
+# - 页签纯图标（用户拍板）：对话=Face 图标无文字、设置=齿轮最右无文字，均 TabRow icon-only 48dp
+# - 引擎宿主 AppEngines（随**应用**启动）：解压→三引擎→LLM 预热自 PetService 迁入进程级
+#   object（自有 scope/initMutex/warmupDone/preloadJob）；PetService 降为消费者——
+#   conversation=属性委托 AppEngines.engine()，onDestroy **不释放**引擎（停服后聊天/回放
+#   照常可用）；onCreate 订阅 AppEngines.pipeline→onPipelineState（桌宠状态同源）；
+#   MainActivity.onCreate 在 probeExclusive 判定后插 startPreload（探针独占会话豁免）
+# - ChatPage/Petsay/点击链全部改读 AppEngines.engine()；PetService.sharedEngine 删除；
+#   「回答:」log 归宿主（TAG=AppEngines）
+# - 真机：预载 TAG=AppEngines（18082ms，模型已在无解压）；发送链 hi→识别→AppEngines 回答 ✓;
+#   乐观发送态 hi+「发送中」落 dump ✓；服务重连 petsay 走宿主：注入→AppEngines 听到→回答（无第
+#   二条预载 log=同引擎复用）✓；G-10 6/6 firstAudio=1683ms ✓
+# - 受限项：设备图案锁（需用户密码）拦住——停服状态 UI sayText（链路已被 petsay 全等证据）、
+#   用户视检顶栏手感；锁屏解除后可补

@@ -54,7 +54,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.naoacrtoc.app.conversation.ChatArchive
 import com.naoacrtoc.app.conversation.ChatEntry
-import com.naoacrtoc.app.pet.PetService
+import com.naoacrtoc.app.engine.AppEngines
 import com.naoacrtoc.app.ui.theme.Dimens
 import com.naoacrtoc.app.ui.theme.chatColors
 import com.naoacrtoc.core.pipeline.Turn
@@ -67,12 +67,12 @@ import kotlinx.coroutines.isActive
 /**
  * 对话页（微信式气泡；R-UI-6/7/8 的 Compose M3 重写）。
  *
- * 数据源 = 引擎 [PetService.sharedEngine] 的 chatLog（1s 轮询，引擎无 Flow）。
+ * 数据源 = 引擎 [AppEngines.engine()] 的 chatLog（1s 轮询，引擎无 Flow）。
  * 发送状态：乐观气泡——点发送立即入列「发送中」，引擎入账后由轮询撤掉；
  * 引擎忙（sayText=false）→ 气泡转「失败」，点击重试。
  */
 @Composable
-fun ChatScreen(onInputFocus: (Boolean) -> Unit) {
+fun ChatScreen() {
     val ctx = LocalContext.current
     val focusManager = LocalFocusManager.current
     var text by rememberSaveable { mutableStateOf("") }
@@ -85,7 +85,7 @@ fun ChatScreen(onInputFocus: (Boolean) -> Unit) {
 
     LaunchedEffect(Unit) {
         while (isActive) {
-            val snap = PetService.sharedEngine?.chatSnapshot().orEmpty()
+            val snap = AppEngines.engine()?.chatSnapshot().orEmpty()
             entries = snap
             if (pendingText != null && !pendingFailed) {
                 // 引擎已入账真实用户气泡 → 撤掉乐观条目（发完即「已发」）
@@ -100,7 +100,7 @@ fun ChatScreen(onInputFocus: (Boolean) -> Unit) {
     fun submit(raw: String) {
         val t = raw.trim()
         if (t.isEmpty()) return
-        val ok = PetService.sharedEngine?.sayText(t) == true
+        val ok = AppEngines.engine()?.sayText(t) == true
         pendingText = t
         pendingFailed = !ok
         if (!ok) {
@@ -150,7 +150,7 @@ fun ChatScreen(onInputFocus: (Boolean) -> Unit) {
         // 低强调保存入口（聊天的导出能力，全量 chatLog）
         TextButton(
             onClick = {
-                val snap = PetService.sharedEngine?.chatSnapshot().orEmpty()
+                val snap = AppEngines.engine()?.chatSnapshot().orEmpty()
                 if (snap.isEmpty()) {
                     Toast.makeText(ctx, "暂无历史可保存", Toast.LENGTH_SHORT).show()
                     return@TextButton
@@ -176,7 +176,7 @@ fun ChatScreen(onInputFocus: (Boolean) -> Unit) {
         ) {
             FilledTonalButton(
                 onClick = {
-                    val engine = PetService.sharedEngine
+                    val engine = AppEngines.engine()
                     when {
                         engine == null ->
                             Toast.makeText(ctx, "引擎尚未就绪（等待预载）", Toast.LENGTH_SHORT).show()
@@ -199,10 +199,7 @@ fun ChatScreen(onInputFocus: (Boolean) -> Unit) {
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(max = Dimens.inputMaxHeight)
-                    .onFocusChanged {
-                        inputFocused = it.isFocused
-                        onInputFocus(it.isFocused)
-                    },
+                    .onFocusChanged { inputFocused = it.isFocused },
                 placeholder = { Text("输入消息…", style = MaterialTheme.typography.bodyLarge) },
                 shape = RoundedCornerShape(20.dp),
                 maxLines = 4,
@@ -276,7 +273,7 @@ private fun BubbleRow(e: ChatEntry, idx: Int, timeFmt: SimpleDateFormat) {
                                     indication = null,
                                 ) {
                                     // 忙时引擎拒绝（返回 false）→ 由引擎侧 toast 提示
-                                    PetService.sharedEngine?.replayChatAudio(idx)
+                                    AppEngines.engine()?.replayChatAudio(idx)
                                 }
                                 .padding(top = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,

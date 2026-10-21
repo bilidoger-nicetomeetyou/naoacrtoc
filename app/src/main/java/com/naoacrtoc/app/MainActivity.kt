@@ -155,6 +155,11 @@ class MainActivity : ComponentActivity() {
                 it.getBooleanExtra("convinject", false)
         } ?: false
         probeRun = probeExclusive
+        // 引擎预载随**应用**启动（用户拍板）：主界面冷启即预热，桌宠服务起没起无关。
+        // 探针会话豁免——探针自建隔离引擎，双实例会拖慢 G-10 且占内存。
+        if (!probeExclusive) {
+            com.naoacrtoc.app.engine.AppEngines.startPreload(applicationContext)
+        }
         if (hasOverlay && !PetService.isRunning.value && !probeExclusive) {
             if (hasMic) autoStartPet()
             else ensureMicGranted()

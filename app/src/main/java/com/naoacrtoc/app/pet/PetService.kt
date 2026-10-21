@@ -22,19 +22,15 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.lifecycleScope
 import com.naoacrtoc.app.MainActivity
 import com.naoacrtoc.app.conversation.ConversationEngine
-import com.naoacrtoc.app.speech.ModelInstaller
 import com.naoacrtoc.app.R
 import com.naoacrtoc.core.pipeline.PetState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -61,9 +57,9 @@ class PetService : LifecycleService() {
     /** 主界面在前台时隐藏宠物浮层（聊天页按钮可点，避免浮层吃点击——UTF 布局实证）；退后台恢复 */
     private var bubbleHidden = false
 
-    /** 真实对话引擎（首次点击时懒初始化） */
-    @Volatile
-    private var conversation: ConversationEngine? = null
+    /** 进程级引擎宿主（AppEngines）——服务只是使用者；停服**不释放**引擎（用户拍板） */
+    private val conversation: ConversationEngine?
+        get() = com.naoacrtoc.app.engine.AppEngines.engine()
 
     /**
      * 对话用协程作用域：**独立于 LifecycleService 的 lifecycleScope**。
@@ -71,21 +67,13 @@ class PetService : LifecycleService() {
      * 实测缺陷：lifecycleScope 绑定生命周期，进入后台（桌面）后协程会被
      * 挂起/取消，导致「点击宠物 → 什么都不发生」。前台服务的生命周期
      * 由 startForeground 保证，不应受 Activity/Service 生命周期影响。
-     * 仅在 onDestroy 时显式 cancel。
+     * 仅在 onDestroy 时显式 cancel。（引擎本体已迁 AppEngines.scope，
+     * 此处只剩服务侧编排协程：等待循环/兜底启动。）
      */
     private val convScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** 预加载任务（幂等，避免重复加载 730MB 模型） */
-    private var preloadJob: Job? = null
-
     /** Debug 重放通道：动态注册的 ACTION_DEBUG_REPLAY 广播接收器（onCreate 注册/销毁注销） */
     private var debugReplayReceiver: BroadcastReceiver? = null
-
-    /** 预热只做一次（AtomicBoolean：两个调用方都可能触发预热） */
-    private val warmupDone = java.util.concurrent.atomic.AtomicBoolean(false)
-
-    /** 引擎初始化互斥：保证同一时刻只构建一个 ConversationEngine */
-    private val initMutex = kotlinx.coroutines.sync.Mutex()
 
 
     /** 状态由 Service 持有，悬浮窗只是渲染器（F-01） */
@@ -97,6 +85,11 @@ class PetService : LifecycleService() {
         instance = this
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         createNotificationChannel()
+        // 引擎状态 → 桌宠表现：AppEngines.pipeline（预载 LOADING/运行态/IDLE 同源）
+        // 挂 onCreate 订阅一次（onStartCommand 反复到达也不重复收集）
+        convScope.launch {
+            com.naoacrtoc.app.engine.AppEngines.pipeline.collect { onPipelineState(it) }
+        }
         // Debug 重放通道（ADR 挂账清理）：动态注册 receiver，`am broadcast -a
         // com.naoacrtoc.action.REPLAY` 直达（结束 -a/-n 混用歧义）。服务存活
         // 才有会话可听——广播在服务死时是 no-op，与「启动不发送」语义一致。
@@ -167,58 +160,13 @@ class PetService : LifecycleService() {
         startForegroundCompat()
         isRunning.value = true
 
-        // 步骤 4：**启动即开始预热**，不等用户点击。
-        //
-        // 动机（用户反馈「启动应用马上自动加载模型」）：原先模型解压与
-        // 引擎加载都挂在首次点击上，实测首次对话要等约 25 秒
-        // （解压 730MB ≈ 10s + 三个引擎加载 ≈ 16s）。
-        // 那段时间里用户点下去只是看着宠物没反应，体验上等同于卡死。
-        //
-        // 改成服务一起来就后台加载，宠物窗显示「⏳ 加载中」，
-        // 加载完点击即答。加载在 convScope(IO) 上，不阻塞主线程。
-        startPreloading()
+        // 步骤 4：随命名改变——引擎预载已迁 AppEngines（随**应用**启动），
+        // 服务到这里通常只是晚到的幂等触发（MainActivity 已在进程内起过预热）。
+        // 引擎状态（预载 LOADING/运行态/IDLE）统一从 AppEngines.pipeline 订阅
+        //（collector 挂 onCreate，onStartCommand 重复不放重复订阅）。
+        com.naoacrtoc.app.engine.AppEngines.startPreload(applicationContext)
 
         return START_NOT_STICKY
-    }
-
-    /**
-     * 后台预加载：解压模型 → 加载引擎 → 预热 LLM。
-     *
-     * 幂等：重复调用不会重复加载（[preloadJob] 判空 + [conversation] 判空）。
-     * 失败只降级为「点击时再加载」，不阻断服务运行。
-     */
-    private fun startPreloading() {
-        if (preloadJob?.isActive == true) return
-        if (conversation != null) return   // 已加载完毕
-
-        preloadJob = convScope.launch {
-            val t0 = System.currentTimeMillis()
-            onPipelineState(PetState.LOADING)
-
-            // 1) 解压模型（首启约 10 秒）
-            if (!ModelInstaller.installIfNeeded(this@PetService)) {
-                val missing = ModelInstaller.verify(this@PetService)
-                Log.w(TAG, "模型不完整，缺失 ${missing.size} 项: ${missing.take(3)}")
-            }
-
-            // 2) 加载三个引擎（约 16 秒）
-            val ok = ensureConversationReady()
-            if (!ok) {
-                Log.e(TAG, "预加载失败，将在用户点击时重试")
-                onPipelineState(PetState.IDLE)
-                return@launch
-            }
-
-            // 3) 预热 LLM 前缀缓存（ADR-012 / F-13-3）：不预热首轮
-            //    prefill 2624ms、首音频 5.3s；预热后 520ms / 2001ms。
-            //    内部持有 sessionMutex，与用户对话串行，不会争用 context。
-            if (!warmupDone.compareAndSet(false, true)) return@launch
-            runCatching { conversation?.warmUp() }
-                .onFailure { Log.w(TAG, "预热失败: ${it.message}") }
-
-            Log.i(TAG, "预加载完成，耗时 ${System.currentTimeMillis() - t0}ms")
-            onPipelineState(PetState.IDLE)
-        }
     }
 
     /**
@@ -358,7 +306,7 @@ class PetService : LifecycleService() {
         }
 
         // 正在预热：告诉用户还要等多久，而不是让他以为点击无效
-        if (preloadJob?.isActive == true && conversation == null) {
+        if (com.naoacrtoc.app.engine.AppEngines.preloadActive() && conversation == null) {
             Toast.makeText(this, R.string.pet_still_loading, Toast.LENGTH_SHORT).show()
         }
 
@@ -375,16 +323,15 @@ class PetService : LifecycleService() {
         val existing = conversation
         if (existing == null) {
             Toast.makeText(this, R.string.pet_loading, Toast.LENGTH_SHORT).show()
+            // 引擎兜底：常规路径由 startPreload（应用/服务启动）处理；幂等
+            com.naoacrtoc.app.engine.AppEngines.startPreload(applicationContext)
             convScope.launch {
-                // 模型通常已在 startPreloading() 里装好；这里是兜底
-                // （预热失败或用户先于预热完成就点了）。
-                if (!ModelInstaller.installIfNeeded(this@PetService)) {
-                    val missing = ModelInstaller.verify(this@PetService)
-                    Log.w(TAG, "模型不完整，缺失 ${missing.size} 项: ${missing.take(3)}")
+                // 等预载完成（含预热，保证与 startPreloading 时代的启动时序一致）
+                while (com.naoacrtoc.app.engine.AppEngines.preloadActive()) {
+                    kotlinx.coroutines.delay(500)
                 }
-                // 首次初始化（后台线程）
-                val ok = ensureConversationReady()
-                if (!ok) {
+                val eng = com.naoacrtoc.app.engine.AppEngines.engine()
+                if (eng == null) {
                     onPipelineState(PetState.ERROR)
                     // Toast 必须在主线程：这里跑在 convScope(IO) 上，
                     // 直接调会抛 CalledFromWrongThreadException 让服务崩溃
@@ -395,14 +342,7 @@ class PetService : LifecycleService() {
                     }
                     return@launch
                 }
-                // 预热（若预加载路径已做过则跳过）
-                convScope.launch {
-                    if (warmupDone.compareAndSet(false, true)) {
-                        runCatching { conversation?.warmUp() }
-                            .onFailure { Log.w(TAG, "预热失败: ${it.message}") }
-                    }
-                    conversation?.startListening()
-                }
+                eng.startListening()
             }
             return
         }
@@ -417,20 +357,16 @@ class PetService : LifecycleService() {
     private fun startDebugSay(text: String) {
         Log.i(TAG, "[Probe] 注入生产会话: [$text]")
         convScope.launch {
-            // 预加载进行中：等它完成（ConversationEngine 由 preloadJob 建，
-            // 这里抢建会导致双引擎 / 模型未解压完）
-            while (conversation == null && preloadJob?.isActive == true) {
+            // 预载进行中：等它完成（引擎在 AppEngines 宿主建，抢建会双引擎）
+            while (com.naoacrtoc.app.engine.AppEngines.preloadActive()) {
                 kotlinx.coroutines.delay(500)
             }
-            if (!ensureConversationReady()) {
+            val eng = com.naoacrtoc.app.engine.AppEngines.engine()
+            if (eng == null) {
                 Log.e(TAG, "[Probe] 注入失败：引擎未就绪")
                 return@launch
             }
-            if (warmupDone.compareAndSet(false, true)) {
-                runCatching { conversation?.warmUp() }
-                    .onFailure { Log.w(TAG, "[Probe] 预热失败: ${it.message}") }
-            }
-            conversation?.startWithText(text)
+            eng.startWithText(text)
         }
     }
 
@@ -438,30 +374,6 @@ class PetService : LifecycleService() {
         androidx.core.content.ContextCompat.checkSelfPermission(
             this, android.Manifest.permission.RECORD_AUDIO,
         ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-
-    /** 幂等初始化对话引擎（供点击与注入路径共用） */
-    private suspend fun ensureConversationReady(): Boolean =
-        initMutex.withLock {
-            // 必须在锁内做「检查 → 加载 → 赋值」，否则并发调用会各建一个引擎。
-            //
-            // 实测缺陷：原本是 `conversation?.let { return true }` 然后
-            // `engine.init()`（约 19 秒）最后才赋值。期间 conversation 仍为
-            // null，所有并发的点击/预加载调用都通过检查 →
-            // 实测一次点击启动了 3 个引擎（3 × ~1GB 内存），
-            // 彼此争用 sherpa/llama 原生资源，表现为「说话中但没声音」。
-            conversation?.let { return@withLock true }
-            val engine = ConversationEngine(
-                context = applicationContext,
-                scope = convScope,
-                onState = { st -> onPipelineState(st) },
-                onHeard = { text -> Log.i(TAG, "听到: [$text]") },
-                onAnswer = { text -> Log.i(TAG, "回答: [$text]") },
-            )
-            if (!engine.init()) return@withLock false
-            conversation = engine
-            sharedEngine = engine
-            true
-        }
 
     /** 幂等移除：重复调用、未挂载、窗口已死都不应抛异常 */
     private fun removePetWindow() {
@@ -555,8 +467,8 @@ class PetService : LifecycleService() {
         convScope.cancel()
         debugReplayReceiver?.let { runCatching { unregisterReceiver(it) } }
         debugReplayReceiver = null
-        conversation?.release()
-        conversation = null
+        // 引擎**不**在此释放：已随 AppEngines 归进程级（用户拍板：
+        // 停服后聊天照常可用）。释放时机 = 进程死亡。
         removePetWindow()
         bubbleView?.let { runCatching { windowManager?.removeView(it) } }
         bubbleView = null
@@ -570,11 +482,6 @@ class PetService : LifecycleService() {
     override fun onBind(intent: Intent): IBinder? = null
 
     companion object {
-        /** 主界面 tab 页 / 悬浮窗共享的对话引擎（历史读取 + 保存入口） */
-        @Volatile
-        var sharedEngine: com.naoacrtoc.app.conversation.ConversationEngine? = null
-            private set
-
         /** 主界面可见性联动（PetService 实例句柄；null=服务未运行，隐藏调用为 no-op） */
         @Volatile
         private var instance: PetService? = null

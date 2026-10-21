@@ -1,0 +1,121 @@
+package com.naoacrtoc.app.engine
+
+import android.content.Context
+import android.util.Log
+import com.naoacrtoc.app.conversation.ConversationEngine
+import com.naoacrtoc.app.speech.ModelInstaller
+import com.naoacrtoc.core.pipeline.PetState
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * 进程级引擎宿主（用户拍板：**内置模型与语音引擎随应用启动预载**，
+ * 不再挂在 PetService 生命周期上）。
+ *
+ * 预载逻辑整体自 PetService.startPreloading()/ensureConversationReady() 迁入，
+ * 语义不变：
+ *  - 解压模型（~10s）→ 三引擎加载（~16s）→ LLM 前缀预热（ADR-012/F-13）；
+ *  - 幂等：preloadJob 判空 + initMutex 锁内「检查→加载→赋值」
+ *    （防并发双引擎——PetService 时代实测一次点击拉起 3 个引擎的缺陷）；
+ *  - 失败降级为「点击时再试」，不崩。
+ *
+ * 与旧设计的差异（有意为之）：
+ *  - PetService 停止/重启**不释放**引擎——桌宠关掉，聊天页照常对话/回放；
+ *  - 引擎生命周期 = 进程生命周期（无显式 close；释放随进程死亡回收）；
+ *  - 状态统一出口 [pipeline]：预载期 LOADING → 就绪 IDLE → 运行态
+ *    （LISTENING/THINKING/SPEAKING），PetService 订阅之驱动桌宠表现。
+ */
+object AppEngines {
+    private const val TAG = "AppEngines"
+
+    /** 引擎运行作用域：独立于任何 Service/Activity 生命周期（仅进程死亡才终止） */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** 引擎初始化互斥：同一时刻只构建一个 ConversationEngine */
+    private val initMutex = Mutex()
+
+    /** 预热只做一次（startPreload 内完成，并发调用方无感） */
+    private val warmupDone = AtomicBoolean(false)
+
+    private var preloadJob: Job? = null
+
+    @Volatile
+    private var engine: ConversationEngine? = null
+
+    /** 兼承服务侧原 onPipelineState 通道 */
+    private val _pipeline = MutableStateFlow(PetState.LOADING)
+    val pipeline: StateFlow<PetState> = _pipeline.asStateFlow()
+
+    /** 引擎句柄（null=尚未建好或初始化失败）。服务/聊天页共用 */
+    fun engine(): ConversationEngine? = engine
+
+    /** 预载进行中？（pet_ still_loading 提示、等待路径用） */
+    fun preloadActive(): Boolean = preloadJob?.isActive == true
+
+    /**
+     * 应用启动（MainActivity / PetService 任一先到者）触发。幂等。
+     * @param appContext 调用方 applicationContext（只用于模型解压与引擎资产路径）
+     */
+    fun startPreload(appContext: Context) {
+        if (preloadJob?.isActive == true) return
+        if (engine != null) return
+
+        preloadJob = scope.launch {
+            val t0 = System.currentTimeMillis()
+            _pipeline.value = PetState.LOADING
+
+            // 1) 解压模型（首启约 10 秒）
+            if (!ModelInstaller.installIfNeeded(appContext)) {
+                val missing = ModelInstaller.verify(appContext)
+                Log.w(TAG, "模型不完整，缺失 ${missing.size} 项: ${missing.take(3)}")
+            }
+
+            // 2) 加载三个引擎（约 16 秒）
+            val ok = ensureReady(appContext)
+            if (!ok) {
+                Log.e(TAG, "预加载失败，将在用户点击时重试")
+                _pipeline.value = PetState.IDLE
+                return@launch
+            }
+
+            // 3) 预热 LLM 前缀缓存（ADR-012 / F-13-3）：不预热首轮
+            //    prefill 2624ms、首音频 5.3s；预热后 520ms / 200ms 级
+            if (warmupDone.compareAndSet(false, true)) {
+                runCatching { engine?.warmUp() }
+                    .onFailure { Log.w(TAG, "预热失败: ${it.message}") }
+            }
+
+            Log.i(TAG, "预加载完成，耗时 ${System.currentTimeMillis() - t0}ms")
+            _pipeline.value = PetState.IDLE
+        }
+    }
+
+    /**
+     * 幂等初始化引擎（点击兜底/预载共用）。
+     * 必须锁内「检查 → 加载 → 赋值」，否则并发调用各建一个引擎
+     * （原注释缺陷记录：一次点击 3 引擎 × ~1GB 内存，争用原生资源）。
+     */
+    private suspend fun ensureReady(appContext: Context): Boolean =
+        initMutex.withLock {
+            engine?.let { return@withLock true }
+            val e = ConversationEngine(
+                context = appContext,
+                scope = scope,
+                onState = { st -> _pipeline.value = st },
+                onHeard = { text -> Log.i(TAG, "听到: [$text]") },
+                onAnswer = { text -> Log.i(TAG, "回答: [$text]") },
+            )
+            if (!e.init()) return@withLock false
+            engine = e
+            true
+        }
+}
