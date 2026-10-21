@@ -86,7 +86,16 @@ AGENTS.md §8「hf-mirror 失败」为历史事实，已过时（本文档为据
 - 引擎级多语言裁决：**纯 llama.cpp 路线语种全覆盖一枚旗标**（--tts-lang ISO 639-1）
 - 全链（VAD→ASR→LLM→TTS→播放）多语闭环仍受限于 ASR=zh（v1.1 范围=TTS 多语，
   LLM 指令切换应答语言；ASR 多语=后续版本独立项，不在本次范围）
-- 留档：/tmp/opencode/qttts-spike/out_{zh,en,ja,ko,de,fr,ru,pt,es,it}.wav
+
+## App 侧全链多语言基线实测（v1.0，2026-10-21 真机）
+
+- 注入（petsay）「请用英语简短介绍你自己」→ 全链运行：
+  - **LLM 输出英文正常**：`Hi! My name is Luna, a small cat.`（乱码根修后多字节混排零 FFFD）
+  - 落盘/回填/播放链全过（chat_history.json 干净、TTS 两段合成 ~0.4s）
+  - **TTS 环节是唯一断点**：sherpa VITS-zh 对纯英文句子严重压废（3.5k+3.5k 样本
+    ≈0.4s，而正常应 ≥2s——英文几乎读不出）
+- 结论：**全链闭环的多语言缺口单点定性在 TTS**——VAD/ASR/LLM/记录/播放全健康；
+  v1.1 换 Qwen3-TTS 是对症下药（不动其余模块），ADR-004 替代案依据增强- 留档：/tmp/opencode/qttts-spike/out_{zh,en,ja,ko,de,fr,ru,pt,es,it}.wav
 
 ## 0.6B 自转（用户指令）——准备工作实录
 

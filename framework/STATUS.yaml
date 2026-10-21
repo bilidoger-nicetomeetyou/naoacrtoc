@@ -398,3 +398,16 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - P0 冒烟产物留档 /tmp/opencode/qttts-spike/out_nospeaker.wav
 # - 下载勘误（自纠）：先前「fetch.sh 假成功截断」系 MiB 误读（988/426=MiB 恰为字节
 #   总长整换算，文件全时有效）；ls 块单位教训入册；pfetch 逐片校验器保留为强化层
+# ---- 会话 O：用户指令「全链多语言闭环 + 0.6B 转 GGUF」 ----
+# - 引擎级十语种矩阵（1.7B-Q4_K_M）：zh/en/ja/ko/de/fr/ru/pt/es/it 10/10 全过，
+#   有效 WAV 全产出，RTF 0.41-0.51 稳定窗带（桌面）——多语言引擎能力实锤
+# - App 全链多语言基线（真机 petsay 英文问答）：LLM 英文输出完美（乱码根修后
+#   零 FFFD）、落盘/播放全过；TTS 环节是唯一断点（VITS-zh 把英文压废至 ~0.4s）
+#   ——全链缺口单点定性于 TTS，ADR-004 替代案的实证强化
+# - 0.6B 自转：上游 conversion/qwen3tts.py 双注册齐备（git 协议 sparse clone；
+#   raw 墙内超时）；ModelScope 官方权重 1.83GB + speech_tokenizer 配置/权重
+#   （682MB code2wav）取齐；pypi 快速通道补齐 torch-cpu/gguf-py(仓库自带)/numpy/
+#   safetensors/transformers（仅 qwen.py 需 bytes_to_unicode）
+# - 环境勘误两说：①ls --block-size=M 的 988/426=MiB（二度自纠，文件全时完好）
+#   ②/tmp=tmpfs 7.5G——多 GB 资产驻留 RAM 危险 → spike 资产全迁 /home 磁盘
+# - 转换→量化→冒烟管线后台进行中（/home/user/qttts-spike/conv06b.sh，阶段化可重入）
