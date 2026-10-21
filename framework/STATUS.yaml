@@ -354,3 +354,14 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   语侧 voice 按钮早有 toast；发送等待逻辑(J会话)即"相应逻辑"。
 # - G-10 6/6 PASS（1844ms）；build ✓
 # - NOT_RUN（锁屏）：状态条/清空行 UI 走查；key 修的真实 measure（默认 key 按定义无重复）
+# ---- 会话 L：I 任务闭环专验「引擎随应用启动而非随桌宠」 ----
+# - 自然场景构造：appops 撤销悬浮窗（=首装未授权）→ 服务必然无所从起 →
+#   主界面冷启 onCreate 仅 App 层 startPreload：
+#     历史:回填 4 条（K 会话持久化链续证）
+#     AppEngines:预加载完成 16660ms   ← 服务全缺席（dumpsys services 空、无"悬浮窗不可用"log）
+#   autoStartPet 链因 hasOverlay=false 正确跳过；引擎预载独立于服务成立
+# - 反向幂等断言：恢复 appops allow → 服务起（ServiceRecord=1）→
+#   logcat 第二条「预加载完成」计数 = 0 → 服务无自建引擎，共享宿主
+# - 设备原状已恢复（appops=allow）；用户自选 Qwen3 prefs 保持不动——预载策略
+#   对内置/自选统一走 selectedModelPath，故"内置"语义由同机制覆盖
+# - 本轮纯验证无代码改动；G-10 不重跑（无变更面）
