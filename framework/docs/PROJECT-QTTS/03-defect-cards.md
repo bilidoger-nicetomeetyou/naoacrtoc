@@ -1048,3 +1048,28 @@ kv 内该位仍存上轮同位 token，Y=X+1 约束被拒；删含末位后 last
 - **「完全命中」分支现状**：R2 后 runSession 会话结束 KV 恒 persona-only → 同 prompt 二连不再
   完全命中（partial 复用 70 补 6）；完全命中仅剩「warmUp 后同 prompt prefill」场景——R1 修复
   保留作为防线（不回滚，独立正确性路径）。
+
+## D-QTTS-r7 控制点实测记录（裁决 2026-10-22 五节：控制点先实测再定稿；生产码零落）
+
+**实测护门**（LangProbe，入口 `--ez langprobe true`，生产同款 builder `style=qwen,noThink=true`+独立 bridge）：
+
+**记录 1｜方案 b（system 尾部约束）——超带，不采纳（裁决 2026-10-22 五-1/2）**：
+
+| 轮 | 形态 | tokens | prefill | native 复用前缀 | 新算 |
+|---|---|---|---|---|---|
+| P1 | A 基线 cold | 76 | 2170ms | 0（KV 空全写） | 76 |
+| P2 | A 基线复用 | 76 | 50ms | 完全命中（R1 防线正常） | 1 |
+| P3 | b(zh) 切换轮 | 83 | **656ms** | 60 | 23 |
+| P4 | b(zh) 复用 | 83 | 52ms | 完全命中 | 1 |
+| P5 | b(en) 换语稳态 | 81 | **606ms** | 60 | 21 |
+| P6 | A 基线回切 | 76 | 466ms | 60 | 16 |
+
+- 约束候选 zh=` 请全程使用中文回答。` en=` Reply in English only.`，插位=首个 `<|im_end|>` 前
+  （systemBody 尾=`persona+" /no_think"+约束`，卡 §6 共存位）。
+- **KV 复用未破坏**：约束下复用线 60 tok（persona 段；比无约束 65 少 5=BPE 边界融合），≥8 阈、partial 正常。
+- **换语稳态超带**：P3/P5 **606–656ms > 04 §7 带上界 479ms**（+130–180）——根因=约束 tok 使新算
+  11→21–23（≈28.5ms/tok，与 fresh 299ms/11tok 同线径外推）；b 变体（挪进 persona 与 /no_think 间）
+  只动复用界不动新算 tok 数，不解决超带。
+- **同语连轮无代价**：P4 满命中 52ms（约束恒定、history 增量同 unconstrained）。
+- **裁决**：不签新带（性能基线 221–479 不为功能需求放宽）；方案 b 现状不采纳；**转方案 c
+  （user turn 头部约束）实测**；LangProbe 归档保留（06-repo-layout 探针登记册已登记）。

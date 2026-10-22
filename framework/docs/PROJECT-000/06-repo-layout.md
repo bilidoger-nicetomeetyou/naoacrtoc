@@ -108,6 +108,7 @@ naoacrtoc/
 | `PetLoop` | 全链门禁（逐环节复用生产类） | 同上漂移 → **D-QTTS-r2** |
 | `convtest`（MainActivity 探针） | 生产编排器冒烟 | **双实例内存隐患** → **D-QTTS-r2** |
 | `PerfProbe` / `PrefillProbe` / `PrefillThreads` / `QuantBench` / `KvProbe` / `LlmBench` | llama.cpp 参数矩阵证据链（ADR-012/014） | 未过期 |
+| `LangProbe` | r7 控制点实证：语言约束落点（方案 b system 尾 / 方案 c user turn 头）对 prefill 与前缀复用的代价，含 zh/en 约束有效性生成组 | 活跃（D-QTTS-r7 控制点，实测数据见 03 卡 r7 段） |
 | `MicRecord` | 真实麦克风 WAV 落盘（录音质量基准/回环注入料） | 未过期 |
 
 缺陷卡登记：`PROJECT-QTTS/03-defect-cards.md`（D-QTTS-r1~r4，阶段 0 待 ARCH 签署）。

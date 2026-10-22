@@ -171,6 +171,12 @@ object DebugIntents {
             a.lifecycleScope.launch { com.naoacrtoc.app.speech.KvProbe.run(a.applicationContext) }
         },
 
+        // 仅 Debug 构建：r7 控制点实测（方案 b system 尾部语言约束的 prefill 与复用代价）
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez langprobe true
+        Entry("langprobe") { a, _ ->
+            a.lifecycleScope.launch { com.naoacrtoc.app.speech.LangProbe.run(a.applicationContext) }
+        },
+
         // 仅 Debug 构建：LLM 候选基准（候选 GGUF 先 adb push 到 files/llmbench/）
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez llmbench true
         Entry("llmbench") { a, _ ->
