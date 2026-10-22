@@ -288,6 +288,16 @@ Java_com_naoacrtoc_llamacpp_LlamaBridge_nativePrefill(
         ++reuse;
     }
 
+    // KV-SEQ-01 R2（15:59 warm 轮实测 err=4）：token 层比较出 reuse 的前提是
+    // KV 里 [0, reuse) 真实存在。R2 的会话结束 KV trim（保留 persona 前缀）
+    // 让 KV tail 可能短于 token 层最长共同前缀 —— 同 prompt 二连时
+    // cached_prefix 逐 token 全等 → reuse=n2，但 personaKvKeep 之上的位置
+    // 已被 trim 清掉；直接走完全命中分支会让重建 decode 引用缺失位置 →
+    // llama_decode 失败 err=4。把复用长度钳到 KV 真实 tail（空缓存=-1→0），
+    // 缺口交给下方 partial 路径按位置连续（Y=X+1）补写，正确性由此闭合。
+    const llama_pos kv_pos_max = llama_memory_seq_pos_max(llama_get_memory(s->ctx), 0);
+    if (reuse > (size_t)(kv_pos_max + 1)) reuse = (size_t)(kv_pos_max + 1);
+
     // **完全命中**（与上次 prompt 逐 token 相同）：无需 decode。
     //
     // 实测崩溃：启动预热 prefill 之后，第一次对话的 prompt 与预热用的
@@ -382,6 +392,31 @@ Java_com_naoacrtoc_llamacpp_LlamaBridge_nativePrefill(
     // 记住本次完整 token 序列，供下轮比对复用
     s->cached_prefix = tokens;
     LOGI("prefill OK: 共 %d token，本次新算 %d（复用前缀 %zu）", n2, n_new, keep);
+    return 0;
+}
+
+/**
+ * KV-SEQ-01 R2（KV 卫生）：会话结束清 turn/生成段，保留 persona 前缀。
+ *
+ * KV 中 positions [<keepPos, -1) 为上一轮 prompt 的 turn 段与生成 tokens，
+ * 清掉后跨会话只复用 persona 的 [0, keepPos)；keepPos<=0 视为 persona 前
+ * 缀长度未知（app 侧未记录），退化为全清 —— partial path 下轮自行收敛。
+ *
+ * 与 token 层复用（cached_prefix 比较）解耦：KV 侧保留线 ≤ 下轮真实复用
+ * 长度时安全（partial path 的 seq_rm 会裁掉多余段）。
+ *
+ * @return 0 成功；1 空句柄
+ */
+JNIEXPORT jint JNICALL
+Java_com_naoacrtoc_llamacpp_LlamaBridge_nativeKvTrimToPrefix(
+        JNIEnv *, jclass, jlong handle, jlong keepPos) {
+    if (!handle) return 1;
+    auto *s = reinterpret_cast<Session *>(handle);
+    if (keepPos > 0) {
+        llama_memory_seq_rm(llama_get_memory(s->ctx), 0, (llama_pos) keepPos, -1);
+    } else {
+        llama_memory_clear(llama_get_memory(s->ctx), true);
+    }
     return 0;
 }
 

@@ -639,6 +639,11 @@ class ConversationEngine(
             setState(PetState.ERROR)
         } finally {
             // 会话级 sink 只在会话窗口内有效（sessions 由 sessionMutex 串行）
+            // KV-SEQ-01 R2：会话结束清 turn/生成段、仅保留 persona 前缀；
+            // 失败不阻塞状态收尾（探针/生产路径一致性清理）
+            runCatching { llm?.kvTrimToPrefix() }
+                .onSuccess { AppLog.i(TAG, "会话结束 KV 清理：仅保留 persona 前缀") }
+                .onFailure { AppLog.w(TAG, "会话结束 KV 清理失败（不阻塞收尾）: ${it.message}") }
             sessionSink = null
         }
     }

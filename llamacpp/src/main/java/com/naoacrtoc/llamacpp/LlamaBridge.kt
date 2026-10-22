@@ -69,6 +69,17 @@ class LlamaBridge {
         return rc == 0
     }
 
+    /**
+     * KV-SEQ-01 R2：清 KV 中 [keepPos, -1) 的 turn/生成段；keepPos<=0 全清
+     * （persona 前缀长度未知时的退化路径）。线程契约同 [prefill]。
+     * @return 0 成功；1 空句柄
+     */
+    fun kvTrimToPrefix(keepPos: Long): Int {
+        require(offMainThread()) { "禁止在主线程 KV 清理（ADR-002 F-04）" }
+        if (handle == 0L) return 1
+        return nativeKvTrimToPrefix(handle, keepPos)
+    }
+
     /** prefill 错误码：1 空句柄 / 2 tokenize失败 / 3 数量不一致 / 4 decode失败 */
     @Volatile
     var lastPrefillError: Int = 0
@@ -112,6 +123,7 @@ class LlamaBridge {
     private external fun nativeSetTokenCallback(callback: Any)
     private external fun nativeReleaseCallback()
     private external fun nativePrefill(handle: Long, prompt: String): Int
+    private external fun nativeKvTrimToPrefix(handle: Long, keepPos: Long): Int
     private external fun nativeGenerate(
         handle: Long,
         maxTokens: Int,

@@ -124,6 +124,36 @@ class LlamaLlmPort(
         val t0 = System.currentTimeMillis()
         val ok = bridge.prefill(builder.build(WARMUP_PROBE, emptyList()))
         AppLog.i(TAG, "预热 prefill ${System.currentTimeMillis() - t0}ms ok=$ok")
+        if (ok) recordPersonaKvKeep(builder)
+    }
+
+    /**
+     * KV-SEQ-01 R2：persona 前缀 KV 保留线（token 数）。
+     *
+     * warmUp 成功后用 build("", emptyList())（persona + 空 user 段）做一次
+     * llama_tokenize 计数记录； counting 稍大无碍（下轮 prefill 的 token 层
+     * 比较与 partial path seq_rm 会裁掉多余段），计不出（-1/异常）则保持 0 ——
+     * 会话结束退化为全清（安全回退，仅损失 persona 复用，不损正确性）。
+     */
+    @Volatile
+    private var personaKvKeep: Int = 0
+
+    private fun recordPersonaKvKeep(builder: PromptBuilder) {
+        runCatching { bridge.tokenCount(builder.build("", emptyList())) }
+            .onSuccess { if (it >= 0) personaKvKeep = it }
+    }
+
+    /**
+     * KV-SEQ-01 R2：会话结束清 turn/生成段、仅保留 persona 前缀。
+     * bridge 契约要求非主线程 —— runSessionLocked 与其 finally 在主线程跑，
+     * 故这里切 IO（与 chat/warmUp 同模式），失败抛出，
+     * 由 ConversationEngine 的 runCatching 包住，不阻塞状态收尾。
+     */
+    suspend fun kvTrimToPrefix() = withContext(Dispatchers.IO) {
+        check(loaded) { "LLM 未加载" }
+        val rc = bridge.kvTrimToPrefix(personaKvKeep.toLong())
+        check(rc == 0) { "kvTrim 失败 rc=$rc" }
+        AppLog.i(TAG, "KV trim ok keep=$personaKvKeep")
     }
 
     override suspend fun chat(userText: String, history: List<Turn>, prompt: String): AsyncText =
