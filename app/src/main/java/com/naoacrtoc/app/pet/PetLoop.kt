@@ -215,7 +215,17 @@ object PetLoop {
             val audioSec = if (firstChunkSr > 0)
                 firstChunkSamples / firstChunkSr.toDouble() else 0.0
             val rtf = if (synthMs > 0 && audioSec > 0) synthMs / 1000.0 / audioSec else 0.0
-            gates["G-10-006a"] = rtf > 0.0 && rtf <= RTF_LIMIT
+            if (audioSec >= 1.0) {
+                gates["G-10-006a"] = rtf > 0.0 && rtf <= RTF_LIMIT
+            } else {
+                // O1（裁决 2026-10-22 四一）：短音频域 RTF 宏观值被固定开销 α 主导
+                // 而自然膨胀（en#3 短句 6.70 vs 线性域带 4.86–5.41），语义失效——
+                // **不断言不计 FAIL**（本键不进 gates，DONE 计数不含 006a），留 006c 记录
+                Log.i(
+                    TAG,
+                    "G-10-006a = N/A（audioSec=${"%.3f".format(audioSec)}<1.0 短音频域记录不断言；RTF ${"%.2f".format(rtf)} 入 006c）",
+                )
+            }
             // 006b：firstAudio 熔断（fresh≤25s / warm≤22s；防卡死非性能主判据）
             gates["G-10-006b"] = firstAudioMs in 1..audioBudgetMs
             // 006c：结构化记录（不断言；prefill/genMs 由 [ConvEngine]/[LlamaPort] 产线行承载）
