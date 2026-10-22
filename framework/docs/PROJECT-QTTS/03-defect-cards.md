@@ -952,3 +952,38 @@ AGENTS.md §4 构建命令白名单引用 `gates`，但 build 实况无此任务
   激励轮**不上 `--es q`**（`getStringExtra("q")`=null → InjectedPcm 激励轨）：
   `adb shell "am start -n com.naoacrtoc.app/.MainActivity --ez petloop true"`。
 - 脚本为不入库临时驱动（与 r5-c 同工具类）；无生产码影响。
+
+### 附：KV-SEQ-01（新缺陷·warm 二轮 prefill 确定性崩·登记等裁·裁决 2026-10-22 二）
+
+**现象**：PetLoop 探针同进程第二轮（warm，r4 语义 B runtime rerun）在 ASR onHeard 后、
+LLM prefill 起步即崩：`llama_decode ret=-1` → `完全命中下重建 logits 失败: -1` →
+`IllegalStateException: prefill 失败 err=4` → 会话 onDone(false)。14:24:38（pid 11616）与
+14:28:39（pid 12398）两轮独立复现，**deterministic**。
+
+**llama.cpp 端报错**（seq0 KV 位置重叠）：
+
+```
+[ERR] init: tokens of sequence 0 ... inconsistent sequence positions:
+  last position stored in KV cache X = 75; input batch starting position Y = 75
+  required Y = X + 1
+```
+
+**根因链（判读，待 LLM 角色复核）**：探针 q 固定「你好，你叫什么名字」+ 激励恒同一
+loop.wav → heard 三轮恒「男孩如大闪闹农村」→ warm 二轮 prompt 与 fresh 轮**近全同**
+（persona ≈65 tok + turn ≈11 tok = 76）→ prefill「完全命中」整条 76 tok → 重建 logits
+需在 pos 75 重新 decode → 该位置已在 memory module → 位置必须连续（Y=X+1）被拒。
+fresh 轮 KV 自 0 构筑无冲突；**预期真实用户多轮（heard 变化 → turn 段不命中，从
+persona 末端 append）不受影响——修复后需验证**。
+
+**影响面**：006b warm 熔断线候选值采数被**硬阻塞**（会话在 prefill 死，无
+synthMs/firstAudio 可记）；G-10-003 在 warm 轮直接 FAIL；RTF warm 验证同阻塞。
+
+**修复提案（二选一或并行，等 ARCH 裁）**：
+
+| 提案 | 内容 | 改动面 | 备注 |
+|---|---|---|---|
+| R1 定向修 | 「完全命中+重建 logits」decode 前 `llama_memory_seq_rm(seq, n_past-1, -1)` 删末端位置再 decode 同 token | LlamaPort 单点（自家 native 管理层，非 vendored） | 保留原「完全命中」收益 |
+| R2 会话级 KV 卫生 | 会话结束（onDone 后）清 turn 段 KV，保留 persona 前缀 | ConversationEngine + LlamaPort 各一点 | ephemeral 语义完整化（探针不污染 KV）；r7 per-turn 变更也依赖干净 KV 基线 |
+
+**纪律**：登记不改码；修复需 ARCH 批后另行实施（非「 gondi 006 断言 commit 范围」）。
+修复后补采 warm×3（RTF/firstAudio）→ 提出 006b warm 线值建议 → 签线后才动断言。
