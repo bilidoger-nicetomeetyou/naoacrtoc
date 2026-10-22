@@ -284,6 +284,19 @@ Kotlin 改动可致。根因（logcat 实证链）：探针各阶段从 pos=0 �
 big 批量撞脏 KV 走深层断言 → abort。属**探针结构性问题**，处置归 r5-c 复测（qwen3 资产下签名/放大段
 行为实测）或按 r4 预登记随 r2；r5-a 不做任何逻辑修。
 
+> **勘误注记（r6 审计 2026-10-22，`5867d6c`，裁决十二 二）**：上段归因**不成立**，原文保留。
+> 两签名应拆分：① `inconsistent sequence positions` graceful -1 = KV-SEQ-01 pre-R1 完全命中签名，
+> **已由 R1（`eef3ac2` seq_rm(n2-1) 含末位）+ R2（`e6f89ad` 钳位）附带关闭**——修复后二进制实测
+> REAL 2-4 次 47-49ms ok=true、inconsistent 0 次；② 放大段 SIGABRT 与 KV 管理无关：
+> 「探针各阶段不清 KV」前提错误——`nativePrefill` 未命中路径本就 `llama_memory_clear`
+> （jni L344-345，放大 call1 前 KV 已清）。**真根因 = 批量越界硬断言**：放大段 8×REAL 串接
+> 单条 prompt（LFM 448 tok / Qwen3 353 tok），超过生产 context `n_batch=n_ubatch=256`
+> （jni L145-149）→ vendored b6999 `llama_context::decode` L1896
+> `GGML_ASSERT(n_tokens_all <= cparams.n_batch)` → ggml_abort。三重旁证：llama-bench 默认
+> n_batch 512 同体资产通过（非 asset）；R1/R2 前后 SIGABRT 同点 +4664（非 jni 变更引入）；
+> LN2 家族豁免路径（读: 全清+全量重算）也崩（非家族语义）。修复 = r6 REPEAT 8→5（221→实测
+> 225 tok ≤256），SIGABRT 恒灭（见 D-QTTS-r6 节）。
+
 ### r5-b 实施记录（2026-10-21，commit `ba03aac`）
 
 **常量/映射翻转（6 处）**：`LLM_GGUF`→`Qwen3-0.6B-Q4_K_M.gguf`；`PROMPT_STYLE`→`"qwen"`；
@@ -1216,3 +1229,62 @@ overBase 增量（zh#2 1.868→26606、warm U2 1.777→23061、fresh 长答 3.87
 **r7 门禁总数**：G-10 族 7 断言全 PASS（006a 5 轮 PASS + 2 轮 O1 N/A 不计；006b 12 轮全 PASS）+
 边界 8 用例+生产链 3 轮+回写 3 观测。**准确率：记录在案（marker 服从 8/8 转生产链一致），
 承诺语义不变**。R7 卡置 DELIVERED 待 ARCH 确认。
+
+---
+
+### D-QTTS-r6（prefillprobe 放大段 SIGABRT · 探针侧 KV 位置管理 · 裁决 2026-10-22 十一-四 解冻开卡）
+
+**范围红线**：只诊断/修复探针侧；不改 vendored、不改 jni、不改生产 runSession、不改 R2 KV 清理、
+不改 006 已签线、不碰 DEBUG 门控/release 探针/依赖/minify/proguard//sdcard。
+
+**审计（2026-10-22 回报，按裁决六-6 六节）**：
+
+1. **复现步骤**：`--ez prefillprobe true` 冷启 → REAL×4（1344/49/47/47ms ok=true）→ SHORT×2
+   （178/46ms）→ 放大 ×2 **call1 ~135ms 内 Fatal signal 6 (SIGABRT)**，进程 DEAD。栈：
+   `abort(libc) ← ggml_abort(libggml-base) ← llama_context::decode+4664(libllama) ← llama_decode
+   ← nativePrefill+1164 ← PrefillProbe$run$2.invokeSuspend+764`——与 r5-a/r5-c 记录同点
+   （dropbox data_app_native_crash 18:44:51；ggml_abort 不设 android_set_abort_message 故无
+   abort message 字段）。
+2. **inconsistent 触发条件**：`llama-batch.cpp` L372/384/411 decode 输入批起始位 Y 与 KV 同 seq
+   末位 X 连续性校验（Y=X+1 违反 → 优雅 -1）；既有触发 = KV-SEQ-01 pre-R1 完全命中重建；
+   **R1+R2 后闭合**（r7 全程 0 次 + 本次实跑 0 次）。
+3. **探针 KV 管理现状（勘误 r5-a）**：段间零显式清理是事实但非成因——`nativePrefill` 未命中路径
+   本就 `llama_memory_clear`（放大 call1 前 KV 已清）；**真根因 = 448/353 tok 单批 > n_batch=256**
+   → b6999 `llama-context.cpp` L1896 `GGML_ASSERT(n_tokens_all <= cparams.n_batch)` 硬断言。
+   旁证：llama-bench 512 同体资产通过（非 asset）；R1/R2 前后同点（非 jni 引入）；
+   LFM2 家族豁免路径（全清+全量重算）也崩（非家族语义）。
+4. **修复候选**（探针侧）：REPEAT 8→5（推荐，221 tok 预估 ≤256，批线性 4.9× 外推保留、贴合
+   生产语境）/ REPEAT=4 / 动态防御（不推，Kotlin 侧无 tokenize 面）/ 段前显式
+   `kvTrimToPrefix(0)`（改测量语义且与根因无关——裁决十二 二-1 登记为不可取）。
+5. **采样/KV 动否**：需动**采样**（REPEAT 一行，裁决十二 二-2 签批）；**不动 KV**（根因与 KV 无关，
+   已实证）。
+6. **涉及文件/风险/回滚**：PrefillProbe.kt 净 1 常量行 + 3 行根因注（防回潮）；DEBUG-only 探针、
+   生产零穿面；单 revert。
+
+**实施（裁决 2026-10-22 十二：审计通过、REPEAT=5 批准、签名批准、勘误授权）**：
+码 commit `5867d6c`（REPEAT 8→5；5×REAL 实测 tokenize = **225 tok**——预公式 221 差 4 tok
+词表细节，≤256 实测为准，安全余量 31 tok）。
+
+**装机验收（19:09，装配 `5867d6c`，d5b395cf）**：
+
+| 段 | 结果 | 对照判 |
+|---|---|---|
+| REAL ×4 | 1334/**48/48/47ms** ok=true×4 | 与审计实跑一致（完全命中路径不回归） |
+| SHORT ×2 | 178ms / 46ms（ok） | 一致不回归 |
+| **放大 ×2** | **第1次 6642ms ok（225 tok 新算）/ 第2次 62ms ok（完全命中）** | **SIGABRT 恒灭**（原 call1 即崩） |
+| Fatal / inconsistent | **0 / 0** | 裁决三-2 全达成 |
+| 进程 | 探针 finally 正常、pid 存活 | r5-c 时代 DEAD 对照 |
+
+- **批线性度**：6642/1334 = 4.98× ≈ 225/45 = 5.0× token —— **纯线性（批处理在工作）**，
+  探针动机（分辨冷启动 vs 批处理）保留。
+- **其他探针不回归**：码面仅 PrefillProbe.kt；KvProbe/LangProbe/petloop/生产链 文件零穿。
+- **A6 官方 revert**：`revert --no-commit 5867d6c` → `:app:assembleDebug` BUILD PASS →
+  abort → dirty=0 ✓。
+- **A7 白名单**：`5867d6c`=PrefillProbe.kt（+6/−2）；doc commit=03 卡+STATUS。vendored/jni/
+  生产 runSession/R2 KV 清理/006 已签线（RTF 6.0、006b cap 公式）/DEBUG 门控/release 探针/
+  依赖/minify/proguard//sdcard/**零触**。
+- 实测断言计数（裁决三-2 验收）：断言 5 / 通过 5 / 注入自检捕获 0
+  （放大×2 ok、Fatal 0、inconsistent 0、REAL/SHORT 不回归、A6 revert 零残留）。
+
+**状态：r6 交付待 ARCH 确认置 DELIVERED；r8（gates 任务缺失+§4 白名单脱节，方案 b 仅文档）
+排本文档债之后**。
