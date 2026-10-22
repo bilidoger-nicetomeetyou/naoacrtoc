@@ -470,77 +470,114 @@ r5-b clean 实测 **1,268,455,612 B**；assembleDebug 仅作构建链健康验�
 
 ---
 
-## D-QTTS-r2 编排收敛（设计卡——先批准设计，不直接改）
+## D-QTTS-r2 编排收敛（设计卡**终稿 v1.0**——待 ARCH 勾选，不实施）
 
-**状态**：DESIGN-FINAL-PENDING（PetLoop A / InjectedSource core 层 / convtest 复用 / 两步迁移已裁决；终稿在 r4 后提交，批准前不实施）｜**风险等级**：高｜**冻结面影响**：无（不触碰已验证路径语义）
+**状态**：DESIGN-FINAL-PENDING-勾选（2026-10-22 终稿，待勾选 ①②③；**批准前不实施**）｜**风险等级**：高｜**冻结面影响**：无（本卡为纯文档；实施期亦只收敛「谁调用流水线」，不改流水线内部语义）
 
-### 问题
-三套编排器三写同一条流水线（ASR→LLM→句切→TTS→播放）：
-- `ConversationEngine`（生产）
-- `InjectedConversation`（275 行，convinject 探针）
-- `PetLoop`（332 行，petloop 门禁，注释自承「无法注入音频源，故逐环节复用生产类」）
+### 0. 范围（终稿口径，ARCH 裁决 2026-10-22）
+三写编排收敛——生产 `ConversationEngine`（实测 658 行）、`InjectedConversation`（convinject 探针，275 行自建引擎）、`PetLoop`（petloop 门禁，332 行自建引擎）：
 
-漂移已实证（r3 问题 2：后两者硬绑 VITS）；另 `--ez convtest`
-（`MainActivity.kt:230` 附近）直接 `new ConversationEngine` 与 `AppEngines` 实例并存，
-探针运行期**双份全引擎内存**（基线 RSS≈1GB → 会冲到 ~2GB，7.9GB 设备尚可撑，属隐患）。
+1. `ConversationEngine` 增加**第二入口** `runSession(injected, ephemeral, sink)`（`InjectedPcm`/`InjectedText` 双轨）；
+2. `InjectedConversation` 降**薄 wrapper**（intent 参数/输出格式/断言计数零感知保留）；
+3. `PetLoop` **方案 A 收敛**——**裁决已定**（2026-10-22），原呈报稿「未裁决前默认 B」作废；
+4. `--ez convtest` 改 `AppEngines.engine()` 复用（N-2 双实例消除）；
+5. `InjectedSource` 定义在 **core 层**（`com.naoacrtoc.core.pipeline`，裁决已定，替代原稿勾选项 2）
 
-### 已证明的边界（设计中不得破坏）
+漂移已实证（r3 问题 2：后两者硬绑 VITS、择档/模板规则手抄跟随）；双实例形态已实测
+（r5-c convinject 期 **PSS 1,970,033KB / Threads 47**；04-perf-baseline §7.6 登记为 r2 证据；N-2）。
+实测代码锚点（2026-10-22）：convtest 自建体 = `DebugIntents.kt L106-119`（构造私有
+ConversationEngine 实例）+ `MainActivity.kt L151-157`（probeExclusive 豁免段，跳过
+AppEngines 预载）。
+
+### 1. 已证明的边界（不变式，设计中不得破坏）
 STATIC 播放、LLM 单线程串行、VAD 双轨、SAF/procfd、幂等 preload、双保险落盘 ——
 全部**原样保留**；本卡只收敛「谁调用流水线」，不改流水线内部语义。
 
-### 设计（呈报稿）
-1. `ConversationEngine` 增加**第二入口**：
+### 2. 设计定稿（逐项，含实测代码锚点）
+1. **core 新件** `core/src/main/java/com/naoacrtoc/core/pipeline/InjectedSource.kt`（~+35）：
    ```kotlin
-   suspend fun runSession(injected: InjectedSource, sink: Sink = defaultSink)
-   // InjectedSource = InjectedPcm(ShortArray) | InjectedText(String)
-   // 文本注入入口已存在（runSession injected 文本已在 L276 附近）——扩展 pcm 轨道；
-   // 注入音频跳过 mic 启动与 VAD 触发，直接走 ASR accept→finish。
+   sealed class InjectedSource {
+       data class InjectedPcm(val pcm: ShortArray, val sampleRate: Int = 16_000) : InjectedSource()
+       data class InjectedText(val text: String) : InjectedSource()
+   }
    ```
-2. `InjectedConversation` 降为**薄 wrapper**：构造参数→`runSession`调用 + 断言计数
-   （保留现有 intent 参数与输出格式，外部零感知）；
-3. `convtest` 改 `AppEngines.engine()` 复用（双实例消除）；
-4. `PetLoop` **双方案呈报（需 ARCH 裁决）**：
-   - 方案 A（彻底收敛）：改为调用 `runSession` 的门禁 wrapper —— 消 332 行平行实现；
-   - 方案 B（保留探针独立性）：PetLoop 保持逐环节复用，但加「生产类升级同步契约测试」
-     （编译期断言 + 每次生产 TTS 择档变更时必检清单）—— 承认探针故意不依赖生产
-     orchestration 的隔离价值。**未裁决前默认 B 供评审。**
-5. 迁移次序：先 InjectedConversation → 真机 zh/en 3+3 轮 → 再 PetLoop；
-   每步独立 commit + 回滚开关 = 单 revert（**不做运行时 feature flag**，避免长期旗标债）。
+2. **第二入口**（现私有 `runSession(injected: String? = null)` @ ConversationEngine.kt **L299**）：
+   - 公开 `suspend fun runSession(injected: InjectedSource, ephemeral: Boolean = false, sink: SessionSink = SessionSink.DEFAULT)`；
+   - `InjectedPcm` 分支：跳过 mic 启动与 VAD 触发，**复刻现有注入语义**（InjectedConversation L72-73 现行为：`asr.reset(); accept(pcm); text = finish()`），audioMeta 走现 L467 "注入" 分支；
+   - `InjectedText` 分支 = 现 L311-315 注入文本轨原样提升（不重写语义，只换参数类型承载）；
+   - `ephemeral=true`（探针专用默认，见勾选②）：会话使用**局部丢弃式 history**——不写引擎 `history`（L215 快照源）与 `chatLog`、不进入 AppEngines 落盘链（persistJob L106-137）——防止门禁/convinject 轮次污染用户聊天记录与 `chat_history.json`（对齐现 PetLoop L64 局部 history 自持语义）；
+   - `SessionSink`（onHeard/onSentence/onAnswer/onTtsChunk/onDone；默认实现 = 现 onState/onHeard/onAnswer 回调 + VoicePlayer）；PetLoop 经 sink 取 first-audio/句数/字节 组板门禁，生产路径零感知（synthesizeAndPlay L562 仅加 sink 挂点，播放语义不变）。
+3. **InjectedConversation 降 wrapper**（275 → ~80 行）：保留 q-hash 激励缓存、激励 VITS 合成（瞬态，见勾选①）、日志与断言计数格式；删除自建 asr/vits(输出)/llm/prompt/history 状态机（现 L59-73 自建带），改 `AppEngines` 单例 + `runSession(injected=InjectedPcm, ephemeral=true, sink=计数 sink)`。
+4. **convtest 复用**：DebugIntents L106-119 改「AppEngines 预载等待 + `engine()` 复用 + `startListening()`」，ConvTest 回调日志格式原样（=兼容断言）；MainActivity L151-157 probeExclusive 增加 convtest **预载豁免例外**（convtest 需单例存活；其余探针豁免语义不变）。
+5. **PetLoop 方案 A**：保留激励合成/READY wav/gate 组装/finish 报告（外部输出格式不变）；流水线自建带（L101-125：SherpaAsrEngine/SherpaVitsTtsEngine/LlamaLlmPort）替换为 `runSession(injected=InjectedPcm(激励), ephemeral=true, sink=PetLoopSink)`；`SherpaVitsTtsEngine` 硬绑**从管线择档位消失**（激励合成位见勾选①），择档跟随生产 engine 构造链。
 
-### 风险
-高：触碰生产编排器；回归面=全部语音路径。缓解：分步迁移 + 每步全回归 +
-断言计数不降（门禁断言清单随卡更新）。
 
-### 回滚
-分步 commit 链式回滚；InjectedConversation/PetLoop wrapper 保留旧 intent 兼容，
-revert 恢复原实现零残留。
 
-### 涉及文件与预计行数
-| 文件 | 动作 | 行数 |
+### 3. 迁移步骤（两步，每步独立 commit + 独立验收 + 单 revert，无 feature flag）
+- **步 1（engine 复用域）**：`core InjectedSource` + `ConversationEngine` 第二入口 +
+  `InjectedConversation` 降 wrapper + `convtest` 复用 → 独立 commit → 独立验收
+  （convinject zh/en 3+3、convtest 单实例内存对照、生产链冒烟未退化）；
+- **步 2（PetLoop A）**：PetLoop 收敛改造 → 独立 commit → 独立验收（G-10 门禁带 + 三路择档一致）；
+- 每步保留旧入口兼容（Entry 签名/[ConvInject]/ConvTest 日志格式不变）；revert = 单 commit
+  恢复原实现零残留；**不做运行时 feature flag**（避免长期旗标债）。
+
+### 4. 验收矩阵
+| # | 断言 | 机械口径 |
 |---|---|---|
-| `app/conversation/ConversationEngine.kt` | runSession 第二入口 | +80 ±20 |
-| `app/conversation/InjectedConversation.kt` | 降 wrapper | -200 ±30 |
-| `MainActivity.java`（convtest 分支） | 改复用 AppEngines | ±6 |
-| `app/pet/PetLoop.kt` | A 收敛 -260 / B +30 契约测试 | 二选 |
+| A1 | 断言计数不降 | 全量门禁重跑 ≥ r5-c 基线轨（43 断言）；petloop G-10 6/6 维持 |
+| A2 | zh/en 各 3 轮 | **运行态为主**（r4 `onNewIntent` 语义 B 已修 N-1 运行态空转，实测在册）；不稳则 force-stop+冷启注回补采，口径在报告注明 |
+| A3 | 三路择档一致 | 生产 / petloop / convinject + convtest 同轮 Kokoro int8 路径日志证据 |
+| A4 | 双实例消除 | convinject+convtest 运行前后 `run-as … /proc/<pid>/status` 对照：PSS/Threads 显著低于 r5-c 双实例证（1,970,033KB / 47），向单实例口径（936,684KB / 37）收敛；实测值带内即记带内，不硬卡数值 |
+| A5 | 性能不退化 | 对照 04-perf-baseline §7 现役基线（prefill 221-479ms / gen zh 592-773ms / en ≤1.6s / G-10 全链 3157ms 带） |
+| A6 | revert 可回滚 | 每步 `git revert` 试运行 apply 干净 + revert 后 `:app:assembleDebug` PASS（脚本化断言，验收日志留卡） |
+| A7 | 边界零触 | git diff 白名单核（见 §6）；DEBUG 门控 / release 探针 / 微探针采样与 KV 逻辑 diff = 0 |
 
-### 是否影响 release
-无（主入口仍是生产 ConversationEngine；探针 release 死分支；不改 minify）。
+### 5. r5-c 遗留项归属（终稿裁定归位）
+| 项 | 归属 | 说明 |
+|---|---|---|
+| 新发现 A（prefillprobe 放大段 SIGABRT / inconsistent-pos） | **建议单开 D-QTTS-r6**（待 ARCH 批开卡） | r2 不夹带：修复需动探针采样/KV 逻辑 = §6 前置约束明文禁止项；r2 域 = 编排收敛，架构无交叠，夹带只会放大回归面 |
+| ROUNDTRIP 同音族 flake | 不归 r2（登记） | 已知非确定 flake（2/3 PASS 口径）；高频复现再独立开卡 |
+| EN 正文 convinject 缺口 | 不归 r2（登记） | 激励语音为 zh 音色 + zh-CTC ASR 的多语模态缺口，已知限制；r2 wrapper 化不改变该行为 |
+| KOKORO v1_0 常量脱节 | 不归 r2（登记待独立卡） | perfprobe 常量，非编排域 |
 
-### 验收标准（含未决基线口径）
-- **zh/en 各 3 轮物理机全过** —— 因 petsay 目前只冷启生效：修复入口后（r4 按 A/B 裁决）
-  在运行态采齐；若先于 r4 落地则「每轮 force-stop+冷启注回」补采（本卡注明该口径）；
-- convtest 单实例：内存实测（基线 notes 里无 convtest 运行前后 RSS 差值条目，
-  验收时补 `run-as … /proc/<pid>/status` 前后对照）；
-- 门禁断言计数不降；双语择档在生产/注入/门禁三路一致（Kokoro int8 路径日志证据）。
+### 6. 前置约束（实施期强制，八条 + 流程纪律）
+不碰 `BuildConfig.DEBUG` 门控（预期 diff=0）；不放宽 release 探针暴露；不新增依赖；
+不动 minify/proguard；不改 vendored（llama.cpp/KleidiAI）；不碰 `/sdcard` 用户文件；
+**不改探针采样/KV 逻辑**（PipelineProbe/PrefillProbe 等一律免触）；流程纪律：
+**文档改写一律 diff 复核**（r5-d 裁决）。
 
-### 测试计划
-通用回归口径 + zh/en 各 3 轮 + selftest + 趁机补 TTS 降级路径（手动把 device 目录
-kokoro fp32/int8 移出 → 确认回退 VITS 路径）+ LLM SAF 覆盖回归。
+### 7. 涉及文件与预计行数（实测锚点 2026-10-22）
+| 文件 | 动作 | 预计行 | 触 core | 触探针 | 触 DEBUG 门控 |
+|---|---|---|---|---|---|
+| `core/src/main/java/com/naoacrtoc/core/pipeline/InjectedSource.kt`（新） | sealed 注入源 | +35±10 | **是** | 否 | 否 |
+| `app/…/conversation/ConversationEngine.kt`（658 行） | 第二入口 + ephemeral + sink | +85±25 | 消费 core | 否 | 否 |
+| `app/…/conversation/InjectedConversation.kt`（275 行） | 降 wrapper | −195±35（存 ~80） | 否 | 探针宿主体改写（不触采样/KV） | 否 |
+| `app/…/pet/PetLoop.kt`（332 行） | A 收敛 | −255±30（存 ~75） | 否 | 同上 | 否 |
+| `app/DebugIntents.kt`（252 行，仅 L106-119 体） | convtest 复用 | ±12 | 否 | Entry 表内（Debug-only 域） | 否（不动门控表达式） |
+| `app/MainActivity.kt`（仅 L151-157 域） | convtest 预载豁免 | ±4 | 否 | 否 | 否 |
+| **合计（A 方案）** | | **净 −310 左右** | | | |
 
-### 需 ARCH 裁决项
-1. PetLoop 方案 A / B；
-2. InjectedSource 抽象归属 core 还是 app 层；
-3. r4 若先按候选 B 落地：petsay 运行态采数口径是否符合 r2 验收（否则倒逼 A）。
+### 8. 风险与回滚
+| 风险 | 缓解 / 验收挂点 |
+|---|---|
+| 双实例消除失败（探针冷启时 AppEngines 单例不可用） | A4 断言；失败即 gate FAIL，**无静默回落**（revert 步 1） |
+| wrapper 兼容断裂（intent / 输出格式漂移） | Entry 签名与 ConvTest/[ConvInject] 日志串原样保留 = 兼容断言；A1 门禁 |
+| 双语择档回归 | A3 三路一致 + TTS 降级路径补采（device 目录 kokoro fp32/int8 移出 → 确认回退 VITS） |
+| KV 前缀行为变化 | ephemeral 不触碰 llama 侧复用语义（vendored 零改）；A5 prefill 带内核对 |
+| 探针污染用户聊天/落盘 | ephemeral=true 隔离（勾选②）；A7 diff 白名单 |
+| 回滚 | 两步链式**单 revert**；无数据迁移依赖（chat_history 由 ephemeral 隔离）；models/assets 零触 |
+
+### 9. 测试计划
+通用回归 + zh/en 各 3 轮 + selftest 全 5 段 + TTS 降级路径补采 + LLM SAF 覆盖回归 +
+探针组复跑（不改逻辑前提下的签名对照：kvprobe/prefillprobe/pipelineprobe）。
+
+### 10. 待 ARCH 勾选项（默认建议已给，**未勾选不实施**）
+1. **①激励合成瞬态 VITS**：PetLoop/convinject 的测试激励（合成的提问语音）仍由 wrapper 局部
+   VITS 合成（load→synthesize→release 瞬态，**非管线择档位**）。默认：**保留**（激励确定性、
+   不扰生产管线）。替代：共享 fixture 音频（改变激励特性，验收基线漂移）。
+2. **②探针 ephemeral=true**（探针路径不写 chatLog / 不落盘 / 局部 history）。默认：**true**。
+   替代：允许探针写入（污染用户聊天记录与落盘链，不建议）。
+3. **③D-QTTS-r6 开卡时机**（新发现 A 修复通道）：默认 **r2 验收后单开**，不与 r2 平行改探针域。
 
 ---
 

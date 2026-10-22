@@ -559,3 +559,20 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   lfm2 tools/ 可执行面=1（裁决⑤唯一恢复依据）；断言实测 8/通过 8/自检捕获 1（archive .done 初删遗漏）
 # - 构建：assembleDebug PASS 15s（81 tasks）；release 无重打（零代码零 assets），体积沿用 r5-b 1,268,455,612B
 # - 状态：r5-d 完等回报确认（回报后等 ARCH 确认收 r5 系）；r2 设计卡终稿待批；r2 实施继续不开始
+
+# ---- 会话 Q5 · r5 系 closed + D-QTTS-r2 设计卡终稿（ARCH 勾选待批，实施不开始） ----
+# - r5-d 验收通过（38060ad）；r5 系关闭：qwen2.5/LFM2.5 可执行引用与内置资产归零；
+#   内置 = Qwen3-0.6B-Q4_K_M（07-llm §9 现役面）；fetch-models.sh:69 回滚锚保留；gemma 登记待 ARCH 另批
+# - r2 设计卡终稿（03 卡 §D-QTTS-r2 终稿 v1.0，diff 复核提交）：范围 = 三写编排收敛
+#   （ConversationEngine 658 / InjectedConversation 275 / PetLoop 332 实测行数）；
+#   PetLoop A 收敛（裁决定稿，原「默认 B」作废）+ InjectedSource 落 core（com.naoacrtoc.core.pipeline）
+#   + runSession 第二入口（InjectedPcm/InjectedText + ephemeral + SessionSink）+ convtest 复用 AppEngines（N-2 消除）
+# - 迁移两步：①InjectedConversation wrapper + convtest 复用 ②PetLoop A；每步独立 commit/验收/单 revert；无 feature flag
+# - 遗留归属：新发现 A → 建议单开 D-QTTS-r6（不随 r2：探针采样/KV 逻辑属 r2 禁改域）；ROUNDTRIP flake /
+#   EN convinject 缺口 / KOKORO v1_0 脱节 → 均不归 r2，登记
+# - 验收矩阵 A1-A7：断言计数不降（43 轨）/ zh-en 各 3 轮（运行态为主，r4 语义 B 生效）/ 三路择档一致 /
+#   双实例消除对照 r5-c 1,970,033KB·47 → 单实例 936,684KB·37 收敛 / 04 §7 基线带 / revert 试运行断言 / diff 白名单
+# - 实施期约束照录：DEBUG 门控/release 探针/依赖/minify/vendored//sdcard/探针采样·KV 逻辑零触；
+#   文档改写一律 diff 复核（r5-d 裁决流程纪律）
+# - 待 ARCH 勾选：①激励合成瞬态 VITS（默认保留）②探针 ephemeral=true（默认 true）③r6 开卡时机（默认 r2 验收后单开）
+# - 状态：设计卡终稿待 ARCH 勾选后批准落地；r2 实施不开始，未勾选不实施
