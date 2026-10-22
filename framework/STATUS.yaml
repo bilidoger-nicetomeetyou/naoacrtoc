@@ -624,3 +624,10 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   （推荐 tools/fetch-inject.sh 设备面，备选 assets 打包动 release 面）+ G-10 符合面预期 +
 #   验收矩阵 + 风险回滚 + 待勾选项 5 项——等 ARCH 勾选后另批实施卡
 # - 状态：r9 设计卡 DRAFT 待勾选；QTTS r0-r8 closed
+
+# ---- 会话 Q10 · r9 设计卡 APPROVED（裁决十五；实施卡待报，本阶段零落码） ----
+# - 勾选：A1「你好呀小猫」/ Kokoro 自合成（预听门 3 轮 ≥2/3 听写一致、audioSec≥1.0）/
+#   入库策略 B（tools/fetch-inject.sh 面，不打包 assets）/ 06-repo-layout 登记授权 /
+#   实施卡另批——03 卡 r9 节 DRAFT→APPROVED（五勾选+前置约束 7 项写入）
+# - 零落码确认：不生成/替换 loop.wav、不写 fetch-inject.sh、不改探针/生产码/资产
+# - 状态：r9 设计 APPROVED；实施卡待 ARCH 批；r0-r8 收口状态不变

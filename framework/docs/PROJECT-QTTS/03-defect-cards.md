@@ -1324,7 +1324,7 @@ tools/fetch-models.sh（3.4KB）✓ 存在；`./gradlew :app:assembleDebug` ✓�
 
 ---
 
-### D-QTTS-r9【设计卡 v1.0 DRAFT，仅卡不落码 · 裁决 2026-10-22 十四 三 批·等 ARCH 勾选】
+### D-QTTS-r9【设计卡 v1.x **APPROVED（设计定稿）** · 裁决 2026-10-22 十四 三 批 + 十五 一 勾选·实施另批，零落码】
 
 **动机**：r7 marker 使接受噪声激励的复听写稳定化「男孩如大闪闹农村」→ LLM 采样轨迹移长大回答
 （6→15 字，firstAudio 25.5s 越原 006b fresh 25s 固定线）——006b 已归一化（裁决十-2）后**该越发
@@ -1396,3 +1396,40 @@ rollback 参数（不删 legacy）。
 **边界确认**：本卡仅文档；不下载/替换激励资产、不改探针码/PetLoop、不改 006b 公式与
 006 已签线、不改 r7 marker/M2、不碰 DEBUG 门控/release 探针/依赖/minify/proguard/vendored/
 sdcard；r6/r7/r8 不夹带。**卡状态：DRAFT，等 ARCH 勾选后按勾选项出实施卡（Coding 时机另批）。**
+
+---
+
+#### D-QTTS-r9 补记：设计定稿 APPROVED（裁决 2026-10-22 十五 一·勾选 + 二·前置约束，本阶段零落码）
+
+**五项勾选（裁决十五 一）**：
+
+1. **内容候选：A1「你好呀小猫」**（最短、最自然、预期回答 6-9 字、audioSec 1.0-1.4s、
+   006b cap 恒 25000 回归原设计线；A2/A3 备档不选）；
+2. **生成手段：Kokoro 自合成（zh sid=47）**（生产资产、零第三方 license、可重算、与 r7 TTS
+   同源；人声录制备档不选）。**预听门**：生成后装机预听 3 轮——ASR 听写一致 ≥2/3、
+   audioSec≥1.0、非空、无长尾噪声——**通过才替换生产注入面；不通过暂停回报，不强行替换**；
+3. **入库策略：B**（设备注入面 + `tools/fetch-inject.sh` 生成+SHA256+`.done` 可复现；
+   **不选 C**：不打包 assets、不动 release 体积、不触发 r5-d 重打包面）；
+4. **06-repo-layout 登记授权**：补登 `files/models/inject/loop.wav`（来源/规格/生成脚本/
+   SHA256/mtime 说明）+ `tools/fetch-inject.sh` 产链（随实施 commit）；
+5. **实施时机另批**：实施卡经 ARCH 批准后才生成/替换激励、跑验收矩阵。
+
+**实施卡前置约束（裁决十五 二，实施卡必录）**：
+
+1. 旧激励保留：替换前 `loop.wav` 备份 `loop.wav.bak`；实施 commit 单 revert +
+   `fetch-inject.sh rollback` 双保险；
+2. 预听门顺序 = 生成 → 装机预听 3 轮 → 通过 → 替换生产注入面 → 验收矩阵；
+3. G-10 与 r7 零动：不改 G-10-001..006b 断言、不改 006b 归一化公式、不改 r7 marker M2、
+   不改 lastDialogLanguage、不改 per-turn sid；
+4. 验收矩阵按本卡执行（fresh×3 + warm×1 petloop 7 断言 / 听写一致性 ≥2/3 / forced en+mix
+   双例 / inconsistent+err=4 零 / A6 单 revert / A7 白名单（探针资产+脚本面）/
+   06-repo-layout 补登记）；
+5. 边界：不改 vendored/jni/生产 runSession/R2 KV 清理；不碰 DEBUG 门控/release 探针/依赖/
+   minify/proguard//sdcard 用户文件；不夹带 r6/r7/r8；
+6. 资产许可与来源：自合成无第三方版权面；`fetch-inject.sh` 写清生成参数（Kokoro 版本/voice
+   sid/语速）、SHA256、`.done` 标记；不引入外部语料；
+7. 风险兜底：新激励致某 G-10 断言回归 / 听写不稳 / audioSec<1.0 落 O1 N/A 域 → **暂停回报，
+   不自行调线或换激励**。
+
+**卡状态：** APPROVED（设计定稿）。**实施卡另报、经 ARCH 批准后执行；本阶段零落码**
+（不生成/不替换 `loop.wav`、不写 `fetch-inject.sh`、不改探针/生产码/资产）。
