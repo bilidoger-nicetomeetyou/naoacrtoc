@@ -1554,12 +1554,12 @@ sid=47；006b cap **恒 25000**；passed **6/6**×3；Fatal/SIGABRT/inconsistent
 - `ASR 就绪: multi` 两轮实证，无回落路径可达（zh 面已删尽）；
 - RTF 0.67 入 006c 记录面（006a N/A 短音频域与 r9 同判）。
 
-### 验证三项（收口回填）
+### 验证三项（收口实测 2026-10-22）
 
-| 项 | 状态 |
-|---|---|
-| 残留 grep：码面（kt/sh）`asr/zh`/`zipformer-ctc` 功能引用零（注释退役说明 2 处豁免） | 已实测：功能引用 0；豁免 2 处（ModelInstaller 注释、SherpaAsrEngine 类头） |
-| A6 单 revert 试 | NOT_RUN |
-| A7 白名单（D-ASR-01 全链 diff 零红） | NOT_RUN |
+| 项 | 状态 | 实测 |
+|---|---|---|
+| 残留 grep：码面（kt/sh/kts）`asr/zh`/`zipformer-ctc` 功能引用零 | **PASS** | 功能引用 0；注释退役说明 4 处豁免（SherpaAsrEngine 类头 / ModelInstaller / fetch-models.sh / verify-models.sh）；含 push/verify 漏网残段补净 commit `b23970d`；本地 `models/asr/zh`（fetched 副本，sha 与备份三件一致 ✓）同删；设备 asr/ 仅 multi |
+| A6 单 revert 试（`fc5b1a7`） | **PASS** | `revert --no-commit` → `:app:assembleDebug` **BUILD SUCCESSFUL** → abort → dirty=0（HEAD=`b23970d`）；单 revert 可试成立 |
+| A7 白名单（全链 diff `3122ba1..b23970d`） | **PASS** | 19 files 全落本卡白名单：11 码面（含 5 探针文件 ASR 直依改指=本卡批准面）+ 4 tools + 3 docs + 1 角色文档（VOICE.md）；**零** vendored/jni/构建脚本/依赖/minify/proguard/DEBUG 门控/release 探针/`/sdcard` 命中 |
 
-**状态：实施+复证完成；A6/A7 收口实测后回填（见上方表格）。**
+**状态：实施+复证+验证三项全绿，D-ASR-01 收口（commit 链 `fc5b1a7→4264aec→b9c0031→b23970d`，未推送）。**
