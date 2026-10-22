@@ -1073,3 +1073,39 @@ kv 内该位仍存上轮同位 token，Y=X+1 约束被拒；删含末位后 last
 - **同语连轮无代价**：P4 满命中 52ms（约束恒定、history 增量同 unconstrained）。
 - **裁决**：不签新带（性能基线 221–479 不为功能需求放宽）；方案 b 现状不采纳；**转方案 c
   （user turn 头部约束）实测**；LangProbe 归档保留（06-repo-layout 探针登记册已登记）。
+
+**记录 2｜方案 c（user turn 头部约束）实测（LangProbe v2/v3，装机 16:31/16:39）**：
+
+c 形态：`<|im_start|>user\n[语言指令：请全程使用中文回答。]\n{userText}<|im_end|>`——
+system 段（persona+/no_think）零改动、marker=括号协议+空行分隔。约束候选与记录 1 同源对齐
+（zh=`[语言指令：…]`、en=`[Instruction: Please reply in English only.]`）。
+
+**组 I prefill 对照**（两轮复现，16:31 与 16:39）：
+
+| 轮 | tokens | prefill | 复用 | 新算 | 判 |
+|---|---|---|---|---|---|
+| L1 A 基线 cold | 76 | 2280ms | 0 | 76 | cold |
+| L2 c(zh) 切换轮 | 87 | 693/646ms | 65 | 22 | 超带 |
+| L3 c(zh) 同语连轮 | 87 | 71ms | 完全命中 | 1 | ✓ |
+| L4 c(en) 换语稳态 | 86 | 650/610ms | 66 | 20 | 超带 |
+| L5 c(zh) 回切轮 | 87 | 681ms | 66 | 21 | 超带 |
+| L6 A 基线回切 | 76 | 369ms | 65 | 11 | 带内 |
+
+**组 II prefill（同语 q 变轮）**：g2 253 / g3 285 / g5 352 / g6 294 / g7 263 ——**全部带内**；
+g4 610 / g8 535（换语轮）超带。
+
+**组 II 约束有效性（剥 think 后正文，8/8 全服从）**：
+g1 zh「我叫小宝。」g2「天气晴朗！」g3「喵呜！你又想听笑话？」；g4 en 「I'm a cat! What's your
+name?」g5「One plus one is two!」g6「Good morning!」；mix g7「Hi 你好」→en 约束→「Hi! How can
+I assist you?」、g8「你好 Hi」→zh 约束→「你好！」——**零 marker 复读、零「谁在说话」混淆**；
+think=true 全轮（Qwen3 恒常行为，KvProbe 历史同型记载，生产 ThinkStripper 已剥，不影响判读）。
+
+**四问结论**：①换语切换轮超带（533–693 > 479，+54–214；两轮复现）——根因=constraint tok 本身
+（新算 20–22 tok vs 无约束 11 tok，≈29–30ms/tok）；**同语连轮/回切全部带内**。
+②约束有效性 **8/8**。③KV 复用 **65/66/75/76**（优于方案 b 的 60——c 的 system 段完全一致）
+满命中正常、`inconsistent` 0 次。④无回归（LangProbe 独立 bridge 不触生产链；R2 保留线/
+006 已签线/DEBUG 门控/vendor/minify 零触）。
+
+**停等项（裁决 2026-10-22 六-4）**：换语轮超带为 b/c 共同结构性代价（constraint tok 不可回避）
+——候选：c-短约束（marker 缩短降新算、服从性未知需第 3 轮实测）/换语轮低频+幅度小维持 c/
+混合形态（system 常驻 + turn delta）——**等 ARCH 定稿后落 r7 生产码**。
