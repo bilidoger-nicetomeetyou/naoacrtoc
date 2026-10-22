@@ -60,6 +60,17 @@ object AppEngines {
     private val _pipeline = MutableStateFlow(PetState.LOADING)
     val pipeline: StateFlow<PetState> = _pipeline.asStateFlow()
 
+    /**
+     * r7 跨入口共享「上一轮对话语言」回退态（D-QTTS-r7 §2 裁决二-3）：
+     *  - **内存级，不落 Prefs**（持久化需另报裁决）；
+     *  - 仅生产会话 `onDone(true)` 后由 [ConversationEngine] 更新；
+     *    catch/onDone(false) 路径不更新；`ephemeral=true` 探针会话不更新
+     *    （防探针语料污染生产回退态——验收断言之一）；
+     *  - 桌宠与聊天页共用同一份；默认 "en"。
+     */
+    @Volatile
+    var lastDialogLanguage: String = "en"
+
     /** 引擎句柄（null=尚未建好或初始化失败）。服务/聊天页共用 */
     fun engine(): ConversationEngine? = engine
 

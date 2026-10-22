@@ -5,6 +5,7 @@ import com.naoacrtoc.app.speech.ModelInstaller
 import android.content.Context
 import com.naoacrtoc.app.audio.MicCapture
 import com.naoacrtoc.app.audio.VoicePlayer
+import com.naoacrtoc.app.engine.AppEngines
 import com.naoacrtoc.app.llm.LlamaLlmPort
 import com.naoacrtoc.app.speech.SherpaAsrEngine
 import com.naoacrtoc.app.speech.SherpaKokoroTtsEngine
@@ -13,6 +14,7 @@ import com.naoacrtoc.app.speech.StreamingSynthesizer
 import com.naoacrtoc.app.speech.ModelPaths
 import com.naoacrtoc.core.pipeline.InjectedSource
 import com.naoacrtoc.core.pipeline.PetPromptBuilder
+import com.naoacrtoc.core.pipeline.detectInputLanguage
 import com.naoacrtoc.core.pipeline.PetState
 import com.naoacrtoc.core.pipeline.Turn
 import com.naoacrtoc.core.speech.EnergyVad
@@ -573,7 +575,13 @@ class ConversationEngine(
             // ephemeral（探针，勾选②）：局部丢弃式 history——prompt 上下文为空，
             // 不挂引擎轮记忆，对齐原 InjectConv/PetLoop 每问空历史语义
             val hist: List<Turn> = if (ephemeral) emptyList() else history.toList()
-            val p = prompt.build(text, hist)
+            // r7 输出语言判定（D-QTTS-r7）：text 此刻已终值——
+            // 文字=原始 string 首部 / 语音=ASR finish() 最终文本首部（中间结果不参与）；
+            // 首部 10 code point → zh/en，无可判回退 lastDialogLanguage，最终兜底 "en"。
+            // ephemeral 探针同样注入 marker（探针验收语料走本路径），但**不**回写回退态。
+            val turnLang = detectInputLanguage(text, AppEngines.lastDialogLanguage)
+            AppLog.i(TAG, "turnLang=$turnLang (lastDialog=${AppEngines.lastDialogLanguage})")
+            val p = prompt.build(text, hist, turnLang)
             // LlamaBridge 的 token 回调非挂起 → 这里用收集式，逐句处理
             val answer = llmPort.chat(text, hist, p).collect { token ->
                 llmText.append(token)
@@ -632,6 +640,9 @@ class ConversationEngine(
             }
 
             sinkNow?.onDone(true)
+            // r7 回退态更新（裁决二-3）：仅生产会话成功收尾后回写；
+            // ephemeral 探针 / catch/onDone(false) 路径一律不更新。
+            if (!ephemeral) AppEngines.lastDialogLanguage = turnLang
             setState(PetState.IDLE)
         } catch (e: Throwable) {
             AppLog.e(TAG, "会话异常 ${e::class.java.simpleName}: ${e.message}")

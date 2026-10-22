@@ -65,4 +65,14 @@ fun interface AsyncText {
  */
 interface PromptBuilder {
     fun build(userText: String, history: List<Turn>): String
+
+    /**
+     * r7（D-QTTS-r7）：带**输出语言提示**的构造重载。
+     *
+     * `lang` 取 `"zh"` / `"en"` 时在 user turn 头部注入语言标记
+     * （M2 定稿：`（中文）` / `(EN)`）；其它值不注入。
+     * 默认实现回退旧签名 —— 未实现该重载的 [PromptBuilder] 调用方零影响。
+     */
+    fun build(userText: String, history: List<Turn>, lang: String): String =
+        build(userText, history)
 }

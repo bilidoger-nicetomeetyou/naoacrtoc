@@ -31,7 +31,23 @@ class PetPromptBuilder(
 
     private fun systemBody(): String = if (activeNoThink) persona + " /no_think" else persona
 
-    override fun build(userText: String, history: List<Turn>): String {
+    override fun build(userText: String, history: List<Turn>): String =
+        buildWithLang(userText, history, marker = null)
+
+    /**
+     * r7（D-QTTS-r7 §2 裁决二-4）：M2 语言标记注入——**仅 user turn 头部**，
+     * system 段/历史轮字节零改动（保持 KV 前缀复用 65/68 的结构前提）。
+     */
+    override fun build(userText: String, history: List<Turn>, lang: String): String =
+        buildWithLang(userText, history, marker = markerFor(lang))
+
+    private fun markerFor(lang: String): String? = when (lang) {
+        "zh" -> LANG_MARKER_ZH
+        "en" -> LANG_MARKER_EN
+        else -> null
+    }
+
+    private fun buildWithLang(userText: String, history: List<Turn>, marker: String?): String {
         val sb = StringBuilder()
         when (style) {
             "gemma4" -> {
@@ -49,8 +65,9 @@ class PetPromptBuilder(
                         .append("<turn|>\n")
                 }
                 sb.append("<|turn>user\n")
-                    .append(clampText(userText))
-                    .append("<turn|>\n")
+                if (marker != null) sb.append(marker).append('\n')
+                sb.append(clampText(userText))
+                sb.append("<turn|>\n")
                 sb.append("<|turn>model\n")
             }
             else -> {
@@ -68,7 +85,9 @@ class PetPromptBuilder(
                     }
                 }
 
-                sb.append("<|im_start|>user\n").append(clampText(userText)).append("<|im_end|>\n")
+                sb.append("<|im_start|>user\n")
+                if (marker != null) sb.append(marker).append('\n')
+                sb.append(clampText(userText)).append("<|im_end|>\n")
                 sb.append("<|im_start|>assistant\n")
             }
         }
@@ -94,6 +113,17 @@ class PetPromptBuilder(
         const val USER_CLAMP_CHARS = 200
 
         /**
+         * r7 语言标记（M2 定稿，裁决 2026-10-22 八-1）：
+         * user turn 头部单行注入——`（中文）` 输出中文、`(EN)` 输出英文。
+         * LangProbe v4 实测：换语轮 prefill 411/417ms ≤479 带内、服从性 8/8（含 mix 双例）。
+         */
+        const val LANG_MARKER_ZH = "（中文）"
+        const val LANG_MARKER_EN = "(EN)"
+        /** 语言值域（detectInputLanguage/AppEngines.lastDialogLanguage 共用口径） */
+        const val LANG_ZH = "zh"
+        const val LANG_EN = "en"
+
+        /**
          * 人格要点：
          *  - 短。0.5B 模型的长指令遵循能力很差
          *  - 要求口语化短句，便于 TTS 朗读（长难句会被切碎）
@@ -108,4 +138,39 @@ class PetPromptBuilder(
                 "无论用户说什么，你都必须用一两句中文回应，" +
                 "绝对不要沉默，不要输出空白。"
     }
+}
+
+/**
+ * r7 输入语言判定（D-QTTS-r7 §2 裁决二-1/2）。
+ *
+ * 规则（裁决冻结语义，勿改判定顺序）：
+ *  - 输入 [input] **trim 后的首部**最多 10 个 code point 逐字判定，配对即停；
+ *  - `A–Z` / `a–z` → "en"；CJK 统一汉字（U+4E00–U+9FFF）及扩展 A（U+3400–U+4DBF）→ "zh"；
+ *  - 其它字符（空白/标点/数字/emoji/全角拉丁等）**计入位置但不判定**；
+ *    emoji 代理对（双 char）按 1 个 code point 计；
+ *  - 10 code point 内无可判定 → 回退 [fallback]（生产传 `AppEngines.lastDialogLanguage`）；
+ *  - [fallback] 非 "zh"/"en" 或输入为空串 → "en"（终值兜底）。
+ *
+ * 输入源口径：文字=原始 string 首部；语音=ASR `finish()` 最终文本首部；
+ * 中间结果（partial heard）不参与判定。
+ */
+fun detectInputLanguage(input: String, fallback: String = PetPromptBuilder.LANG_EN): String {
+    val validFallback = if (fallback == PetPromptBuilder.LANG_ZH || fallback == PetPromptBuilder.LANG_EN) {
+        fallback
+    } else {
+        PetPromptBuilder.LANG_EN
+    }
+    val s = input.trim()
+    var index = 0
+    var codePointsSeen = 0
+    while (index < s.length && codePointsSeen < 10) {
+        val cp = s.codePointAt(index)
+        when {
+            cp in 'A'.code..'Z'.code || cp in 'a'.code..'z'.code -> return PetPromptBuilder.LANG_EN
+            cp in 0x4E00..0x9FFF || cp in 0x3400..0x4DBF -> return PetPromptBuilder.LANG_ZH
+        }
+        codePointsSeen++
+        index += Character.charCount(cp)
+    }
+    return validFallback
 }
