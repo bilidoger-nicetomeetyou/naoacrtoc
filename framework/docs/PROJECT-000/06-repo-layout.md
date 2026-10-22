@@ -84,6 +84,18 @@ naoacrtoc/
 
 **禁止手工修改上述任何目录**（AGENTS.md §4 禁止事项 #2）。
 
+## ASR 档位登记块（D-ASR-01，2026-10-22）
+
+| 项 | 取值 | 依据 |
+|---|---|---|
+| ASR 语档 | **中英双语唯一档** `asr/multi`（zipformer-zh-en transducer） | D-ASR-01；`SherpaAsrEngine` ENGINE_ID=`sherpa-zipformer-zh-en-trans`，supportedLanguages 恒 `[zh,en]` |
+| 装包清单 | 4 件：`encoder.int8.onnx` / `decoder.onnx` / `joiner.int8.onnx` / `tokens.txt`（`asr/multi` 由 OPTIONAL **升 REQUIRED**） | `ModelInstaller.kt`；bbpe.model 仅训练期用，不入清单（assets 仍在，不解压） |
+| zh 主档退役 | `asr/zh`（zipformer-ctc-zh int8 单文件 3 件，62.9MB）**物理删除** + 全部代码分支删除（形制 A/回落/设置位） | commit `fc5b1a7`（码面 11 files +48/−112）、`4264aec`（工具链） |
+| APK 减重 | **−62.9MB**（包内 `assets/install/asr/` = multi 5 件唯一档，unzip 实测 zh 零件） | assembleDebug 后 `unzip -l` 核验 |
+| 删除前备份 | `/tmp/opencode/backup-asr-zh/`：`model.int8.onnx` sha `32e5f17cc9a77d…` · `tokens.txt` `6fed8c6c24…` · `bbpe.model` `503204e0…`（双端一致 ✓，恢复源在手） | 2026-10-22 22:36 校验 |
+| 设备侧清理 | `files/models/asr/zh` 已 `run-as rm`；恢复源 = 上述 PC 备份 | 2026-10-22 22:45 |
+| 激励复置事件 | 装机复证轮发现 canonical `loop.wav` 被灭（PetLoop 自举体 72,008B VITS 重建覆盖；灭因排查 installer 无删除语义已排除，未定），经 `fetch-inject.sh` backup→push→swap 复置 canonical `f37f8b217bfc97…`（51,114B）✓ | 22:45–22:48；备援=`loop.wav.bak`（=自举体，可再生瞬态） |
+
 ## 探针激励登记块（r9，2026-10-22）
 
 设备侧 `files/models/inject/`（ModelPaths root=internal，不入 Git）：

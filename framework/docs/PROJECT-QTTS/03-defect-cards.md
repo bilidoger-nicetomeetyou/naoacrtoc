@@ -1498,3 +1498,68 @@ sid=47；006b cap **恒 25000**；passed **6/6**×3；Fatal/SIGABRT/inconsistent
 （旧激励 firstAudio 25,535ms 越线 → 新 8528-8622ms 远济线，006b cap 恒 25000 兜域）。
 
 **状态：实施+验收完成，待 ARCH 置 DELIVERED（→ QTTS r0-r9 系列收口）。**
+
+---
+
+## D-ASR-01（ASR 全双语化 · zh-CTC 主档退役）实施记录（2026-10-22，用户三段式直授）
+
+> 用户指令三段式：先研究分析 → 根据研究结果计划 → 再编码修改。决策默认值四项（形制 A
+> 不留死码 / fetch asr 组改注记 / 设备 zh 同卡清理 / zh 资产先备份后删）已披露并按推荐执行。
+> 冻结面影响：无（F-02 语义强化：缺失由回落改为显式失败；F-06/ADR-004 引擎不变）。
+
+### 研究结论（零落码期取证）
+
+1. **生产运行时实际已在 multi 档**：`Prefs.asrLanguage` 默认恒 `"multi"`（`Prefs.kt L29`），
+   设备 multi 已装；r9 全部验收轮（预听 R1-R3 + 矩阵 F1-F3/W1/FE/FM）log 均证
+   `ASR 就绪: multi id=sherpa-zipformer-zh-en-trans langs=[zh, en]`——「你好弱小猫」听写与
+   G-10 6/6 全绿**就是 multi 基线**。zh 主档（int8 单文件）实为纯回落防线，**删除对 r9
+   门禁断言线零冲击**（本卡复证 6/6 确认，无需重刷断言线）。
+2. 删除面全清单：ModelInstaller REQUIRED `asr/zh` 3 件 / ConversationEngine 回落分支 /
+   SherpaAsrEngine 形制 A 分支（engineId=`sherpa-zipformer-ctc-zh`）/ Prefs.asrLanguage
+   读写面 / SettingsPage「语音识别」UI 整段 / 探针直依 6 处（SpeechSelfTest×2、SrcTest、
+   AcousticLoopback、PerfProbe、TtsQuality）/ package-models.sh asr 段 / fetch-models.sh
+   asr 组 / `assets/install/asr/zh/`（3 件 62.9MB）/ 设备 `files/models/asr/zh`。
+3. `SherpaAsrEngine` 为按目录形制自适应单一类：形制 A 分支删除后不可达死码，一并删除
+   （ENGINE_ID 合一为 `sherpa-zipformer-zh-en-trans`）。
+4. **APK 减重 ≈62.9MB**：包内 zh+multi 双档冗余 → 删 zh 后 `assets/install/asr/` 仅
+   multi 5 件唯一档（unzip 实测 zh 零件）。
+
+### 实施
+
+| commit | 范围 | 变更 |
+|---|---|---|
+| `fc5b1a7` | 码面 11 files，+48/−112（净删 64 行） | REQUIRED `asr/multi` 升唯一档（bbpe.model 不入清单：仅训练期用，注释注明）；ConversationEngine 直连 `asrMultiDir` 无回落（缺失 → `load()` 显式抛 ModelMissingException，F-02 语义）；SherpaAsrEngine 删形制 A / import / ENGINE_ID 合一 / supportedLanguages 恒 [zh, en]；Prefs K_ASR_LANG 常量+读写删除；SettingsPage「语音识别」SettingGroup 整段删；探针 6 处直依改 `asrMultiDir`（SpeechSelfTest zh+multi 双探 → multi 单探） |
+| `4264aec` | 工具链 2 files，+10/−11 | package-models.sh asr 段 zh 循环 → multi 4 件直列；fetch-models.sh asr 组退役注记（multi 无 GitHub release 验证面，不在构建期引入未验证源仓——AGENTS §4 禁 #5 精神） |
+| 资产删除 | `assets/install/asr/zh/` rm -rf（3 件 62.9MB） | **删除前备份** `/tmp/opencode/backup-asr-zh/`（model.int8.onnx `32e5f17cc9a77d…` / tokens.txt `6fed8c6c24…` / bbpe.model `503204e0…`）**双端 sha 一致 ✓ 后才删**（r9 事故纪律直接适用）；恢复源在 PC |
+| 设备清理 | `files/models/asr/zh` run-as rm | 备份在 PC 作恢复源 |
+
+### 装机后激励丢失事件（如实登记）
+
+- 装机（`adb install -r`）+ fresh 探针轮发现 canonical `loop.wav` **缺失** → PetLoop
+  自举分支（VITS 合成「你好，你叫什么名字」8k→16k，72,008B）覆盖了 `inject/`；
+- 灭因排查：ModelInstaller 解压面**逐文件幂等、无 deleteRecursively/删除语义**——
+  installer 排除；设备侧 asr/multi mtime 21:58 存在本轮之外的动作痕迹；**灭因未定**；
+- 按**停机纪律**（AGENTS §4 操作纪律）走 `fetch-inject.sh` 链复置：backup（自举体 →
+  `loop.wav.bak` `a9131ecafcc0…`）→ push（PC 原件）→ swap（**fail-fast 前置校验实测
+  生效** ✓）→ 终态 `loop.wav` = canonical `f37f8b217bfc…`（51,114B）复置成功。
+
+### 复证轮（/tmp/opencode/asr01-F2.log · asr01-FE.log）
+
+| 轮 | 激励 | 识别 | turnLang | 门禁 |
+|---|---|---|---|---|
+| F2 fresh | canonical 直读（25,535 采样/1.60s） | [你好弱小猫]（**与 r9 基线同形**，multi 听写） | zh | **6/6** |
+| FE forced | `--es q 'What is one plus one?'` | [What]（r9 FE 同型） | en | **6/6** |
+
+- 两轮 `Fatal/SIGABRT/inconsistent/err=4/回落` 关键词计数 **0**；
+- `ASR 就绪: multi` 两轮实证，无回落路径可达（zh 面已删尽）；
+- RTF 0.67 入 006c 记录面（006a N/A 短音频域与 r9 同判）。
+
+### 验证三项（收口回填）
+
+| 项 | 状态 |
+|---|---|
+| 残留 grep：码面（kt/sh）`asr/zh`/`zipformer-ctc` 功能引用零（注释退役说明 2 处豁免） | 已实测：功能引用 0；豁免 2 处（ModelInstaller 注释、SherpaAsrEngine 类头） |
+| A6 单 revert 试 | NOT_RUN |
+| A7 白名单（D-ASR-01 全链 diff 零红） | NOT_RUN |
+
+**状态：实施+复证完成；A6/A7 收口实测后回填（见上方表格）。**

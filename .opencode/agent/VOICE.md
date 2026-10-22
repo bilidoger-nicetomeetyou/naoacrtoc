@@ -37,7 +37,7 @@
 |---|---|---|---|---|
 | `sherpa-vits-zh-aishell3` | 8k | 174 | **0.39** | ✅ **默认 TTS** |
 | `sherpa-kokoro-multilang-v1_0` | 24k | 54 | **7.66** | ❌ 降级为可选档 |
-| `sherpa-zipformer-ctc-zh` | 16k | — | **0.15** | ✅ 默认 ASR |
+| `sherpa-zipformer-zh-en-trans` | 16k | — | —（ASR RTF 未实测，PerfProbe 已改指 multi 待 perf 轮；注入实测 asrMs 2105-2520ms / warm 288ms @1.6s 音频，r9/D-ASR-01 复证） | ✅ **唯一 ASR**（D-ASR-01：zh-CTC 主档退役删除，无回落） |
 
 > **Kokoro 不能用于实时对话**：合成 3.81s 音频要 29.2s，用户等近半分钟才听到第一个字。
 > 详见 ADR-010（F-09）。质量好 ≠ 可用。

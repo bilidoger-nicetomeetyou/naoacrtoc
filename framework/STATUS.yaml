@@ -653,3 +653,23 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - 遗留登记维持：ROUNDTRIP 同音族 flake / EN 正文 convinject 缺口 / KOKORO v1_0 常量脱节 /
 #   B4 NOT_REPRODUCED / 006a 短音频域 N/A（r10 候选：激励生成参数调优，待 ARCH 另批）
 # - 状态：QTTS r0-r9 系列收口完成；全部 commit 未推送（发布流程另定）；新需求另开卡
+
+# ---- 会话 Q13 · D-ASR-01 ASR 全双语化 + zh-CTC 主档退役（用户三段式直授，2026-10-22） ----
+# - 研究结论：生产运行时实际已在 multi 档（Prefs 默认恒 multi + 设备已装；r9 全部验收轮
+#   log 证 id=sherpa-zipformer-zh-en-trans）——「你好弱小猫」与 G-10 6/6 即 multi 基线，
+#   删除 zh 主档对 r9 门禁断言线零冲击（复证确认，无需重刷）
+# - commit 链：fc5b1a7（码面 11 files +48/−112，净删 64 行：REQUIRED multi 升唯一档 /
+#   ConversationEngine 直连无回落=ModelMissingException 显式失败 / SherpaAsrEngine 形制 A
+#   删除+ENGINE_ID 合一 / Prefs+SettingsPage 识别语言面删除 / 探针 6 处直依改 asrMultiDir）
+#   → 4264aec（工具链：package-models.sh asr 段 zh→multi；fetch-models.sh asr 组退役注记）
+# - 资产：assets/install/asr/zh/（3 件 62.9MB）物理删除——先备份 /tmp/opencode/backup-asr-zh/
+#   （sha 双端一致 ✓）后删（r9 事故纪律直接适用）；设备 files/models/asr/zh 同卡清理；
+#   APK 减重实测 −62.9MB（包内 asr/ 仅 multi 5 件，unzip 核验）
+# - 复置事件：装机复证轮发现 canonical loop.wav 被灭（PetLoop 自举体覆盖；installer 无删除
+#   语义已排除，灭因未定）→ fetch-inject.sh backup→push→swap 复置 f37f8b21… 成功
+#   （fail-fast 前置实测生效 ✓）；如实登记于 03 卡 D-ASR-01 节
+# - 复证：asr01-F2（canonical 激励直读 → [你好弱小猫] 与 r9 基线同形）/ asr01-FE（[What]，
+#   turnLang=en 同型）两轮 6/6 全绿，Fatal/inconsistent/回落关键词 0；multi 直连无回落
+# - 文档登记：03 卡 D-ASR-01 节 / 06-repo-layout「ASR 档位登记块」/ VOICE.md 引擎档表
+#   （唯一 ASR 行）/ 本块；A6 单 revert 试 + A7 白名单收口实测后回填 03 卡
+# - 状态：D-ASR-01 实施完成；commit 未推送
