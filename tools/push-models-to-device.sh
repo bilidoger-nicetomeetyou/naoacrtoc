@@ -20,9 +20,9 @@ echo "目标目录: $EXT"
 adb_s shell mkdir -p "$EXT" 2>/dev/null
 adb_s shell am start -n "$PKG/.MainActivity" --ez selftest true >/dev/null 2>&1
 sleep 3
-adb_s shell mkdir -p "$EXT/asr/zh" "$EXT/tts/vits-aishell3/dict" \
+adb_s shell mkdir -p "$EXT/asr/multi" "$EXT/tts/vits-aishell3/dict" \
                  "$EXT/tts/kokoro-multi-lang-v1_0" "$EXT/llm" 2>/dev/null
-adb_s shell chmod 777 "$EXT" "$EXT/asr" "$EXT/asr/zh" "$EXT/tts" \
+adb_s shell chmod 777 "$EXT" "$EXT/asr" "$EXT/asr/multi" "$EXT/tts" \
        "$EXT/tts/vits-aishell3" "$EXT/tts/vits-aishell3/dict" \
        "$EXT/tts/kokoro-multi-lang-v1_0" "$EXT/llm" 2>/dev/null
 
@@ -37,9 +37,13 @@ push_if_exists() { # 本地路径 远端目录
   fi
 }
 
-echo "ASR (zh zipformer):"
-for f in models/asr/zh/model.int8.onnx models/asr/zh/tokens.txt models/asr/zh/bbpe.model; do
-  push_if_exists "$f" "$EXT/asr/zh"
+# D-ASR-01：ASR 固定中英双语（asr/multi 唯一档）——zh-CTC 主档已退役删除。
+# 本地 models/asr/multi 通常不存在（multi 由 APK assets 打包侧提供，ModelInstaller 解压），
+# push_if_exists 会自动跳过；模拟器/设备侧缺失时由装机流程自愈。
+echo "ASR (multi zh-en transducer):"
+for f in models/asr/multi/encoder.int8.onnx models/asr/multi/decoder.onnx \
+         models/asr/multi/joiner.int8.onnx models/asr/multi/tokens.txt; do
+  push_if_exists "$f" "$EXT/asr/multi"
 done
 
 echo "TTS (VITS aishell3):"

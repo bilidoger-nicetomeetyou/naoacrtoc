@@ -46,7 +46,8 @@ chk_model() {
   done
 }
 chk_model models/llm/archive Qwen3-0.6B-Q4_K_M.gguf
-chk_model models/asr/zh model.int8.onnx tokens.txt bbpe.model
+# D-ASR-01：asr/zh 主档已退役删除；asr/multi 由 APK assets 打包侧提供（ModelInstaller 解压），
+# 本地 models/ 不持有 multi 档，故无 asr 校验行。
 chk_model models/tts/kokoro-multi-lang-v1_0 model.onnx voices.bin tokens.txt lexicon-zh.txt
 
 echo "== 冻结约束静态扫描 =="
