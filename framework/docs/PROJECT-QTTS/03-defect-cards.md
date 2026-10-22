@@ -939,3 +939,16 @@ AGENTS.md §4 构建命令白名单引用 `gates`，但 build 实况无此任务
 - 选项 a：`build.gradle.kts` 注册 `gates` 任务（执行预置门禁断言脚本，把 G-00/白名单断言机械化）；
 - 选项 b：修订 AGENTS.md §4，将 `./gradlew gates` 从白名单移除并把断言执行口径改为「探针脚本留证」；
 - 择一待 ARCH 裁决；任何一种都属文档/构建脚本域，不触运行时代码。
+
+### 附：r2 步2 探针驱动脚本缺陷（登记·裁决 2026-10-22 一）
+
+- **错误命令**：`adb shell "am start … --ez petloop true --es q '<if [ -n '$forced' ]; then echo $forced; fi>'"`
+  ——内层单引号截断了外层引号域，shell 条件表达式 `if … fi` 被当作**字面字符串**传入 `--es q`，
+  `forcedUserText != null` 判定成立 → 走 `InjectedText` **乱文本直注轨**（非激励音频轨）。
+- **影响轮次**：zh 采数批 14:06–14:09（zh#1/#2/#3，firstAudio 20609/20503/20771ms）；
+  识别 `[ConvEngine] 识别: [<if [ -n  ]; then echo ; fi>] (注入)` 为直接铁证。
+  该批数据 **INVALID，不计入 A1/A2，不作为 G-10-006 线值依据**。
+- **正确命令**：forced 轮 `--ez petloop true --es q '<text>'`；
+  激励轮**不上 `--es q`**（`getStringExtra("q")`=null → InjectedPcm 激励轨）：
+  `adb shell "am start -n com.naoacrtoc.app/.MainActivity --ez petloop true"`。
+- 脚本为不入库临时驱动（与 r5-c 同工具类）；无生产码影响。
