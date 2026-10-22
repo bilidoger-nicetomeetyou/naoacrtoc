@@ -1171,3 +1171,48 @@ fallback c 维持亦不入用）。M1 备但服从性弱一档（mix 失），�
 - **停等**：r7 marker 语义与 006 已签线在该探针激励下冲突（25.5>25.0s）——按裁决九暂停条款，
   等裁：①维持 marker+04 §7 加「首句长度方差注记」？②探针激励 replace（petloop wav）另开卡？
   ③006b 线微调（违反「不动已签线」默认否）。r6/r8 继续冻结。
+
+**记录 5｜r7 步3 探针验收（006b 语义修正后，2026-10-22 18:0x-18:32；证据 /tmp 摘录已入本卡）**：
+
+**006b 归一化四情形实测**：BASE 恰等（zh#3 audioSec 1.589→cap 25000/en#1 1.307→25000）、
+overBase 增量（zh#2 1.868→26606、warm U2 1.777→23061、fresh 长答 3.871→38627/warm 3.87→35614）、
+短域不弱化、O1 域（audioSec<1.0 轮 006a=N/A 不计 FAIL→ DONE 6/6）行为如常。
+
+**探针示例表（12 轮）**：
+
+| # | 用例 | turnLang | sid | 回答 | 门禁 |
+|---|---|---|---|---|---|
+| A1 | loop.wav 桌宠 fresh zh | zh | 47 | 15字 zh | 7/7 cap 38627 |
+| A1w | 同进程 warm | zh | 47 | 同 | 7/7 cap 35614（22.9s 原越 22s 固定线，归一后过） |
+| A2 | forced 今天天气怎么样？ | zh | 47 | 7字 zh | 7/7 cap 26606 |
+| A3 | forced 再讲一个笑话 | zh | 47 | 6字 zh | 7/7 cap 25000 |
+| A4 | forced What is one plus one? | en | 0 | 20字 en | 7/7 cap 25000 |
+| A5 | forced Hello, who are you? | en | 0×2 | 8+16字 en | 6/6（006a N/A） |
+| A6 | forced Tell me a joke | en | 0×2 | 13+14字 en | 7/7 cap 25000 |
+| A7 | forced Hi 你好 | **en** | 0×2 | **Hi! How can I help you today?** | 6/6 |
+| A8 | forced 你好 Hi | zh | 47 | **你好！** zh | 6/6 |
+| B1 | 人造生产链（petsay 聊天页共用 startWithText）zh | zh | 47 | zh | — |
+| B1s/B4' | 同进程 digits-head 探针 | en/zh | 0/47 | en/zh | **lastDialog 回写双向证据** |
+| B3/B5 | 生产链 en / zh | en/zh | 0/47 | en/zh | — |
+| U1/U2 | 同进程 en→zh 换语轮 | en/zh | — | — | **U2 prefill 344ms≤479（78tok 复用65 新算13）** |
+
+- **判定服从**：mix 双例 A7/A8 首部拉丁→en(C EN marker)、首部 CJK→zh——生产链服从一致
+  （与 LangProbe v4 h7/h8 同判）；zh×3/en×3 全服从。
+- **TTS per-turn sid**：zh 轮恒 47、en 轮恒 0（轮首句混字符不再翻转——per-turn 语义生效）。
+- **A5 对照 04 §7**：换语轮 U2 344ms≤479 ✓；同语连轮 KV 复用 65 恒定；cold 首轮 79-80 tok
+  ∈M2 探针同型；RTF 4.93-5.55 全在带（5.32-5.39±1%内）；PETLOOP_DONE 除 O1 N/A 域 6/6 外首选 7/7。
+- **inconsistent/err=4**：证据集 84 行**全程 0 次**、无 decode ERR；KV trim 双行（keep=70）轮轮在
+  （R2 保持）。**B4 一次观测异常（digits+空格 q 判成 zh×2 同 ts）无法复盘 buffer 已清，
+  同型轮重测干净（B4' en 链+B6 zh 链）——标 NOT_REPRODUCED**。
+- **A6 官方 revert**（增序逆 revert；无 native 触及用增量 assembleDebug）：ee236c3→BUILD PASS
+  dirty=0；4ffa6c6→ PASS/0；4eed66f+6a11bf1 联动逆序→ PASS/0（单 revert 6a11bf1 会悬挂 turnSid
+  引用，联动覆盖全部 hunk ）；worktree list 仅主树（A/B 已清）。
+- **A7 白名单**：ee236c3=PetLoop.kt+04 §7.5；6a11bf1=core×2+app×2；4eed66f=ConversationEngine；
+  4ffa6c6=03卡。**vendored/006a 线（RTF 6.0 不动）/O1 N/A 分支/R2 KV 清理/DEBUG 门控/release 探针/
+  探针激励资产/依赖/minify/proguard//sdcard 零触**。
+
+**边界确认**：petloop 探针激励（loop.wav）未动（裁决三-3 独立卡另议）；别人不碰。
+
+**r7 门禁总数**：G-10 族 7 断言全 PASS（006a 5 轮 PASS + 2 轮 O1 N/A 不计；006b 12 轮全 PASS）+
+边界 8 用例+生产链 3 轮+回写 3 观测。**准确率：记录在案（marker 服从 8/8 转生产链一致），
+承诺语义不变**。R7 卡置 DELIVERED 待 ARCH 确认。

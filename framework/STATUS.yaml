@@ -576,3 +576,20 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   文档改写一律 diff 复核（r5-d 裁决流程纪律）
 # - 待 ARCH 勾选：①激励合成瞬态 VITS（默认保留）②探针 ephemeral=true（默认 true）③r6 开卡时机（默认 r2 验收后单开）
 # - 状态：设计卡终稿待 ARCH 勾选后批准落地；r2 实施不开始，未勾选不实施
+
+# ---- 会话 Q6 · D-QTTS-r7 全程（控制点 3 轮实测→M2 定稿→生产码 3 步→006b 语义修正→验收） ----
+# - r7 控制点：方案 b system 尾超带不采纳（55a5e66）→ 方案 c 全 marker 超带但服从 8/8（e24c410）
+#   → c-短约束第 3 轮 M1/M2（5bbe059）→ M2（（中文）/(EN)）定稿（换语轮 411/417≤479、服从 8/8）
+# - 生产码：步1 6a11bf1（detectInputLanguage 10CP/PromptBuilder 3 参重载/lastDialogLanguage/
+#   runSessionLocked 判点+回写）；步2 4eed66f（per-turn sid 只注入 Kokoro 分支、择档零动）；
+#   步3 验收（4ffa6c6 归因+ee236c3 006b 修正后）
+# - 006b 卡点：r7 marker 改写采样轨迹（同激励 6→15 字）→ firstAudio 25.5s 越固定 25s 线，
+#   worktree A/B 钉因果（pre-r7 12.4s/7-7）→ 裁决十-2 语义修正：cap=BASE+max(0,audioSec−1.6)
+#   ×RTF_LIMIT×1000（BASE fresh25000/warm22000 不动、增量按 RTF 上限非 synthMs 自值）；
+#   ee236c3 落码；四情形实测（恰等/增量/短域不弱化/O1 N/A 域如常）
+# - 验收：12 轮探针表（zh3/en3/mix2+桌宠 fresh/warm+生产链 3+回写观测 3+U 双轮换语）；换语轮
+#   344ms≤479；服从 mix 双例；sid zh=47/en=0 恒定；inconsistent/err=4 全程 0；A6 官方 revert 3 组
+#   PASS dirty=0；A7 白名单零触红线
+# - 退役/遗留：LangProbe 5bbe059 归档保留（待退役独立卡）；petloop 激励更换候选独立卡；
+#   B4 观测异常 NOT_REPRODUCED（B4'/B2/B6 干净）
+# - 状态：r7 DELIVERED 待 ARCH 确认；r6/r8 继续冻结
