@@ -987,3 +987,24 @@ synthMs/firstAudio 可记）；G-10-003 在 warm 轮直接 FAIL；RTF warm 验�
 
 **纪律**：登记不改码；修复需 ARCH 批后另行实施（非「 gondi 006 断言 commit 范围」）。
 修复后补采 warm×3（RTF/firstAudio）→ 提出 006b warm 线值建议 → 签线后才动断言。
+
+**R1 实施与验证记录（commit `eef3ac2`，裁决 2026-10-22 三-1）**：diff=单文件
+`llamacpp_jni.cpp` +7/−1——「完全命中」分支清理边界 `seq_rm(seq0, n2, -1)` →
+`seq_rm(seq0, n2-1, -1)`（含末 prompt 位：重建 decode 把 tokens[n2-1] 放回 pos=n2-1，
+kv 内该位仍存上轮同位 token，Y=X+1 约束被拒；删含末位后 last=n2-2、Y=X+1 收敛）。
+
+- **warm×3 全字段**（cycle1/2/3，14:49/14:51/14:52）：
+  asr 367-765ms | prefill **69-88ms**（vs fresh 282-317ms——KV 复用受益）| 生成 554-616ms·8字
+  | answerLen 6 | audioSec 1.646 | synthMs 8.76-8.84s | **RTF 5.32-5.37**（fresh 5.34-5.36 同带）
+  | firstAudio **9788-9878ms** | bytes 79008 / sentences 1；
+  每轮 `prefill 完全命中前缀，仅重算末 token（共 76 token）` + **llama_decode 无 ERR** ✓
+- **位置连续日志**：`[ERR] …inconsistent sequence positions` 在修复后三轮 **0 次**；
+  完全命中路径 decode 恒定以 Y=X+1 收敛（`prefill 完全命中` 77-88ms 佐证重算面=1 token）。
+- **真实多轮（heard 变化）对照**（cold petsay「今天北京的天气怎么样」→ prefill 310ms·18 字
+  正常；同进程二轮 runtime petloop，heard=「男孩如大闪闹农村」≠第一轮 → prefill **376ms**
+  partial path 正常 append、无 ERR、PETLOOP_DONE **6/6** firstAudio=10700ms）✓
+- **误伤检查**：fresh 轮（KV 空构筑）、warm（full-hit）、多轮变化（partial）三路径全绿；
+  fresh firstAudio 12172/12218/12427 与 R1 前（12627/12083/12442）同带——**无真实回归**。
+- A7 白名单：单文件 jni.cpp；vendored（third_party/llama.cpp）零触。
+- A6 revert 试算：`revert --no-commit eef3ac2` → `:llamacpp:assembleDebug --rerun-tasks`
+  （native 重编）BUILD SUCCESSFUL 4s → abort 零残留。
