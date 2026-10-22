@@ -645,3 +645,11 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   forced en/mix（FE/FM 6/6 en/sid=0）+ 听写 6/6 同形「你好弱小猫」+ inconsistent/err4/Fatal 全 0 +
 #   A6 revert 试 PASS（0909c99 dirty=0）+ A7 白名单（仅脚本+docs）
 # - 状态：r9 实施+验收完成待 ARCH 置 DELIVERED → QTTS r0-r9 收口
+
+# ---- 会话 Q12 · r9 置 DELIVERED（裁决十九）+ QTTS r0-r9 系列正式收口 ----
+# - r9 链 5e1bad6→efc563e→0909c99→8a9e171 DELIVERED（验收矩阵/事故登记/06-repo-layout 全接受）
+# - 事故收口：不伪造 bak（长期有效）/单 revert 唯一保险/停机纪律入 AGENTS/不追责不回滚
+# - 收口宣告：r0-r9 全系列（r0/r1/r2/r3/r4/r5 closed；r6/r7/r8/r9 DELIVERED）
+# - 遗留登记维持：ROUNDTRIP 同音族 flake / EN 正文 convinject 缺口 / KOKORO v1_0 常量脱节 /
+#   B4 NOT_REPRODUCED / 006a 短音频域 N/A（r10 候选：激励生成参数调优，待 ARCH 另批）
+# - 状态：QTTS r0-r9 系列收口完成；全部 commit 未推送（发布流程另定）；新需求另开卡
