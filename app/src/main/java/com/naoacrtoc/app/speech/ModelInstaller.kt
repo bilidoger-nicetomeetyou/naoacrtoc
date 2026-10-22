@@ -66,19 +66,22 @@ object ModelInstaller {
      * assets 内的模型清单（相对 ASSET_DIR）。
      *
      * REQUIRED = 必需（缺失 → installIfNeeded=false）。
-     * OPTIONAL = 机会性安装：assets 里有就解压，**不**计入缺失——中英双语 ASR
-     *   （asr/multi，zipformer-transducer 形制，~72MB）属此类，是否随包由
-     *   打包侧自定；运行时由「识别语言」设置位择档（ConversationEngine）。
+     * OPTIONAL = 机会性安装：assets 里有就解压，**不**计入缺失——Kokoro 中英 TTS
+     *   （tts/kokoro-multi-lang-v1_1，flat 单文件部分 ~370MB）属此类，是否随包由
+     *   打包侧自定；运行时由 espeak-ng-data 就绪判据择档（ConversationEngine）。
+     *   （D-ASR-01：asr/multi 已升 REQUIRED 唯一档，asr/zh 中文主档退役删除。）
      *
      * 形制对照——
      *   CTC（zh）：        model.int8.onnx 单文件
      *   transducer（multi）：encoder/decoder/joiner 三件套
      */
     private val REQUIRED = listOf(
-        // ASR (zipformer-ctc-zh, int8)
-        "asr/zh/model.int8.onnx",
-        "asr/zh/tokens.txt",
-        "asr/zh/bbpe.model",
+        // ASR（zipformer-zh-en transducer，中英双语唯一档——D-ASR-01：zh-CTC 主档退役）
+        // 注：bbpe.model 仅训练期用，不参与运行时（SherpaAsrEngine 不校验），不入装包清单。
+        "asr/multi/encoder.int8.onnx",
+        "asr/multi/decoder.onnx",
+        "asr/multi/joiner.int8.onnx",
+        "asr/multi/tokens.txt",
         // LLM（Qwen3-0.6B-Q4_K_M：约 397MB；包内只此一个 LLM）
         "llm/" + LLM_GGUF,
         // TTS (VITS aishell3)
@@ -91,12 +94,6 @@ object ModelInstaller {
 
     /** 机会性安装：assets 里有就装，不在缺失检查里（双语 ASR 档位用户可选） */
     private val OPTIONAL = listOf(
-        // —— 中英双语 ASR（asr/multi，transducer 形制，~72MB）——
-        "asr/multi/encoder.int8.onnx",
-        "asr/multi/decoder.onnx",
-        "asr/multi/joiner.int8.onnx",
-        "asr/multi/tokens.txt",
-        "asr/multi/bbpe.model",
         // —— 中英混合 TTS（kokoro-multi-lang-v1_1，flat 单文件部分 ~370MB）——
         // 注意：dict/ 与 espeak-ng-data/ 是目录级资产（jieba + espeak 上百文件），
         // 本清单只覆盖单文件；随包分发需打包侧实现递归目录解压（DIRS 目前仅 mkdirs）。

@@ -44,13 +44,12 @@ object ModelPaths {
 
     /** 自检前确保目录树存在（应用创建的目录属主正确，shell 才能推送进去） */
     fun ensureDirs(ctx: Context) {
-        listOf(asrDir(ctx), vitsDir(ctx), kokoroDir(ctx),
-               asrMultiDir(ctx), File(root(ctx), "inject"),
+        listOf(asrMultiDir(ctx), vitsDir(ctx), kokoroDir(ctx),
+               File(root(ctx), "inject"),
                File(vitsDir(ctx), "dict"), File(root(ctx), "llm")).forEach { it.mkdirs() }
     }
 
-    fun asrDir(ctx: Context) = File(root(ctx), "asr/zh")
-    fun asrMultiDir(ctx: Context) = File(root(ctx), "asr/multi")
+    fun asrMultiDir(ctx: Context) = File(root(ctx), "asr/multi") // D-ASR-01：唯一 ASR 档（中英双语）
     fun vitsDir(ctx: Context) = File(root(ctx), "tts/vits-aishell3")
     fun kokoroDir(ctx: Context) = File(root(ctx), "tts/kokoro-multi-lang-v1_1")
 }

@@ -34,7 +34,7 @@ object PerfProbe {
         probeLlm(File(root, "llm/" + ModelInstaller.LLM_GGUF))
         probeTts("VITS", { SherpaVitsTtsEngine() }, File(root, "tts/vits-aishell3"), SAMPLE_ZH)
         probeTts("KOKORO", { SherpaKokoroTtsEngine() }, File(root, "tts/kokoro-multi-lang-v1_0"), SAMPLE_ZH)
-        probeAsr(File(root, "asr/zh"))
+        probeAsr(File(root, "asr/multi")) // D-ASR-01：唯一 ASR 档（中英双语 transducer）
 
         AppLog.i(TAG, "=== 性能探针结束 ===")
     }

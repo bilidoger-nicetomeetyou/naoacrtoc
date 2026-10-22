@@ -17,8 +17,8 @@ import java.io.File
  * 仅 Debug 构建通过 `MainActivity --ez selftest true` 触发。
  * 结果全部写 logcat，tag = `SpeechSelfTest`。
  *
- * 模型目录约定（由 tools/fetch-models.sh 推送到设备）：
- *   /sdcard/naoacrtoc/models/asr/zh
+ * 模型目录约定（由 tools/fetch-models.sh / 打包侧推送到设备）：
+ *   /sdcard/naoacrtoc/models/asr/multi（D-ASR-01：唯一 ASR 档，中英双语 transducer）
  *   /sdcard/naoacrtoc/models/tts/vits-aishell3
  *   /sdcard/naoacrtoc/models/tts/kokoro-multi-lang-v1_1
  */
@@ -26,7 +26,7 @@ object SpeechSelfTest {
 
     private const val TAG = "SpeechSelfTest"
 
-    /** 闭环检验用语料：短句 / 长句 / 含数字，各覆盖一种 CTC 前端行为 */
+    /** 闭环检验用语料：短句 / 长句 / 含数字，各覆盖一种 transducer 前端行为 */
     private val TEST_PHRASES = listOf(
         "今天天气很好",
         "小米的核心价值观是什么",
@@ -34,11 +34,9 @@ object SpeechSelfTest {
     )
 
     suspend fun runAsr(ctx: Context) {
-        // zh 档（必需档，G-03 门禁口径）+ multi 档（若在位，注音探测）。
+        // D-ASR-01：ASR 固定中英双语（multi transducer 唯一档），zh 档已退役。
         // inject/ 目录测试 wav 由投放方保证 16k/mono/16bit。
-        probeAsrDir(ctx, ModelPaths.asrDir(ctx), "zh")
-        val multi = ModelPaths.asrMultiDir(ctx)
-        if (multi.resolve("encoder.int8.onnx").isFile) probeAsrDir(ctx, multi, "multi")
+        probeAsrDir(ctx, ModelPaths.asrMultiDir(ctx), "multi")
     }
 
     /**
@@ -260,7 +258,7 @@ object SpeechSelfTest {
      */
     private suspend fun runRoundTrip(ctx: Context) = withContext(Dispatchers.IO) {
         val ttsDir = ModelPaths.vitsDir(ctx)
-        val asrD = ModelPaths.asrDir(ctx)
+        val asrD = ModelPaths.asrMultiDir(ctx)
         if (!ttsDir.isDirectory || !asrD.isDirectory) {
             AppLog.w(TAG, "ROUNDTRIP 跳过：模型目录不完整")
             return@withContext

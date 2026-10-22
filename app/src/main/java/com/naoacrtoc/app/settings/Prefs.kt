@@ -23,12 +23,6 @@ object Prefs {
     private const val K_SPEED = "tts_speed"
     private const val K_NOISE_SCALE = "tts_noise_scale"
     private const val K_NOISE_SCALE_W = "tts_noise_scale_w"
-    private const val K_ASR_LANG = "asr_language"
-
-    /** ASR 识别语言档位："multi"=中英双语（默认，asr/multi 缺模型时回落中文） | "zh"=仅中文 */
-    fun asrLanguage(ctx: Context): String = get(ctx).getString(K_ASR_LANG, "multi") ?: "multi"
-    fun setAsrLanguage(ctx: Context, v: String) = edit(ctx) { it.putString(K_ASR_LANG, v) }
-
     /** 用户自选模型（普通绝对路径，或 "uri:<content://…>" SAF 形式）；null = 内置 */
     fun selectedModelPath(ctx: Context): String? =
         get(ctx).getString(K_MODEL_PATH, null)?.takeIf { it.isNotBlank() }

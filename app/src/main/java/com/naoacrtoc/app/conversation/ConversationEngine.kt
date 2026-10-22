@@ -168,17 +168,9 @@ class ConversationEngine(
     suspend fun init(): Boolean = withContext(Dispatchers.IO) {
         val root = ModelPaths.root(context)
         return@withContext try {
-            val asrDir = run {
-                // 识别语言档位（Prefs 约定：读取发生在引擎创建那一刀，下次会话生效）
-                if (Prefs.asrLanguage(context) == "multi") {
-                    val d = ModelPaths.asrMultiDir(context)
-                    if (d.resolve("encoder.int8.onnx").isFile) d
-                    else {
-                        AppLog.w(TAG, "双语 ASR 模型缺失（asr/multi），回落中文档")
-                        ModelPaths.asrDir(context)
-                    }
-                } else ModelPaths.asrDir(context)
-            }
+            val asrDir = ModelPaths.asrMultiDir(context)
+            // D-ASR-01：ASR 固定中英双语（zipformer transducer）——zh-CTC 中文主档已退役；
+            // 模型缺失由 load() 显式抛 ModelMissingException（F-02 语义，无回落）。
             val llmDir = File(root, "llm")
 
             // TTS 择档：kokoro v1_1（zh-en 混合）在位则优先，否则回落 VITS（中文档）。
