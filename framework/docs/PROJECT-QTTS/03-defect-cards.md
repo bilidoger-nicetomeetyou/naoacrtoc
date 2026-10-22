@@ -1141,3 +1141,33 @@ think=true 全轮（Qwen3 恒常行为，KvProbe 历史同型记载，生产 Thi
 **建议**：**定稿 c-短约束 M2（`（中文）`/`(EN)`）**——四类轮全部带内（换语轮 417≤479）
 +服从性 8/8（含 mix）——换语轮带外特例注记条款**作废**（不再需要签 04 §7.5 注记；
 fallback c 维持亦不入用）。M1 备但服从性弱一档（mix 失），不推荐。
+
+**记录 4｜r7 生产码步1+步2 落码（`6a11bf1`/`4eed66f`）与 步3 前 006b 卡点归因（2026-10-22 17:0x-17:46）**：
+
+- **步1**（`6a11bf1`，4 文件 +102/−5）：core `detectInputLanguage`（首部 10 code point 逐字判定
+  配对即停；Latin→en/CJK+ExtA→zh；他字计位不判；无可判回退 fallback→en）；`PromptBuilder` 接口
+  3 参重载（默认实现回退旧签名，KvProbe/DegenerateProbe/warmUp 两参零影响）；PetPromptBuilder
+  双分支 user turn 头注入 M2 marker；`AppEngines.lastDialogLanguage` @Volatile（内存级）；
+  runSessionLocked 判点=text 终值后、`onDone(true)` 后仅 `!ephemeral` 回写。smoke：petsay en
+  （79 tok/复用 65/新算 14、turnLang=en、sid=0）、zh（80 tok/复用 65/新算 15、turnLang=zh、
+  prefill 405ms≤479 带）。
+- **步2**（`4eed66f`，1 文件 +21/−8）：`synthesizeAndPlay` 加 `turnSid: Int?=null`——仅 Kokoro
+  现役注入数字 voiceId（resolveSid 数字直通既有机制）；TtsEngine 接口/resolveSid/StreamingSynthesizer/
+  VITS 分支零改动（择档结构不变，未触暂停条款）。sid=47 证据两轮 fresh 均记录。
+- **006b 卡点**：r7 APK petloop fresh 三轮（17:14 步1 APK / 17:17、17:19、17:28）全部
+  `answerLen=17 firstSentLen=15 audioSec=3.87 synthMs=21270±50 RTF=5.49-5.52 firstAudio=25202-25592`
+  → passed=6/7（G-10-006b FAIL +202~592ms）。**逐字段轮间恒定（探针路径确定性采样）**。
+- **归因（worktree A/B，rev `5bbe059` 干净检出 + symlink third_party + 拷 aar/local.properties，
+  主树零扰动，A/B 唯一变量=r7 marker）**：
+  pre-r7 fresh（17:46）`76 tok 新算 11 复用 65`（与 R2 卡逐字同）、
+  `answerLen=8 firstSentLen=6 audioSec=1.642 synthMs=8868 RTF=5.40 firstAudio=12414 passed=7/7`；
+  r7 三轮 `answerLen=17 firstSentLen=15 → synth 21.3s → firstAudio 25.5`。
+  **同激励/同设备/同 RTF 带（5.40-5.52）/同采样确定性——marker（+3 tok）改写采样轨迹，
+  该噪声激励下回答翻长（15 vs 6 字），006b 因此确定性 FAIL**；正常短答轮（8 字）在带内可过
+  （synth≈11s→firstAudio≈15s）。006b 隐含对首句长度敏感为探针固有债（签线时 firstSent 6 字），
+  红线不调。LangProbe v4（正常问题）marker 回答仍短——非系统性变长、是该激励轨迹移动。
+- **A6 状态**：官方逐 commit `--rerun-tasks` revert 试 NOT_RUN（未见 native 触及，本步诊断用
+  worktree A/B 代；A6 正式将在步3 验收窗执）。
+- **停等**：r7 marker 语义与 006 已签线在该探针激励下冲突（25.5>25.0s）——按裁决九暂停条款，
+  等裁：①维持 marker+04 §7 加「首句长度方差注记」？②探针激励 replace（petloop wav）另开卡？
+  ③006b 线微调（违反「不动已签线」默认否）。r6/r8 继续冻结。
