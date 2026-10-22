@@ -11,6 +11,7 @@ import com.naoacrtoc.app.speech.SherpaKokoroTtsEngine
 import com.naoacrtoc.app.speech.SherpaVitsTtsEngine
 import com.naoacrtoc.app.speech.StreamingSynthesizer
 import com.naoacrtoc.app.speech.ModelPaths
+import com.naoacrtoc.core.pipeline.InjectedSource
 import com.naoacrtoc.core.pipeline.PetPromptBuilder
 import com.naoacrtoc.core.pipeline.PetState
 import com.naoacrtoc.core.pipeline.Turn
@@ -39,6 +40,26 @@ data class ChatEntry(
     val sr: Int,
     val ts: Long,
 )
+
+/**
+ * 会话级观察者/记数出口（D-QTTS-r2 步 1）。
+ *
+ * - **null（生产路径）**：会话事件走构造器回调 `onState/onHeard/onAnswer` + VoicePlayer，
+ *   语义零改变；
+ * - **非 null（探针路径：convinject / convtest / 后续 petloop）**：会话事件只路由到 sink，
+ *   生产回调被抑制 —— AppEngines 的 persist（onHeard/onAnswer 触发）与
+ *   `_pipeline` 状态桥（onState 触发）随之天然断链，探针不污染聊天记录 / 不落盘 / 不惊动桌宠 UI。
+ */
+interface SessionSink {
+    fun onState(s: PetState) {}
+    fun onHeard(text: String) {}
+    fun onSentence(text: String) {}
+    fun onAnswer(text: String) {}
+    /** 每句合成结果（STATIC 路径=整句合并块；供门禁记字节/首音频时间戳） */
+    fun onTtsChunk(pcm: ShortArray, sampleRate: Int) {}
+    /** 会话终态：true=正常完成（答案入答）；false=异常/提前返回 */
+    fun onDone(success: Boolean) {}
+}
 
 /**
  * 实时语音对话循环。
@@ -121,6 +142,12 @@ class ConversationEngine(
     private val sessionMutex = Mutex()
 
     /**
+     * 会话级 sink（探针会话非空）。仅会话内（sessionMutex 临界区内）被置/清，
+     * 由 [setState] 读取做事件路由；finally 清空，泄漏面=单会话窗口。
+     */
+    private var sessionSink: SessionSink? = null
+
+    /**
      * 录音缓冲。
      *
      * 用并发容器而非 ArrayList：采集线程持续写入，而主协程与监视协程
@@ -131,7 +158,8 @@ class ConversationEngine(
 
     private fun setState(s: PetState) {
         _state.value = s
-        onState(s)
+        val sk = sessionSink
+        if (sk != null) sk.onState(s) else onState(s)
     }
 
     /** 初始化引擎。模型缺失会显式失败（F-02）。 */
@@ -271,35 +299,69 @@ class ConversationEngine(
      *
      * 现在用 [sessionMutex] 串行化：必须等上一轮**完全结束**才允许下一轮。
      */
-    fun startListening() {
+    fun startListening(sink: SessionSink? = null, ephemeral: Boolean = false) {
         if (_state.value == PetState.SPEAKING) return   // 播放中不重复触发
         sessionJob?.cancel()
         sessionJob = scope.launch {
             // 与上一轮互斥：等它真正退出（含 mic.stop / ASR 收尾）
-            sessionMutex.withLock { runSession() }
+            sessionMutex.withLock { runSessionLocked(null, ephemeral, sink) }
         }
     }
 
     /**
-     * 【仅 Debug】文本注入版对话：跳过录音/ASR，直接进 LLM → TTS → 播放。
-     * 用来在无真人在场的情况下复现生产路径的播放问题，
+     * 文本注入版对话（生产 petsay→PetService.startWithText 与聊天页 sayText 共用，
+     * Debug 探针同路）：跳过录音/ASR，直接进 LLM → TTS → 播放。
      * 走的是与点击对话**完全相同**的引擎与会话逻辑。
      */
     fun startWithText(text: String) {
         if (_state.value == PetState.SPEAKING) return
         sessionJob?.cancel()
         sessionJob = scope.launch {
-            sessionMutex.withLock { runSession(injected = text) }
+            sessionMutex.withLock { runSessionLocked(InjectedSource.InjectedText(text)) }
         }
+    }
+
+    /**
+     * 【D-QTTS-r2 步 1】注入会话第二入口（探针统一落点；N-2 双实例消除配套）。
+     * 运行在调用方协程，持 [sessionMutex] 串行；播放中拒绝（同 startWithText 语义）。
+     * 探针约定 `ephemeral=true`（勾选②：不写 chatLog / 不触发 persist）；
+     * 事件出口由 [sink] 承载，null 时走生产回调（仅有意复用生产事件的调用方使用）。
+     */
+    suspend fun runSession(
+        injected: InjectedSource,
+        ephemeral: Boolean = false,
+        sink: SessionSink? = null,
+    ) {
+        if (_state.value == PetState.SPEAKING) {
+            AppLog.w(TAG, "SPEAKING 中拒绝注入会话（探针按 FAIL 口径，无静默回落）")
+            return
+        }
+        sessionMutex.withLock { runSessionLocked(injected, ephemeral, sink) }
     }
 
     /** 判定说完后额外录制的尾部静音（给 zipformer 判断句子边界用） */
     private val TAIL_SILENCE_MS = 400L
 
-    private suspend fun runSession(injected: String? = null) {
+    /**
+     * 会话主循环（内部实现；调用方先持 [sessionMutex]）。
+     *
+     * @param injected 注入源（null=真实麦克风语音轨；InjectedText=文本直注入；
+     *   InjectedPcm=16k PCM 直入 ASR）
+     * @param ephemeral true=探针会话：prompt 上下文用局部空历史、不写引擎 [history]/[chatLog]
+     *   （AppEngines persist 链由 sink 回调抑制共同截断，见 [SessionSink] KDoc / 裁决勾选②）
+     * @param sink 会话事件出口；null=生产回调原路（语义零改变）
+     */
+    private suspend fun runSessionLocked(
+        injected: InjectedSource? = null,
+        ephemeral: Boolean = false,
+        sink: SessionSink? = null,
+    ) {
         val asrEngine = asr ?: run { setState(PetState.ERROR); return }
         val ttsEngine = tts ?: run { setState(PetState.ERROR); return }
         val llmPort = llm ?: run { setState(PetState.ERROR); return }
+        // 会话级事件出口：探针会话换 sink；生产回调（含 AppEngines 状态桥/落盘链）抑制
+        sessionSink = sink
+        val sinkNow: SessionSink? = sink
 
         try {
             // —— Debug 注入路径：跳过录音与 ASR，直接用给定文本进入 LLM/TTS ——
@@ -309,11 +371,33 @@ class ConversationEngine(
             val recordedSpeechFrames: Int
             // 用户录音原声（仅语音路径有）：聊天页用户气泡 ▶ 回放（R-UI-7）
             var userPcm: ShortArray? = null
-            if (injected != null) {
-                AppLog.i(TAG, "注入文本，跳过录音/ASR: [$injected]")
-                text = injected
+            if (injected is InjectedSource.InjectedText) {
+                AppLog.i(TAG, "注入文本，跳过录音/ASR: [${injected.text}]")
+                text = injected.text
                 recordedPcmSize = 0
                 recordedSpeechFrames = 0
+            } else if (injected is InjectedSource.InjectedPcm) {
+                // —— 注入音频：跳过录音与 VAD 触发，直入 ASR（复刻原 InjectConv accept/finish 语义）——
+                // 音源约定 16k 单声道；升采样在调用方完成（裁决勾选①：激励合成留在 wrapper 层）。
+                if (injected.sampleRate != 16_000) {
+                    AppLog.w(TAG, "注入采样率 ${injected.sampleRate}≠16000，按 16k 解读（调用方负责归一）")
+                }
+                AppLog.i(TAG, "注入音频（跳过录音/VAD）：${"%.2f".format(injected.pcm.size / 16000.0)}s")
+                setState(PetState.LISTENING)
+                recordBuf.clear()
+                asrEngine.reset()
+                val t0Inj = java.lang.System.currentTimeMillis()
+                asrEngine.accept(injected.pcm)
+                text = asrEngine.finish().trim()
+                recordedPcmSize = injected.pcm.size
+                recordedSpeechFrames = 0
+                AppLog.i(TAG, "注入 ASR ${java.lang.System.currentTimeMillis() - t0Inj}ms → [$text]")
+                if (text.isEmpty()) {
+                    // 生产「ASR 空结果即回 IDLE，绝不进 LLM/TTS」的最终判据对注入音频同样生效
+                    AppLog.w(TAG, "注入 ASR 空结果（激励音频未被识别，探针按 FAIL 口径）")
+                    setState(PetState.IDLE)
+                    return
+                }
             } else {
                 setState(PetState.LISTENING)
                 asrEngine.reset()
@@ -463,7 +547,8 @@ class ConversationEngine(
             }
             }
 
-            onHeard(text)
+            val heardSink = sinkNow
+            if (heardSink != null) heardSink.onHeard(text) else onHeard(text)
             val audioMeta = if (injected == null)
                 "${"%.2f".format(recordedPcmSize / 16000.0)}s 语音帧=$recordedSpeechFrames"
             else "注入"
@@ -479,14 +564,18 @@ class ConversationEngine(
             val synthJob = scope.launch {
                 for (sentence in sentences) {
                     if (sentence.isBlank()) continue
-                    synthesizeAndPlay(ttsEngine, rawTts, sentence)?.let { turnAudio.add(it) }
+                    sinkNow?.onSentence(sentence)
+                    synthesizeAndPlay(ttsEngine, rawTts, sentence, sinkNow)?.let { turnAudio.add(it) }
                 }
             }
 
             val splitter = com.naoacrtoc.core.pipeline.SentenceSplitter()
-            val p = prompt.build(text, history.toList())
+            // ephemeral（探针，勾选②）：局部丢弃式 history——prompt 上下文为空，
+            // 不挂引擎轮记忆，对齐原 InjectConv/PetLoop 每问空历史语义
+            val hist: List<Turn> = if (ephemeral) emptyList() else history.toList()
+            val p = prompt.build(text, hist)
             // LlamaBridge 的 token 回调非挂起 → 这里用收集式，逐句处理
-            val answer = llmPort.chat(text, history.toList(), p).collect { token ->
+            val answer = llmPort.chat(text, hist, p).collect { token ->
                 llmText.append(token)
                 splitter.push(token)?.let { sentences.trySend(it) }
             }
@@ -515,31 +604,42 @@ class ConversationEngine(
                     for ((pcmA, _) in turnAudio) { pcmA.copyInto(out, off); off += pcmA.size }
                 } to sr
             }
-            chatLog.addLast(
-                ChatEntry(
-                    Turn.Role.USER, text,
-                    userPcm?.takeIf { it.isNotEmpty() }, 16000,
-                    System.currentTimeMillis(),
-                ),
-            )
-            chatLog.addLast(
-                ChatEntry(
-                    Turn.Role.ASSISTANT, finalAnswer,
-                    assistantAudio?.first, assistantAudio?.second ?: 16000,
-                    System.currentTimeMillis(),
-                ),
-            )
-            while (chatLog.size > 50) chatLog.removeFirst()
+            // —— 聊天页同步（R-UI-7）：文字与音频一并入 chatLog（ephemeral 探针整段跳过，勾选②）——
+            if (!ephemeral) {
+                chatLog.addLast(
+                    ChatEntry(
+                        Turn.Role.USER, text,
+                        userPcm?.takeIf { it.isNotEmpty() }, 16000,
+                        System.currentTimeMillis(),
+                    ),
+                )
+                chatLog.addLast(
+                    ChatEntry(
+                        Turn.Role.ASSISTANT, finalAnswer,
+                        assistantAudio?.first, assistantAudio?.second ?: 16000,
+                        System.currentTimeMillis(),
+                    ),
+                )
+                while (chatLog.size > 50) chatLog.removeFirst()
+            }
 
-            onAnswer(finalAnswer)
-            history.addLast(Turn(Turn.Role.USER, text))
-            history.addLast(Turn(Turn.Role.ASSISTANT, finalAnswer))
-            while (history.size > 8) history.removeFirst()
+            val answerSink = sinkNow
+            if (answerSink != null) answerSink.onAnswer(finalAnswer) else onAnswer(finalAnswer)
+            if (!ephemeral) {
+                history.addLast(Turn(Turn.Role.USER, text))
+                history.addLast(Turn(Turn.Role.ASSISTANT, finalAnswer))
+                while (history.size > 8) history.removeFirst()
+            }
 
+            sinkNow?.onDone(true)
             setState(PetState.IDLE)
         } catch (e: Throwable) {
             AppLog.e(TAG, "会话异常 ${e::class.java.simpleName}: ${e.message}")
+            sinkNow?.onDone(false)
             setState(PetState.ERROR)
+        } finally {
+            // 会话级 sink 只在会话窗口内有效（sessions 由 sessionMutex 串行）
+            sessionSink = null
         }
     }
 
@@ -563,6 +663,7 @@ class ConversationEngine(
         engine: TtsEngine,
         raw: com.k2fsa.sherpa.onnx.OfflineTts?,
         sentence: String,
+        sink: SessionSink?,
     ): Pair<ShortArray, Int>? = withContext(Dispatchers.IO) {
         setState(PetState.SPEAKING)
         // 播放前申请音频焦点
@@ -590,6 +691,7 @@ class ConversationEngine(
                     return@withContext null
                 }
                 AppLog.i(TAG, "TTS 合成完成: ${merged.size}样本 @$outSr")
+                sink?.onTtsChunk(merged, outSr)   // 门禁 tap：先于播放（首音频时间戳可得）
                 player.play(merged, outSr)
                 kotlinx.coroutines.delay(merged.size * 1000L / outSr)
                 player.stop()
@@ -599,6 +701,7 @@ class ConversationEngine(
                 val rawSr = sampleRateOf(engine)
                 val outSr = if (rawSr <= 16000) 16000 else rawSr
                 val up = com.naoacrtoc.core.util.PcmResample.linearShort(pcm, rawSr, outSr)
+                sink?.onTtsChunk(up, outSr)   // 门禁 tap（Kokoro 档位）：先于播放
                 player.play(up, outSr)
                 kotlinx.coroutines.delay(up.size * 1000L / outSr)
                 player.stop()

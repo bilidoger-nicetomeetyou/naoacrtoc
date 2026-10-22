@@ -102,20 +102,44 @@ object DebugIntents {
 
         // 仅 Debug 构建：端到端实时对话（需要真实麦克风输入）
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez convtest true
-        // （双实例内联逻辑原样保留；r2 才收敛到复用件）
+        // D-QTTS-r2 步1：改复用 AppEngines 单例（N-2 双实例消除），不再内联自建引擎。
+        // 探针独占跳过了 MainActivity 侧预载，这里显式补齐（startPreload 幂等）；
+        // 会话 ephemeral=true（勾选②）+ ConvTest sink：生产回调抑制，不污染落盘/桌宠状态。
         Entry("convtest") { a, _ ->
             a.lifecycleScope.launch {
-                val e = com.naoacrtoc.app.conversation.ConversationEngine(
-                    context = a.applicationContext,
-                    scope = a.lifecycleScope,
-                    onState = { st -> AppLog.i("ConvTest", "状态 → $st") },
-                    onHeard = { AppLog.i("ConvTest", "听到: [$it]") },
-                    onAnswer = { AppLog.i("ConvTest", "回答: [$it]") },
-                )
-                if (e.init()) {
+                val ctx = a.applicationContext
+                com.naoacrtoc.app.engine.AppEngines.startPreload(ctx)
+                // 就绪轮询（预载失败/超时快速丢弃，无静默回落）
+                var waited = 0L
+                while (com.naoacrtoc.app.engine.AppEngines.engine() == null && waited < 120_000L) {
+                    if (!com.naoacrtoc.app.engine.AppEngines.preloadActive() &&
+                        com.naoacrtoc.app.engine.AppEngines.pipeline.value !=
+                        com.naoacrtoc.core.pipeline.PetState.LOADING
+                    ) break
+                    kotlinx.coroutines.delay(200)
+                    waited += 200
+                }
+                val e = com.naoacrtoc.app.engine.AppEngines.engine()
+                if (e != null) {
+                    AppLog.i("ConvTest", "[N-2] 复用 AppEngines 单例（双实例消除，r2 步1）")
                     AppLog.i("ConvTest", "引擎就绪，8 秒后自动开始一轮对话")
                     kotlinx.coroutines.delay(8_000)
-                    e.startListening()
+                    e.startListening(
+                        ephemeral = true,
+                        sink = object : com.naoacrtoc.app.conversation.SessionSink {
+                            override fun onState(st: com.naoacrtoc.core.pipeline.PetState) {
+                                AppLog.i("ConvTest", "状态 → $st")
+                            }
+                            override fun onHeard(text: String) {
+                                AppLog.i("ConvTest", "听到: [$text]")
+                            }
+                            override fun onAnswer(text: String) {
+                                AppLog.i("ConvTest", "回答: [$text]")
+                            }
+                        },
+                    )
+                } else {
+                    AppLog.e("ConvTest", "AppEngines 引擎未就绪，丢弃本轮 convtest（原 init 失败同语义）")
                 }
             }
         },

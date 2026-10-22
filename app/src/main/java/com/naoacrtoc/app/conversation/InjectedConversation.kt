@@ -1,36 +1,34 @@
 package com.naoacrtoc.app.conversation
 
-import com.naoacrtoc.app.settings.Prefs
-import com.naoacrtoc.app.speech.ModelInstaller
 import android.content.Context
-import com.naoacrtoc.app.audio.VoicePlayer
-import com.naoacrtoc.app.llm.LlamaLlmPort
-import com.naoacrtoc.app.speech.SherpaAsrEngine
-import com.naoacrtoc.app.speech.SherpaVitsTtsEngine
-import com.naoacrtoc.app.speech.StreamingSynthesizer
+import com.naoacrtoc.app.engine.AppEngines
 import com.naoacrtoc.app.speech.ModelPaths
-import com.naoacrtoc.core.pipeline.PetPromptBuilder
-import com.naoacrtoc.core.pipeline.SentenceSplitter
-import com.naoacrtoc.core.pipeline.Turn
+import com.naoacrtoc.app.speech.SherpaVitsTtsEngine
+import com.naoacrtoc.core.pipeline.InjectedSource
 import com.naoacrtoc.core.util.AppLog
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * 端到端链路验证（用注入音频替代真实麦克风）。
+ * 端到端链路验证 **wrapper**（D-QTTS-r2 步 1：由 275 行平行实现收敛为薄 wrapper）。
  *
- * 为什么需要：VAD 在**无人为说话**的自动化环境下无法稳定触发，
- * 无法作为回归门禁。这里用固定的合成音频走完整条链路：
- *   注入 PCM → VAD 切分 → ASR → LLM 流式 → 句切分 → TTS 流式 → 播放
+ * 为什么需要：VAD 在**无人为说话**的自动化环境下无法稳定触发，无法作为回归门禁。
+ * 这里用固定的合成音频走完整条链路（覆盖除麦克风/VAD 阈值调参之外的全部逻辑）
+ * —— 但链路本体收敛到 [ConversationEngine.runSession]（AppEngines 单例，N-2 双实例消除）：
  *
- * 覆盖的是**除麦克风/VAD 阈值调参之外的全部逻辑**。
- * 入口：`--ez convinject true [可选 --es q "问题"]`
+ *   激励合成（瞬态 VITS，勾选①）→ engine.runSession(InjectedPcm, ephemeral=true)
+ *   → [生产引擎内] ASR → LLM 流式 → 句切分 → TTS（跟随生产择档）→ STATIC 播放
+ *
+ *  - ephemeral=true（勾选②）：探针轮次不写 chatLog / 不触发 AppEngines persist，
+ *    不进引擎轮记忆（prompt 上下文空历史，与旧实现「每次空历史」等价）；
+ *  - 日志串兼容：TAG `InjectConv` 与摘要行（== 完整链路完成 == / 输入 / 输出 / 切分 / 首音频）
+ *    原样保留；ASR/LLM/TTS 分段计时改由 [ConvEngine] 产线日志承载（架构收敛的既明变更）；
+ *  - 失败口径：heard 空 / 引擎未就绪 / 生成中断 → false，**无静默回落**（A4 纪律）。
  */
 class InjectedConversation(
     private val context: Context,
@@ -38,168 +36,114 @@ class InjectedConversation(
     private val _state = MutableStateFlow("IDLE")
     val state = _state.asStateFlow()
 
-    /** 复用真实引擎，只把"音频输入"换成文件注入 */
     suspend fun run(question: String = "你好，你叫什么名字"): Boolean = withContext(Dispatchers.IO) {
         val root = ModelPaths.root(context)
-        val asrDir = ModelPaths.asrDir(context)
-        val ttsDir = File(root, "tts/vits-aishell3")
-        val llmDir = File(root, "llm")
         // 音频文件名带上问题的哈希：否则换问题时会复用上一条注入音频，
-            // 表面上"ASR 听了新问题"，其实还是旧音频（实测踩过）。
+        // 表面上"ASR 听了新问题"，其实还是旧音频（实测踩过）。
         val qHash = question.hashCode().toUInt().toString(16)
         val wav = File(root, "inject/q-$qHash.wav")
+        var vits: SherpaVitsTtsEngine? = null
 
         try {
             _state.value = "LOADING"
-            val asr = SherpaAsrEngine().also { it.load(asrDir) }
-            val vits = SherpaVitsTtsEngine()
-            vits.attach(context)
-            vits.load(ttsDir)
-            val effName = Prefs.modelSourceName(context) ?: ModelInstaller.LLM_GGUF
-            val style = ModelInstaller.promptStyleFor(effName)
-            val sel = Prefs.openSelectedModel(context)
-            val llm = LlamaLlmPort(
-                llmDir,
-                nCtx = Prefs.nCtx(context),
-                nThreads = Prefs.nThreads(context),
-                ggufOverride = sel.first,
-                nameHint = effName,
-            ).also { it.ensureLoaded() }
-            sel.second?.invoke()
-            val player = VoicePlayer()
-            val prompt = PetPromptBuilder(style = style, noThink = style == "qwen")
-            // 预热：把 system prompt 的 KV 填好，让**第一轮**也吃到前缀缓存
-            llm.warmUp(prompt)
+            // 0) 单例引擎获取：幂等预载 + 就绪等待（探针独占跳过了 MainActivity 侧预载，这里补齐）
+            val engine = awaitEngine()
+            if (engine.isBusy()) {
+                AppLog.w(TAG, "生产会话进行中（state=${engine.state.value}），注入会话拒绝（无静默回落）")
+                _state.value = "ERROR"
+                return@withContext false
+            }
 
-            // 1) 准备注入音频：不存在就用本机 VTS 合成问题（自举，无需外部音频资产）
-            if (!wav.isFile) {
+            // 1) 激励音频（16k）：q-hash 缓存命中即用；缺失则瞬态 VITS 自举合成（勾选①）。
+            //    VITS aishell3 输出 8k，ASR 要求 16k —— 必须升采样（步长 0.5），
+            //    方向写反会把 CER 从 0.00 打到 0.50（实测踩过，ADR-004）。
+            val pcm: ShortArray = if (wav.isFile) {
+                readWavPcm16(wav)
+            } else {
                 AppLog.i(TAG, "自举注入音频：VTS 合成 [$question]")
-                val raw = vits.synthesize(question, null)
+                val v = SherpaVitsTtsEngine().also {
+                    it.attach(context)
+                    it.load(File(root, "tts/vits-aishell3"))
+                }
+                vits = v
+                val raw = v.synthesize(question, null)
                 if (raw.isEmpty()) {
-                    AppLog.e(TAG, "VITS 合成失败，无法自举注入音频"); asr.close(); vits.close(); llm.release()
+                    AppLog.e(TAG, "VITS 合成失败，无法自举注入音频")
                     return@withContext false
                 }
-                // VITS aishell3 输出 8k，ASR 要求 16k —— 必须升采样（步长 0.5），
-                // 方向写反会把 CER 从 0.00 打到 0.50（实测踩过，ADR-004）
                 val up = resampleUp(raw, SherpaVitsTtsEngine.SAMPLE_RATE, TARGET_SR)
                 wav.parentFile?.mkdirs()
                 wav.writeBytes(wavPcm16(up, TARGET_SR))
                 AppLog.i(TAG, "已生成 ${wav.absolutePath} ${up.size} 采样")
+                // 瞬态释放：激励合成完即收（load→synthesize→release，裁决勾选①）
+                v.close()
+                vits = null
+                up
             }
-            val pcm = readWavPcm16(wav)
             AppLog.i(TAG, "注入音频 ${wav.name}: ${pcm.size} 采样 (${"%.2f".format(pcm.size / TARGET_SR.toDouble())}s)")
 
-            // 2) ASR
-            _state.value = "ASR"
+            // 2) 计数 sink：事件从单例引擎会话路由（SessionSink 抑制生产回调 → 不落盘/不惊动桌宠）
+            _state.value = "SESSION"
             val t0 = System.currentTimeMillis()
-            asr.accept(pcm)
-            val heard = asr.finish().trim()
-            val asrMs = System.currentTimeMillis() - t0
-            AppLog.i(TAG, "ASR ${asrMs}ms → [$heard]")
-            if (heard.isEmpty()) {
-                _state.value = "ERROR"; asr.close(); vits.close(); llm.release(); return@withContext false
-            }
-
-            // 3) LLM 流式 + 句级切分
-            _state.value = "LLM"
-            val history = ArrayDeque<Turn>()
-            val p = prompt.build(heard, history.toList())
-            val sentences = Channel<String>(Channel.BUFFERED)
-            val answer = StringBuilder()
-
-            // 4) TTS 句级流水线（与 LLM 生成重叠，F-11）
-            val ttsT0 = System.currentTimeMillis()
+            var heard = ""
+            var answer = ""
             var firstAudioMs = 0L
-            var synthTotalMs = 0L        // 纯合成耗时（不含等待播放）
-            var playedSamples = 0L
-            val sentenceCount = java.util.concurrent.atomic.AtomicInteger(0)
-            val synthJob = CoroutineScope(Dispatchers.IO).launch {
-                for (s in sentences) {
-                    if (s.isBlank()) continue
-                    sentenceCount.incrementAndGet()
-                    val chunks = ArrayList<ShortArray>(8)
-                    var sr = SherpaVitsTtsEngine.SAMPLE_RATE
-                    val st = System.currentTimeMillis()
-                    val stream = StreamingSynthesizer(vits.raw()!!).synthesize(s, 0, 1.0f,
-                        onFirstChunk = { c, r ->
-                            sr = r
-                            chunks.add(toShort(c))
-                            if (firstAudioMs == 0L) firstAudioMs = System.currentTimeMillis() - ttsT0
-                        },
-                        onChunk = { c, _ -> chunks.add(toShort(c)) },
-                    )
-                    val synthMs = System.currentTimeMillis() - st
-                    synthTotalMs += synthMs
-                    val merged = merge(chunks, stream)
-                    // 升采样到 16k（避开 OnePlus 8k DIRECT 路由，见 PcmResample）
-                    val upSr = if (sr <= 16000) 16000 else sr
-                    val up = com.naoacrtoc.core.util.PcmResample.linearShort(merged, sr, upSr)
-                    playedSamples += merged.size
-                    player.play(up, upSr)
-                    AppLog.i(
-                        TAG,
-                        "  ▸ 第${sentenceCount.get()}句 合成 ${synthMs}ms 音频 ${"%.2f".format(merged.size / sr.toDouble())}s " +
-                            "首块到达 t=${firstAudioMs}ms  [${s.take(20)}]",
-                    )
-                    // 播放是串行的：等播完再放下一句，避免叠音
-                    kotlinx.coroutines.delay(merged.size * 1000L / sr)
+            var chunkSamples = 0L
+            var sents = 0
+            val sink = object : SessionSink {
+                override fun onHeard(text: String) { heard = text }
+                override fun onSentence(text: String) { sents++ }
+                override fun onTtsChunk(pcmChunk: ShortArray, sampleRate: Int) {
+                    if (firstAudioMs == 0L) firstAudioMs = System.currentTimeMillis() - t0
+                    chunkSamples += pcmChunk.size
                 }
+                override fun onAnswer(text: String) { answer = text }
+            }
+            engine.runSession(
+                injected = InjectedSource.InjectedPcm(pcm, TARGET_SR),
+                ephemeral = true,
+                sink = sink,
+            )
+            if (heard.isEmpty()) {
+                AppLog.w(TAG, "注入 ASR 空结果（激励音频未被识别）")
+                _state.value = "ERROR"
+                return@withContext false
             }
 
-            val t1 = System.currentTimeMillis()
-            val splitter = SentenceSplitter()
-            val out = llm.chat(heard, history.toList(), p).collect { token ->
-                answer.append(token)
-                splitter.push(token)?.let { sentences.trySend(it) }
-            }
-            val genMs = System.currentTimeMillis() - t1
-            splitter.finish()?.let { sentences.trySend(it) }
-            sentences.close()
-            synthJob.join()
-            val ttsMs = System.currentTimeMillis() - ttsT0
-
+            // 3) 摘要日志（日志串兼容）
+            _state.value = "DONE"
             AppLog.i(TAG, "== 完整链路完成 ==")
             AppLog.i(TAG, "输入: [$heard]")
-            AppLog.i(TAG, "输出: [$out]")
-            AppLog.i(
-                TAG,
-                "切分: ${sentenceCount.get()} 句 | 音频总长 ${"%.2f".format(playedSamples / SherpaVitsTtsEngine.SAMPLE_RATE.toDouble())}s",
-            )
-            AppLog.i(TAG, "耗时: ASR ${asrMs}ms | LLM ${genMs}ms | TTS合成 ${synthTotalMs}ms | 首音频 ${firstAudioMs}ms")
-            val serialMs = asrMs + genMs + synthTotalMs
-            AppLog.i(
-                TAG,
-                "**端到端 ${asrMs + genMs + synthTotalMs}ms（ASR+LLM+TTS）" +
-                    " vs 串行 ${serialMs}ms；流水线重叠省下 ${maxOf(0, genMs + synthTotalMs - maxOf(genMs, synthTotalMs))}ms**",
-            )
-
-            _state.value = "DONE"
-            asr.close(); vits.close(); llm.release()
-            true
+            AppLog.i(TAG, "输出: [$answer]")
+            AppLog.i(TAG, "切分: $sents 句 | 音频总长 ${"%.2f".format(chunkSamples / TARGET_SR.toDouble())}s")
+            AppLog.i(TAG, "耗时: 总 ${System.currentTimeMillis() - t0}ms | 首音频 ${firstAudioMs}ms（分段见 [ConvEngine]）")
+            answer.isNotBlank()
         } catch (e: Throwable) {
             AppLog.e(TAG, "FAIL ${e::class.java.simpleName}: ${e.message}")
             _state.value = "ERROR"
             false
+        } finally {
+            runCatching { vits?.close() }   // 兜底释放瞬态激励合成器（正常路径已 close）
         }
     }
 
-    /** 合并流式分块（忽略块间细微边界差异） */
-    private fun merge(chunks: List<ShortArray>, full: ShortArray): ShortArray {
-        if (chunks.isEmpty()) return full
-        val total = chunks.sumOf { it.size }
-        val out = ShortArray(total)
-        var off = 0
-        for (c in chunks) { c.copyInto(out, off); off += c.size }
-        return if (total > 0) out else full
-    }
-
-    private fun toShort(f: FloatArray): ShortArray {
-        var peak = 0f
-        for (v in f) { val a = kotlin.math.abs(v); if (a > peak) peak = a }
-        val gain = if (peak > 0f) 0.95f / peak else 1f
-        return ShortArray(f.size) {
-            (f[it] * gain * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+    /**
+     * 单例引擎等待：幂等预载（engine 已活则为 no-op）+ 就绪轮询。
+     * 纪律（A4）：**无静默回落**——预载失败/超时直接抛错登上 wrapper FAIL，绝不自建第二套引擎。
+     */
+    private suspend fun awaitEngine(timeoutMs: Long = 120_000): ConversationEngine {
+        AppEngines.engine()?.let { return it }
+        AppEngines.startPreload(context)
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            AppEngines.engine()?.let { return it }
+            // 预载已退出且引擎仍空 → 失败（配合 AppEngines「预加载失败」日志）
+            if (!AppEngines.preloadActive() &&
+                AppEngines.pipeline.value != com.naoacrtoc.core.pipeline.PetState.LOADING
+            ) break
+            delay(200)
         }
+        error("AppEngines 单例未就绪（等待超时 ${timeoutMs}ms）")
     }
 
     /**
