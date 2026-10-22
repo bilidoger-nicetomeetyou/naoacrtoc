@@ -606,3 +606,11 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   （6642ms·225tok + 62ms 完全命中）/Fatal 0/inconsistent 0/进程存活；批线性 4.98x≈5.0x 纯线性；
 #   A6 revert 试 BUILD PASS dirty=0；A7 白名单零触红线
 # - 状态：r6 交付待 ARCH 确认置 DELIVERED；r8（方案 b 仅文档）随后；激励更换独立卡候选维持
+
+# ---- 会话 Q8 · r6 DELIVERED + r8 白名单校准（等 ARCH 置 DELIVERED，QTTS 系列收口） ----
+# - r6 置 DELIVERED（裁决 2026-10-22 十二：根因确认/5867d6c+2271e5a/装机验收/A6/A7 全过）
+# - r8（方案 b）：AGENTS §4 白名单校准——gates 任务只在纸面（实测 :app:tasks 0 命中）→
+#   白名单去该行 + 门禁承载注记（探针留证 + 构建级留证 → 05-risk-and-gates.md）+ 禁止 #7
+#   改「跳过门禁实测记录」并带已退役注记；实况对照 6 条全对齐；AGENTS diff 仅 §4（+7/−3）
+# - 登记改动仅文档；激励更换候选提议卡号 D-QTTS-r9（等 ARCH 批）
+# - 状态：r8 交付待 ARCH 确认置 DELIVERED；r0-r8 QTTS 系列按当前裁决收口

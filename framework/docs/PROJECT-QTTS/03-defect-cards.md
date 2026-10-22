@@ -1288,3 +1288,36 @@ overBase 增量（zh#2 1.868→26606、warm U2 1.777→23061、fresh 长答 3.87
 
 **状态：r6 交付待 ARCH 确认置 DELIVERED；r8（gates 任务缺失+§4 白名单脱节，方案 b 仅文档）
 排本文档债之后**。
+
+---
+
+### D-QTTS-r8（AGENTS §4 白名单校准 · gates 任务脱节 · 方案 b 仅文档 · 裁决 2026-10-22 十三 二 批）
+
+**范围红线**：仅 AGENTS §4 与必要登记注记；不触生产码/探针码/构建脚本/DEBUG 门控/release 探针/
+依赖/minify/proguard//sdcard；不夹带 r6/r7。
+
+**问题（r6 裁决登记）**：① `gates` Gradle 任务不存在——AGENTS §4 白名单列 `./gradlew gates`
+而 `:app:tasks` 全表 **0 命中**（r8 实测 grep -c=0）；② 白名单与 build 实况脱节项需校准。
+
+**实况对照取证（r9 交付前置，2026-10-22 实测）**：tools/bootstrap.sh（3.6KB）✓ 存在；
+tools/fetch-models.sh（3.4KB）✓ 存在；`./gradlew :app:assembleDebug` ✓（r7/r6 各 commit
+构建实测轮次过）；`./gradlew :app:assembleRelease` ✓（r5-b clean+assembleRelease PASS 57s）；
+`./gradlew :app:lintVitalRelease` ✓（:app:tasks 列表实命中）；`./gradlew gates` ✗（0 命中）。
+
+**改写内容（AGENTS.md §4，+7/−3）**：
+- 白名单去 `./gradlew gates` 行、标题加「r8 校准：仓库实况存在的任务/脚本」；
+- 新增「门禁承载」注记：门禁不由 Gradle 任务执行，现役 = 探针留证（PetLoop PETLOOP_DONE
+  G-10 族/DebugIntents 探针/selftest）+ 构建级留证（A6/A7）→ 记入任务卡 `05-risk-and-gates.md`
+  （原「gates」行带已退役注记）；
+- 禁止 #7 改「跳过门禁实测记录（探针留证 + 05-risk-and-gates.md）直接宣称完成」，原因列
+  「gates Gradle 任务不存在（r8 校准，已退役表述）——不得以『跑过 gates』为由宣称」。
+
+**验收（裁决十三 二-5）**：
+- AGENTS.md 内 `./gradlew gates` 命令行残留 **0**；语义引用仅 2 处（L65 注记/L80 原因列）
+  且均带「已退役」字样 ✓；
+- 白名单↔实况对照表如上（6 条全对齐，无虚构构建面、无新增任务 ✓）；
+- 其余 AGENTS 条款零触（diff 仅 §4 区段 ✓）；
+- 探针激励更换独立卡候选候选号**提议：D-QTTS-r9**（petloop loop.wav 更换 + marker 兼容验证，
+  等 ARCH 批）。
+
+**状态：r8 交付待 ARCH 确认置 DELIVERED；r0-r8 按 2026-10-22 十三 三-3 裁决收口**。

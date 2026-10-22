@@ -56,12 +56,16 @@ Agent 接到任务时：**先读本文件 → 再读自己的角色文件 → �
 bash tools/bootstrap.sh            # SDK 组件 + vendor llama.cpp
 bash tools/fetch-models.sh all     # 模型资产
 
-# 构建
+# 构建（r8 校准：以下为仓库实况存在的任务/脚本）
 ./gradlew :app:assembleDebug
 ./gradlew :app:assembleRelease
 ./gradlew :app:lintVitalRelease
-./gradlew gates                    # 执行门禁断言
 ```
+
+**门禁承载（r8 校准，原「`./gradlew gates`」注记：该任务从未注册，已退役表述）**
+门禁断言不由 Gradle 任务执行；现役承载 = **探针留证**（PetLoop `PETLOOP_DONE` G-10 族、
+DebugIntents 各探针、selftest）+ **构建级留证**（A6 revert 试 / A7 白名单）→ 实测数据记入
+任务卡 `05-risk-and-gates.md`（实测断言数 / 通过数 / 注入自检捕获数），见 §3 门禁语法。
 
 **禁止事项（违反即门禁 G-00-001 失败）**
 
@@ -73,7 +77,7 @@ bash tools/fetch-models.sh all     # 模型资产
 | 4 | 引入系统 `TextToSpeech` / `SpeechRecognizer` | 违反冻结面 F-02 |
 | 5 | 把 HuggingFace 写进构建期依赖 | 本机不可达，见 ADR-005 |
 | 6 | 提交 `models/`、`*.gguf`、`*.onnx` 到 Git | 体积与许可 |
-| 7 | 跳过 `gates` 直接宣称完成 | 门禁是交付前提 |
+| 7 | 跳过门禁实测记录（探针留证 + `05-risk-and-gates.md`）直接宣称完成 | 门禁是交付前提；`gates` Gradle 任务不存在（r8 校准，已退役表述）——不得以「跑过 gates」为由宣称 |
 
 ---
 
