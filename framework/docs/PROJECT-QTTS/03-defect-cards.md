@@ -1008,3 +1008,43 @@ kv 内该位仍存上轮同位 token，Y=X+1 约束被拒；删含末位后 last
 - A7 白名单：单文件 jni.cpp；vendored（third_party/llama.cpp）零触。
 - A6 revert 试算：`revert --no-commit eef3ac2` → `:llamacpp:assembleDebug --rerun-tasks`
   （native 重编）BUILD SUCCESSFUL 4s → abort 零残留。
+
+**R2 实施与验证记录（代码 commit `e6f89ad`，4 文件 +82；裁决 2026-10-22 步2 DELIVERED 后批）**：
+
+**实现**：`nativeKvTrimToPrefix(handle, keepPos)`（jni.cpp：`seq_rm(mem,0,keep,-1)`，keep≤0 全清）→
+`LlamaBridge.kvTrimToPrefix(keepPos)`（线程契约同 prefill）→ `LlamaLlmPort.kvTrimToPrefix()`
+（suspend+withContext(IO)；persona 保留线=warmUp 成功后 `tokenCount(build("", empty))` 实计=**70**）→
+`ConversationEngine.runSessionLocked` finally `runCatching`（探针/生产会话一致清理）+双行日志。
+
+**两处缺陷自捕与根治**（实施过程实测）：
+1. **主线程拦截**（15:55 v1）：`runSessionLocked` 与 finally 跑主线程（sink 回调同线），
+   `bridge.require(offMainThread)` 挂 → `KV 清理失败（不阻塞收尾）`，trim 未生效且 warm 轮
+   仍完全命中。修：`kvTrimToPrefix` 改 suspend+withContext(Dispatchers.IO)（bridge 契约不动）。
+2. **token 层与 KV tail 脱钩**（15:59 v2）：trim(keep=70) 之后同 prompt 二连，token 比较
+   reuse=n2=76 触发完全命中分支，R1 重建 decode 引用被 trim 清掉的 [70..76) →
+   `prefill 失败 err=4`（PETLOOP 2/2 空）。修：nativePrefill 复用长度钳到 KV 真实 tail
+   （`seq_pos_max+1`，空=-1→0）——缺口交 partial 路径按位置连续（Y=X+1）补写，正确性闭合。
+
+**验证（v3，装机 16:05-16:08）**：
+- **fresh**：warmUp 2315ms 后探针 prefill `共 76 tok，新算 11（复用前缀 65）`、299ms∈[221,479]；
+  会话结束 `KV trim ok keep=70` + `[ConvEngine] 会话结束 KV 清理：仅保留 persona 前缀`；
+  7/7（RTF 5.39、firstAudio 12400≤25000）。
+- **warm**（同进程二发）：`共 76 tok，本次新算 6（复用前缀 70）`——**「完全命中」不再出现
+  （R2 预期变化，非回归）**；prefill **191ms**（R1 后带 69-88ms 上跳 +109ms，04 带 [221,479] 内、
+  与 fresh 299 同域——**不显著**；每轮 trim 双行；7/7（RTF 5.33、firstAudio **9914**≤22000，
+  R1 后 9788-9878 → +~0.1s=预期 prefill 增量、带内）。
+- **kvprobe 对照**（不走 runSession、R2 不触发）：reuse 124→164 递增、prefill 1275→672 递减，
+  曲线同历史形态 ✓。
+- **真实多轮（heard 变化）**：cold petsay「hello pet」（生产会话）→ 生成 34 字、trim keep=70
+  （生产路径一致清理）；同进程 runtime petloop → 麦克风 heard「男孩如大闪闹农村」≠上轮 →
+  partial `复用前缀 65`、prefill 412ms∈[221,479]、**无 inconsistent sequence positions**
+  （0 次）、PETLOOP_DONE 7/7（RTF 5.34、firstAudio 10684）。
+- **A5 对照 04 §7**：prefill fresh 299/warm 191/多轮 412 全带内；gen 591-860ms；RTF 5.33-5.39
+  （与 R1 后 5.32-5.37 同带）；firstAudio fresh 12400/warm 9914→预判带内确认；006a 无 >6.0。
+- **A7 边界**：4 文件=jni.cpp+LlamaBridge.kt（llamacpp module）+LlamaLlmPort.kt+
+  ConversationEngine.kt；**vendored 零触**；**探针 PetLoop.kt 零触**（006 断言区）、探针采样/KV
+  探针逻辑零触、DEBUG 门控零触、release 探针零触、无新依赖、minify/proguard//sdcard 零触。
+- **A6 revert 试（严格）**：见下（commit 后执行）。
+- **「完全命中」分支现状**：R2 后 runSession 会话结束 KV 恒 persona-only → 同 prompt 二连不再
+  完全命中（partial 复用 70 补 6）；完全命中仅剩「warmUp 后同 prompt prefill」场景——R1 修复
+  保留作为防线（不回滚，独立正确性路径）。
