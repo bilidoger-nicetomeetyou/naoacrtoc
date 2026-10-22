@@ -307,7 +307,13 @@ Java_com_naoacrtoc_llamacpp_LlamaBridge_nativePrefill(
     // 所以这里仍然要 decode 最后一个 token（重建 logits），
     // 只是不需要重算前面的部分。
     if ((int) reuse == n2 && n2 > 0) {
-        llama_memory_seq_rm(llama_get_memory(s->ctx), 0, (llama_pos) n2, -1);
+        // KV-SEQ-01（r2 步2 warm 二连同 prompt 实测）：清理必须**包含最后一个
+        // prompt 位置**。下面的重建 decode 把 tokens[n2-1] 放回 pos = n2-1，
+        // 而 KV 里该位置仍存有上一轮 prefill 写入的同位 token——llama.cpp
+        // 要求位置连续（Y = X + 1），实测 X=75 / Y=75 → decode ret=-1 →
+        // prefill err=4 → 会话崩溃（warm 轮 100% 复现，14:24/14:28 两轮）。
+        // rm 从 n2-1 起（含末位）：既清生成段，也让出末 prompt 位给重建 decode。
+        llama_memory_seq_rm(llama_get_memory(s->ctx), 0, (llama_pos) n2 - 1, -1);
         llama_batch lb = llama_batch_init(1, 0, 1);
         batch_add(lb, tokens[n2 - 1], n2 - 1, 0, true);
         const int rc = llama_decode(s->ctx, lb);
