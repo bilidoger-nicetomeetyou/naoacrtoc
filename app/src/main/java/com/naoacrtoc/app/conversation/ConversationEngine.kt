@@ -563,11 +563,25 @@ class ConversationEngine(
             // 每句合成结果按序收集：回放 = 整段拼接（R-UI-7 语音同步）
             val turnAudio = ArrayList<Pair<ShortArray, Int>>(16)
 
+            // r7 输出语言判定（D-QTTS-r7）：text 此刻已终值——
+            // 文字=原始 string 首部 / 语音=ASR finish() 最终文本首部（中间结果不参与）；
+            // 首部 10 code point → zh/en，无可判回退 lastDialogLanguage，最终兜底 "en"。
+            // ephemeral 探针同样注入 marker（探针验收语料走本路径），但**不**回写回退态。
+            val turnLang = detectInputLanguage(text, AppEngines.lastDialogLanguage)
+            AppLog.i(TAG, "turnLang=$turnLang (lastDialog=${AppEngines.lastDialogLanguage})")
+            // r7 per-turn TTS 音色（裁决二-5）：turn 内所有句子固定 sid——
+            // zh→Kokoro 中文女声(47)、en→Kokoro 英文女声(0)；整轮恒定（句内混字符不再翻转）
+            val turnSid = when (turnLang) {
+                PetPromptBuilder.LANG_ZH -> SherpaKokoroTtsEngine.DEFAULT_ZH_SID
+                PetPromptBuilder.LANG_EN -> SherpaKokoroTtsEngine.DEFAULT_EN_SID
+                else -> null
+            }
+
             val synthJob = scope.launch {
                 for (sentence in sentences) {
                     if (sentence.isBlank()) continue
                     sinkNow?.onSentence(sentence)
-                    synthesizeAndPlay(ttsEngine, rawTts, sentence, sinkNow)?.let { turnAudio.add(it) }
+                    synthesizeAndPlay(ttsEngine, rawTts, sentence, sinkNow, turnSid)?.let { turnAudio.add(it) }
                 }
             }
 
@@ -575,12 +589,6 @@ class ConversationEngine(
             // ephemeral（探针，勾选②）：局部丢弃式 history——prompt 上下文为空，
             // 不挂引擎轮记忆，对齐原 InjectConv/PetLoop 每问空历史语义
             val hist: List<Turn> = if (ephemeral) emptyList() else history.toList()
-            // r7 输出语言判定（D-QTTS-r7）：text 此刻已终值——
-            // 文字=原始 string 首部 / 语音=ASR finish() 最终文本首部（中间结果不参与）；
-            // 首部 10 code point → zh/en，无可判回退 lastDialogLanguage，最终兜底 "en"。
-            // ephemeral 探针同样注入 marker（探针验收语料走本路径），但**不**回写回退态。
-            val turnLang = detectInputLanguage(text, AppEngines.lastDialogLanguage)
-            AppLog.i(TAG, "turnLang=$turnLang (lastDialog=${AppEngines.lastDialogLanguage})")
             val p = prompt.build(text, hist, turnLang)
             // LlamaBridge 的 token 回调非挂起 → 这里用收集式，逐句处理
             val answer = llmPort.chat(text, hist, p).collect { token ->
@@ -680,6 +688,7 @@ class ConversationEngine(
         raw: com.k2fsa.sherpa.onnx.OfflineTts?,
         sentence: String,
         sink: SessionSink?,
+        turnSid: Int? = null,
     ): Pair<ShortArray, Int>? = withContext(Dispatchers.IO) {
         setState(PetState.SPEAKING)
         // 播放前申请音频焦点
@@ -713,7 +722,11 @@ class ConversationEngine(
                 player.stop()
                 merged to outSr
             } else {
-                val pcm = engine.synthesize(sentence, null)
+                // r7 per-turn sid（D-QTTS-r7 §2 裁决二-5）：turnLang 驱动整轮固定音色，
+                // 仅 Kokoro 现役时注入——数字 voiceId 在 Kokoro.resolveSid 直通；
+                // 其它引擎（VITS 单声 sid=0）传 null 走原句级路由，**择档结构零变化**。
+                val sidHint = if (engine is SherpaKokoroTtsEngine) turnSid else null
+                val pcm = engine.synthesize(sentence, sidHint?.toString())
                 val rawSr = sampleRateOf(engine)
                 val outSr = if (rawSr <= 16000) 16000 else rawSr
                 val up = com.naoacrtoc.core.util.PcmResample.linearShort(pcm, rawSr, outSr)
