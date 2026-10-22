@@ -60,15 +60,23 @@ object PetLoop {
      *  - **006a（主判据）**：首句合成效率 RTF = synthesizeMs / audioSec ≤ 6.0，
      *    fresh/warm **同线**；测量窗 = 首句 onSentence（合成开始）→ 首块 onTtsChunk
      *    （STATIC 全句合成完成），不含 prefill/生成/ASR，与回答长度解耦；
-     *  - **006b（熔断）**：firstAudio wall-clock 上限——fresh（本进程首次 tap 前快照）
-     *    ≤ 25000ms（覆盖 12 字正常回答 17–20s 带）；warm（同进程二轮起）≤ 22000ms
-     *    （12 字 warm ≈18–19s 带内；紧线会误杀正常长回答）；
-     *  - **006c（记录）**：全部测量量入 `PETLOOP 006c:` 结构化行（不断言）。
+     *  - **006b（熔断，audioSec 归一化——裁决 2026-10-22 十-2）**：
+     *    cap = 基线 + max(0, audioSec − 1.6) × RTF_LIMIT×1000，
+     *    基线 fresh=25000 / warm=22000 固定秒数不变（短音频域不弱化）；
+     *    增量按 [RTF_LIMIT]（006a 同值上限）折算而**非 synthMs 实测值**——
+     *    合成实跑慢于 RTF 带时超出部分仍熔断（不被自测值豁免），防卡死语义保留；
+     *    固定秒数在长音频域语义失效的修正案例：r7 marker 改写采样轨迹致同激励
+     *    回答 6→15 字（audioSec 3.87/RTF 5.49 与 006a 同带），firstAudio 25.5s
+     *    越固定 25s 线——006a PASS 而 006b 误杀，与 006a 短音频域 O1 对等修正；
+     *  - **006c（记录）**：全部测量量入 `PETLOOP 006c:` 结构化行（不断言），附
+     *    `firstAudioCap=` 列供 006b 断言证据对照。
      */
     private val procSynthWarm = java.util.concurrent.atomic.AtomicBoolean(false)
     private const val FIRST_AUDIO_BUDGET_FRESH_MS = 25000L
     private const val FIRST_AUDIO_BUDGET_WARM_MS = 22000L
     private const val RTF_LIMIT = 6.0
+    /** 006b 归一化基线（秒）：R1/R2 签线带 firstSent≈6-8 字音频时长（1.642-1.646s 实测带） */
+    private const val BASELINE_AUDIO_SEC = 1.6
 
     /**
      * @param wavName 消费哪个音频（null = 用 TTS 自举）
@@ -146,7 +154,6 @@ object PetLoop {
             // 双线口径：fresh 判定必须在探针自身首次 tap 置位**之前**快照，
             // 否则首轮会把 self 置位误读为 warm（复现原 7000 线 FAIL）
             val freshFirstProbe = !procSynthWarm.get()
-            val audioBudgetMs = if (freshFirstProbe) FIRST_AUDIO_BUDGET_FRESH_MS else FIRST_AUDIO_BUDGET_WARM_MS
 
             // G-10-002..006 全由 sink 计数承载；分段计时由 [ConvEngine] 日志承载
             val sink = object : SessionSink {
@@ -208,7 +215,7 @@ object PetLoop {
             if (playedBytes == 0) {
                 Log.e(TAG, "零音频输出：LLM=[${answer.take(30)}] 句子数=$sentenceCount")
             }
-            Log.i(TAG, "PETLOOP 首音频线: ${audioBudgetMs}ms（fresh=$freshFirstProbe，006b 熔断）")
+            Log.i(TAG, "PETLOOP 首音频线: 观测中 fresh=$freshFirstProbe（006b 熔断=基线+audioSec 归一，断言处出 cap）")
             // 006a：首句合成效率 RTF = synthMs / audioSec（窗=onSentence→首 tap，
             // 不含 prefill/gen/ASR；fresh/warm 同线；无效窗（无 tap/无首句）记 FAIL+0 值）
             val synthMs = (firstChunkAtMs - firstSentenceAtMs).coerceAtLeast(0L)
@@ -226,15 +233,21 @@ object PetLoop {
                     "G-10-006a = N/A（audioSec=${"%.3f".format(audioSec)}<1.0 短音频域记录不断言；RTF ${"%.2f".format(rtf)} 入 006c）",
                 )
             }
-            // 006b：firstAudio 熔断（fresh≤25s / warm≤22s；防卡死非性能主判据）
+            // 006b：firstAudio 熔断（audioSec 归一化 cap；基线固定秒数/增量按 RTF 上限折算，
+            // audioSec/synthMs 此时已由首块 tap 算出——006b 与 006a 同点断言）
+            val audioBudgetMs = (
+                if (freshFirstProbe) FIRST_AUDIO_BUDGET_FRESH_MS
+                else FIRST_AUDIO_BUDGET_WARM_MS
+            ) + ((audioSec - BASELINE_AUDIO_SEC).coerceAtLeast(0.0) * RTF_LIMIT * 1000.0).toLong()
             gates["G-10-006b"] = firstAudioMs in 1..audioBudgetMs
-            // 006c：结构化记录（不断言；prefill/genMs 由 [ConvEngine]/[LlamaPort] 产线行承载）
+            // 006c：结构化记录（不断言；prefill/genMs 由 [ConvEngine]/[LlamaPort] 产线行承载；
+            // firstAudioCap 列为 006b 断言证据对照）
             Log.i(
                 TAG,
                 "PETLOOP 006c: fresh=$freshFirstProbe asrMs=$asrMs answerLen=${answer.length} " +
                     "firstSentLen=$firstSentenceLen audioSec=${"%.3f".format(audioSec)} synthMs=${synthMs}ms " +
-                    "RTF=${"%.2f".format(rtf)} firstAudio=${firstAudioMs}ms bytes=$playedBytes " +
-                    "sentences=$sentenceCount heard=[$heard]",
+                    "RTF=${"%.2f".format(rtf)} firstAudio=${firstAudioMs}ms firstAudioCap=${audioBudgetMs}ms " +
+                    "bytes=$playedBytes sentences=$sentenceCount heard=[$heard]",
             )
 
             Log.i(TAG, "PETLOOP 回答: [$answer]")

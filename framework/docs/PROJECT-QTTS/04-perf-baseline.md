@@ -175,3 +175,26 @@ r4「第 2 轮起 ok=false」在 Qwen3 资产上消除终证（03 卡 r5-c §2�
   006a=N/A 记录不断言（不计 FAIL/不进 DONE 计数），006c 照常记录 audioSec/RTF，
   避免误杀正常短句。批量终值表述：9 轮有效 = 8 轮 7/7 + 1 轮 6 断言 PASS + 006a N/A
   （等价口径：006b 及其余断言 100% PASS；006a 在 audioSec≥1.0 域 100% PASS）。
+
+- **长音频域语义修正（006b 归一化，裁决 2026-10-22 十-2）**：`audioSec` 远超签线基线
+  （≈1.6s）时 firstAudio 固定秒数被正常长回答击穿——r7 marker 实测案例：同激励回答
+  6→15 字，audioSec 3.87、synthMs 21.3s、RTF 5.49–5.52 **仍在 006a 带内**（合成未慢，
+  worktree A/B 钉因果：pre-r7 同激励 6 字/audioSec 1.642/RTF 5.40/firstAudio 12414），
+  firstAudio 25.2–25.6s 越固定 25s 线——**006a PASS 而 006b 误杀**，为 O1 的镜像问题
+  （宏观指标随音频长度非线性）。修正公式（两线同构、不同基线）：
+
+  ```
+  cap = BASE + max(0, audioSec − 1.6) × RTF_LIMIT × 1000
+  BASE: fresh=25000 / warm=22000（固定秒数不动，短音频域线值不弱化）
+  ```
+
+  - **006a 是主判据、006b 是熔断**：合成效率回归由 006a（RTF≤6.0）把关；
+    006b 只防「墙钟卡死/无输出假死」与远超 RTF 带的极端合成（增量项按 RTF_LIMIT
+    折算而**非 synthMs 实测值**——合成实跑 3× 慢时，006a 判 FAIL 且 006b cap 不随
+    实测 synthMs 自我豁免，超出部分仍熔断）；
+  - 短音频域（audioSec≤1.6s）cap=BASE 恰等基线——线值不弱化；R2 罗盘轮
+    （audioSec 1.642）cap=25252，firstAudio 12414 照常 PASS；
+  - 裁决验证轮：r7 长答轮（audioSec 3.87）cap=38614、firstAudio 25592 → PASS；
+    合成卡死轮（RTF 3×≈16）firstAudio≈68s → FAIL；
+  - 断言证据：006c 行追加 `firstAudioCap=` 列（不断言，仅对照）；
+  - 原固定线注记保留为历史口径（本 bullet 取代其断言语义，勘误口径 2026-10-22）。
