@@ -631,3 +631,17 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   实施卡另批——03 卡 r9 节 DRAFT→APPROVED（五勾选+前置约束 7 项写入）
 # - 零落码确认：不生成/替换 loop.wav、不写 fetch-inject.sh、不改探针/生产码/资产
 # - 状态：r9 设计 APPROVED；实施卡待 ARCH 批；r0-r8 收口状态不变
+
+# ---- 会话 Q11 · r9 实施+事故登记+验收（等 ARCH 置 DELIVERED，QTTS r0-r9 收口） ----
+# - 实施 3 commit：efc563e（fetch-inject.sh 产链）→ 0909c99（事故加固：backup 真实 exit 链
+#   禁 exec-out fail-open + swap fail-fast 前置[bak 存在且=替换前 loop.wav]）
+# - canonical：Kokoro sid=47「你好呀小猫」16k mono 16bit 51,114B/25,535 样本/1.596s/
+#   sha256=f37f8b21…（配方级可重算；逐位非确定登记）；设备现值=canonical（裁决目标态）
+# - 事故（裁决十八选 a 登记）：backup 判定 fail-open 假阳性→backup 未执行→实施者未停机
+#   继续swap→旧激励 67,336B 不可逆丢失；严禁伪造 bak（不存在状态已登记）；保险显式降级
+#   「rollback+单 revert」→「单 revert（仅脚本面）」；停机纪律新增
+# - 006a N/A 已知限制（audioSec 0.83-0.86<1.0 短音频域，RTF 5.57-5.78 由 006c 承载；r10 候选）
+# - 验收矩阵全绿：fresh×3（F1-F3 6/6）+ warm×1（W1 6/6 cap 22000 warm 基线 fresh=false）+
+#   forced en/mix（FE/FM 6/6 en/sid=0）+ 听写 6/6 同形「你好弱小猫」+ inconsistent/err4/Fatal 全 0 +
+#   A6 revert 试 PASS（0909c99 dirty=0）+ A7 白名单（仅脚本+docs）
+# - 状态：r9 实施+验收完成待 ARCH 置 DELIVERED → QTTS r0-r9 收口

@@ -46,6 +46,7 @@ naoacrtoc/
 ├── tools/                          # 免 sudo 工具链
 │   ├── bootstrap.sh                # SDK 组件 + vendored 源码
 │   ├── fetch-models.sh             # 多源分层拉取
+│   ├── fetch-inject.sh             # r9 探针激励产链（Kokoro sid=47 生成/校验/push/备份/替换/回滚）
 │   ├── fetch.sh                    # 并发 + 续传下载器
 │   ├── fetch-retry.sh              # 退避重试包装
 │   ├── gradlew.sh                  # 本地 gradle 引导
@@ -79,8 +80,25 @@ naoacrtoc/
 | `third_party/kleidiai` | `tools/bootstrap.sh`（gh-proxy） | MD5 == `45e110675d93f99f82c23a1afcca76bc` |
 | `third_party/sherpa` | `tools/fetch-models.sh runtime` | 版本 == `1.13.8` |
 | `models/**` | `tools/fetch-models.sh` | `.done` 标记 + SHA-256 |
+| `inject/**`（设备侧 `<internal>/files/models/inject/`） | `tools/fetch-inject.sh`（r9 起） | 装机实例 sha256 自证；canonical sha 见下「探针激励登记块」 |
 
 **禁止手工修改上述任何目录**（AGENTS.md §4 禁止事项 #2）。
+
+## 探针激励登记块（r9，2026-10-22）
+
+设备侧 `files/models/inject/`（ModelPaths root=internal，不入 Git）：
+
+| 文件 | 状态 | 规格 | 来源 |
+|---|---|---|---|
+| `loop.wav` | **canonical 现役**（petloop 默认激励） | 16kHz mono 16-bit · 51,114B · 25,535 采样（1.596s） | `tools/fetch-inject.sh`（Kokoro `model.int8.onnx` · sid=47 · speed=1.0 · 文本 A1「你好呀小猫」· 峰值归一化 0.95 → 线性重采样 16k） |
+| `loop.wav.bak` | **不存在**（r9 实施事故丢失，不伪造） | — | — |
+| `loop-next.wav` | canonical 同体副本（双端 sha lockstep 留证） | 同上 | 同上 |
+| `probe_zh/mix/en.wav` | r5 时代存量（不在 r9 变更面） | — | 人工放置 |
+
+canonical sha256（装机实例自证，PC 侧重算时长域稳定但**非逐位确定**——ONNX 运行时特性）：
+`f37f8b217bfc97e79ae649be34bc416e088242e5ad6b19b4fe1f73270e195f9f`
+配方级可重算；逐位以装机实例为准（push/swap 双端 sha lockstep 校验）。
+事故与保险降级详见 `framework/docs/PROJECT-QTTS/03-defect-cards.md` r9 事故登记段。
 
 ## 引擎与探针登记册（2026-10-21 增量，来源 PROJECT-QTTS 冗余分析）
 

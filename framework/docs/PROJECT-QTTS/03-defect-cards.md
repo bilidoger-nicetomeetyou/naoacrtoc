@@ -1433,3 +1433,68 @@ sdcard；r6/r7/r8 不夹带。**卡状态：DRAFT，等 ARCH 勾选后按勾选�
 
 **卡状态：** APPROVED（设计定稿）。**实施卡另报、经 ARCH 批准后执行；本阶段零落码**
 （不生成/不替换 `loop.wav`、不写 `fetch-inject.sh`、不改探针/生产码/资产）。
+
+---
+
+#### D-QTTS-r9 实施记录 + 事故登记（裁决十六批实施 · 十七预听暂停 · 十八选 a 收口，2026-10-22）
+
+**实施链（3 commit，均单 revert 可试）**：
+`efc563e`（fetch-inject.sh 产链脚本，199 行）→ `0909c99`（事故加固：backup 判定改
+`adb shell run-as sh -c exit 链`[真实可达 0/1 实测] 禁 exec-out fail-open；swap fail-fast 前置
+[bak 存在+与替换前 loop.wav 逐位一致才允许]——加固后 swap 实测拒绝=bak 不存在，预期行为）。
+
+**生成配方（参数面冻结，裁决十七 三-1）**：sherpa_onnx 1.13.8（=生产 AAR 同版）/
+kokoro-multi-lang-v1_1 model.int8.onnx / sid=47（zf_083，=生产 DEFAULT_ZH_SID）/ speed=1.0 /
+文本 A1「你好呀小猫」/ 峰值归一化 0.95（生产同式）/ 24k 合成 → 线性插值 16k mono 16-bit /
+canonical **51,114B · 25,535 采样（1.596s）· sha256=f37f8b21…**（`.done` 登记，详见
+06-repo-layout 探针激励登记块）。重算性：配方级 ✓；逐位非确定（ONNX 运行时，threads=4/1
+实测均非逐位确定；时长域 1.596s 稳定）——逐位以装机实例双端 sha lockstep 为准。
+
+**预听门（R1-R3 冷启独立快照， dear /tmp/opencode/prelisten-R*.log）**：
+heard 三轮**完全同形**「你好弱小猫」（3/3 ≥2/3 ✓；对 A1 4/5 字忠实，「呀→弱」稳定同位
+CTC 混淆，无语义漂移；首字 CJK → turnLang=zh=r7 链兼容）；注入 25535 (1.60s)；
+sid=47；006b cap **恒 25000**；passed **6/6**×3；Fatal/SIGABRT/inconsistent **0**。
+
+**006a N/A 定性（裁决十七 二，登记为已知限制）**：audioSec（=firstChunkSamples/firstChunkSr，
+首句 TTS 秒数）=0.855/0.855/0.834 <1.0 → `006a=N/A（记录不断言）`，RTF 5.57-5.78 由 006c
+承载——**与 O1 同口径的短音频域 RTF 语义失效，非断言回归**；不调 speed、不换文本（A1 冻结面）；
+若需恢复判定域另开卡（候选 r10：激励生成参数调优）。
+
+**实施事故登记（如实，不美化）**：
+1. **事实**：`cmd_backup` 的 bak 存在性判定用了 `adb exec-out "run-as … test -f"`——实测该链路
+   **fail-open**（远端报 `Permission denied` 时 exit code 仍=0，事故日复现打印在案）→ 假阳性
+   die → backup 主体未执行；实施者（BUILD）在 backup exit 1 后**未停机继续 swap** → 无备份
+   状态下完成原子覆盖 → **旧激励 67,336B 不可逆丢失**（外部目录/`/data/local/tmp`/git 三路
+   排查无影子）。裁决十八 一-1：接受丢失，**严禁伪造 loop.wav.bak 或回造旧资产**；`loop.wav.bak`
+   状态=不存在（06-repo-layout 已注记）。
+2. **缺陷链**：① 脚本 fail-open 判定（已 revert 试过的 efc563e 原体）；② 过程纪律缺失
+   （backup 失败必须停机，写入下述纪律）；③ swap 无 bak 前置校验（0909c99 已补 fail-fast）。
+3. **保险语义显式降级**：原「rollback + 单 revert 双保险」→ **「单 revert（仅脚本 commit 面；
+   不恢复旧激励资产）」**——rollback 子命令保留但依赖的 bak 已不可存在；canonical 现值为裁决
+   十七 三-2 批准的目标态，无回退需求；后续激励变更另开卡走完整 backup→swap 脚本链。
+4. **停机纪律（新增）**：实施脚本任一子命令非零退出即停机回报，禁止跳步执行后续子命令。
+
+**装机验收矩阵（裁决十八 三，accept-F1/F2/F3/W1/FE/FM log 快照在 /tmp/opencode）**：
+
+| 轮 | 形态 | heard | turnLang/sid | firstAudio | cap | RTF(006c) | 门禁 |
+|---|---|---|---|---|---|---|---|
+| F1 fresh | 默认 loop.wav | 你好弱小猫 | zh/47 | 8622ms | 25000 | 5.67 | 6/6 |
+| F2 fresh | 默认 | 你好弱小猫 | zh/47 | 8479ms | 25000 | 5.65 | 6/6 |
+| F3 fresh | 默认 | 你好弱小猫 | zh/47 | 8557ms | 25000 | 5.73 | 6/6 |
+| W1 warm | 同进程二连发 fresh=false | 你好弱小猫 | zh/47 | **6348ms** | **22000（warm 基线）** | 5.60 | 6/6 |
+| FE forced | `--es q 'What is one plus one?'` | [What] | **en/0** | 7714ms | 25000 | 7.90 | 6/6 |
+| FM forced | `--es q 'Hi 你好'` | [Hi] | **en/0**（首部拉丁判= r5-c A7 先例） | 7794ms | 25000 | 7.93 | 6/6 |
+
+- 听写一致性（fresh×3 + 预听×3 共 6 轮）**6/6 同形** ≥2/3 ✓；听写不稳 0；
+- `inconsistent`/err=4：**6 轮全 0**；Fatal/SIGABRT 全 0；
+- ASR 2501/2378/2417/**288(warm)** ms——warm 缓存加速面实锤（W1 firstAudio 6348ms<fresh 系）；
+- per-turn sid：zh 轮 47 / en-mix 轮 0（af_maple）——r7 路由零变化 ✓；forced 链 lastDialogLanguage
+  fallback 零变化；006b cap fresh 25000 / warm 22000 —— r7 ee236c3 四情形 live 生效；
+- A6 单 revert 试（0909c99）：revert → `:app:assembleDebug` **BUILD PASS** → abort → dirty=0 ✓；
+- A7 白名单（r9 全链 diff）：**仅 `tools/fetch-inject.sh` + framework docs 两文件**，生产码/
+  探针码/vendored/jni/构建脚本/依赖/minify/proguard/DEBUG 门控/release 探针/`/sdcard` 零命中 ✓。
+
+**r9 目标判达成（裁决十八）**：听写稳定（6/6 同形 vs 旧噪声句）+ 长答越线根除
+（旧激励 firstAudio 25,535ms 越线 → 新 8528-8622ms 远济线，006b cap 恒 25000 兜域）。
+
+**状态：实施+验收完成，待 ARCH 置 DELIVERED（→ QTTS r0-r9 系列收口）。**
