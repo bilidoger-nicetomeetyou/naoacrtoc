@@ -55,10 +55,12 @@ tts-vits)
   ms_get "$R" data/rule.far             models/tts/vits-aishell3/rule.far
   ;;
 asr)
-  R=csukuangfj/sherpa-onnx-zipformer-ctc-small-zh-int8-2025-07-16
-  ms_get "$R" model.int8.onnx models/asr/zh/model.int8.onnx
-  ms_get "$R" tokens.txt        models/asr/zh/tokens.txt
-  ms_get "$R" bbpe.model        models/asr/zh/bbpe.model
+  # D-ASR-01：ASR 固定中英双语（zipformer-zh-en transducer，asr/multi 唯一档）。
+  # zh-CTC 中文主档（zipformer-ctc-small-zh）已退役，不再提供拉取。
+  # asr/multi 由打包侧本地资产提供（app/src/main/assets/install/asr/multi，
+  # 5 文件：encoder.int8/decoder/joiner.int8/tokens/bbpe），不在构建期引入未验证源仓
+  # （AGENTS §4 禁 #5 精神）；如需远端补拉，另批验证 GitHub Release 可达性后加段。
+  echo "[asr] multi 由打包侧本地资产提供；zh 主档已退役（D-ASR-01），本组无下载动作。"
   ;;
 # LLM：现役 Qwen3-0.6B-Q4_K_M（约 397MB；D-QTTS-r5 二批选型，打包源 = archive）
 llm)

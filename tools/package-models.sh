@@ -25,13 +25,10 @@ copy() {   # src_rel dest_rel
   printf "  ✓ %-58s %s\n" "$2" "$(du -h "$dst" | cut -f1)"
 }
 
-# ASR (zipformer-ctc-zh int8)
-# ASR：zipformer-ctc 单文件模型。排除 fp32 的 model.onnx（只要 int8）。
-for f in models/asr/zh/*; do
-  case "$f" in
-    */model.onnx) continue;;          # fp32 版本不需要，int8 才是默认
-  esac
-  copy "$f" "asr/zh/$(basename "$f")"
+# ASR：zipformer-zh-en transducer（中英双语唯一档，D-ASR-01——zh-CTC 主档退役）
+for f in models/asr/multi/encoder.int8.onnx models/asr/multi/decoder.onnx \
+         models/asr/multi/joiner.int8.onnx models/asr/multi/tokens.txt; do
+  copy "$f" "asr/multi/$(basename "$f")"
 done
 
 # LLM：Qwen3-0.6B-Q4_K_M（约 397MB Q4_K_M；D-QTTS-r5 二批选型，包内只内置它）
