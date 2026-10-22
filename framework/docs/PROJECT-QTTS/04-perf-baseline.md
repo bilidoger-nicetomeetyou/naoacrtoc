@@ -145,3 +145,25 @@ r1-r4 记录为 LFM2.5/Qwen2.5 时代名义基线；**自 r5-d 起本 §7 成为
 r4「第 2 轮起 ok=false」在 Qwen3 资产上消除终证（03 卡 r5-c §2）；新发现 A（prefillprobe
 放大段 SIGABRT，探针脏 KV 结构性）persists 登记待 r2/r6 另裁；perfprobe KOKORO 段 v1_0
 常量脱节照录（r4 已登记，不修）。
+
+### 7.5 G-10-006 三重定义口径（r2 步 2 amend · 裁决 2026-10-22 二/三）
+
+- **006a（主判据）**：首句合成效率 `RTF = synthMs / audioSec ≤ 6.0`，fresh/warm **同线**。
+  测量窗 = 探针 sink 首句 `onSentence`（合成开始）→ 首块 `onTtsChunk`（Kokoro STATIC 全句
+  合成完成）——**不含 prefill/生成/ASR**，与回答长度解耦；回归表现为 RTF 显著上跳。
+- **006b（熔断）**：`firstAudio` wall-clock 上限，**fresh ≤ 25s / warm ≤ 22s**
+  （fresh=本进程首次探针 tap 之前快照；warm=同进程第二轮起）。
+  **wall-clock 与回答长度耦合**（Kokoro STATIC 单句 ≈ RTF5.3×audioSec）：
+  6 字回答 fresh 12.1–12.6s / warm 9.8–9.9s；12 字正常回答 fresh ≈17–20s、
+  warm ≈18–19s 仍在带内——**熔断只防卡死/异常长音频，不作性能主判据**；
+  紧线（如 ≤13s）会把 12 字正常回答误杀，已裁决拒绝。
+- **006c（记录）**：`fresh asrMs answerLen firstSentLen audioSec synthMs RTF firstAudio
+  bytes sentences heard` 全部入探针 `PETLOOP 006c:` 结构化行（不断言）；
+  prefill/genMs 由 `[ConvEngine]`/`[LlamaPort]` 产线行承载（r2 步1 已批同型偏差）。
+- **fresh/warm 判定条件**：PetLoop object 级合成观测位——本进程任意探针 tap 之前
+  `fresh=true`（runSession 前快照，防 self-tap 误判）；同进程二轮起 `fresh=false`；
+  探针独占下 fresh 恒真；运行态重发（r4 语义 B）二轮起走 warm 线。
+- **与 RTF≈5 测度带关系**：§7.2 RTF≈5 注记（kokoro int8 CPU 常态）；r2 步2 实测
+  fresh RTF 5.34–5.36、warm 5.32–5.37 全带内，线 6.0 余量 ~10%——**006a 上跳即真实回归**。
+- **断言结构**：G-10 门禁族 6 条核心不变（001–005+006 族），006 内拆
+  006a/006b（断言）+006c（记录）→ 探针实际断言计数 7 项（A1 计数相应上调）。

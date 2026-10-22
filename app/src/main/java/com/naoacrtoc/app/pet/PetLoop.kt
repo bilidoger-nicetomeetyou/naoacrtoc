@@ -44,8 +44,11 @@ import kotlin.math.abs
  *  - G-10-004 句级切分产出 ≥1 句
  *  - G-10-005 实际产生输出音频字节（原「写入 AudioTrack」口径 → 引擎播放线
  *    合成 PCM 字节计数；播放语义不变）
- *  - G-10-006 端到端首音频延迟 < 7000ms（E2B 时代线，**r2 步 2 起 STATIC 合成口径
- *    的实际值上报待签**，见卡 §D-QTTS-r2 步 2 amend 提案）
+ *  - G-10-006（三重定义，裁决 2026-10-22 二/三）：
+ *      006a 首句合成效率 RTF = synthMs/audioSec ≤ 6.0（fresh/warm 同线，主判据）；
+ *      006b firstAudio 熔断 fresh≤25s / warm≤22s（防卡死，非性能主判据）；
+ *      006c 全量结构化记录（PETLOOP 006c: 行，不断言——prefill/genMs 由
+ *      [ConvEngine]/[LlamaPort] 产线行承载，r2 步1 已批同型偏差）
  *
  * 入口：`--ez petloop true`
  */
@@ -53,17 +56,19 @@ object PetLoop {
 
     private const val TAG = "PetLoop"
     /**
-     * G-10-006 双线口径（r2 步 2 amend，D-QTTS-r2 裁决方案 C）：
-     *  - **fresh 首探**（本进程第一轮探针）：线 15000ms——覆盖 fresh preload 等待 +
-     *    择档跟随生产后的 Kokoro STATIC 首句合成（espeak/jieba lazy-init ≈5.1s 04 §7 注记）；
-     *  - **warm 运行时**（同进程第二轮及以后）：线 7000ms 原断言不变——代码路径完全相同，
-     *    仅 lazy-init 掩埋消除，能区分「初始化摊销」与「真实回归」；
-     *  fresh/warm 判定＝object 级合成观测位（本探针进程内第一次 tap 置位），
-     *  探针独占下 fresh 恒成立；运行态重发（r4 语义 B）二轮起走 warm 线。
+     * G-10-006 双度量口径（r2 步 2 amend 三重定义，裁决 2026-10-22 二/三）：
+     *  - **006a（主判据）**：首句合成效率 RTF = synthesizeMs / audioSec ≤ 6.0，
+     *    fresh/warm **同线**；测量窗 = 首句 onSentence（合成开始）→ 首块 onTtsChunk
+     *    （STATIC 全句合成完成），不含 prefill/生成/ASR，与回答长度解耦；
+     *  - **006b（熔断）**：firstAudio wall-clock 上限——fresh（本进程首次 tap 前快照）
+     *    ≤ 25000ms（覆盖 12 字正常回答 17–20s 带）；warm（同进程二轮起）≤ 22000ms
+     *    （12 字 warm ≈18–19s 带内；紧线会误杀正常长回答）；
+     *  - **006c（记录）**：全部测量量入 `PETLOOP 006c:` 结构化行（不断言）。
      */
     private val procSynthWarm = java.util.concurrent.atomic.AtomicBoolean(false)
-    private const val FIRST_AUDIO_BUDGET_FRESH_MS = 15000L
-    private const val FIRST_AUDIO_BUDGET_WARM_MS = 7000L
+    private const val FIRST_AUDIO_BUDGET_FRESH_MS = 25000L
+    private const val FIRST_AUDIO_BUDGET_WARM_MS = 22000L
+    private const val RTF_LIMIT = 6.0
 
     /**
      * @param wavName 消费哪个音频（null = 用 TTS 自举）
@@ -99,6 +104,11 @@ object PetLoop {
         var playedBytes = 0
         var sentenceCount = 0
         var asrMs = 0L
+        var firstSentenceAtMs = 0L   // 006a：首句合成开始（onSentence 首回调）
+        var firstSentenceLen = 0     // 006c：首句字数
+        var firstChunkAtMs = 0L      // 006a：首句合成结束（onTtsChunk 首 tap）
+        var firstChunkSamples = 0
+        var firstChunkSr = 0
         var vits: SherpaVitsTtsEngine? = null
 
         try {
@@ -144,9 +154,20 @@ object PetLoop {
                     heard = text
                     if (asrMs == 0L) asrMs = System.currentTimeMillis() - t0
                 }
-                override fun onSentence(text: String) { sentenceCount++ }
+                override fun onSentence(text: String) {
+                    if (firstSentenceAtMs == 0L) {
+                        firstSentenceAtMs = System.currentTimeMillis() - t0
+                        firstSentenceLen = text.length
+                    }
+                    sentenceCount++
+                }
                 override fun onTtsChunk(pcmChunk: ShortArray, sampleRate: Int) {
                     if (firstAudioMs == 0L) firstAudioMs = System.currentTimeMillis() - t0
+                    if (firstChunkAtMs == 0L) {
+                        firstChunkAtMs = System.currentTimeMillis() - t0
+                        firstChunkSamples = pcmChunk.size
+                        firstChunkSr = sampleRate
+                    }
                     playedBytes += pcmChunk.size * 2
                     procSynthWarm.set(true)   // 双线口径：本进程已见合成 → 后续探针轮按 warm 线
                 }
@@ -187,8 +208,24 @@ object PetLoop {
             if (playedBytes == 0) {
                 Log.e(TAG, "零音频输出：LLM=[${answer.take(30)}] 句子数=$sentenceCount")
             }
-            Log.i(TAG, "PETLOOP 首音频线: ${audioBudgetMs}ms（fresh=$freshFirstProbe，双线口径 r2 步2 amend）")
-            gates["G-10-006"] = firstAudioMs in 1..audioBudgetMs
+            Log.i(TAG, "PETLOOP 首音频线: ${audioBudgetMs}ms（fresh=$freshFirstProbe，006b 熔断）")
+            // 006a：首句合成效率 RTF = synthMs / audioSec（窗=onSentence→首 tap，
+            // 不含 prefill/gen/ASR；fresh/warm 同线；无效窗（无 tap/无首句）记 FAIL+0 值）
+            val synthMs = (firstChunkAtMs - firstSentenceAtMs).coerceAtLeast(0L)
+            val audioSec = if (firstChunkSr > 0)
+                firstChunkSamples / firstChunkSr.toDouble() else 0.0
+            val rtf = if (synthMs > 0 && audioSec > 0) synthMs / 1000.0 / audioSec else 0.0
+            gates["G-10-006a"] = rtf > 0.0 && rtf <= RTF_LIMIT
+            // 006b：firstAudio 熔断（fresh≤25s / warm≤22s；防卡死非性能主判据）
+            gates["G-10-006b"] = firstAudioMs in 1..audioBudgetMs
+            // 006c：结构化记录（不断言；prefill/genMs 由 [ConvEngine]/[LlamaPort] 产线行承载）
+            Log.i(
+                TAG,
+                "PETLOOP 006c: fresh=$freshFirstProbe asrMs=$asrMs answerLen=${answer.length} " +
+                    "firstSentLen=$firstSentenceLen audioSec=${"%.3f".format(audioSec)} synthMs=${synthMs}ms " +
+                    "RTF=${"%.2f".format(rtf)} firstAudio=${firstAudioMs}ms bytes=$playedBytes " +
+                    "sentences=$sentenceCount heard=[$heard]",
+            )
 
             Log.i(TAG, "PETLOOP 回答: [$answer]")
             Log.i(TAG, "PETLOOP 耗时: 首音频 ${firstAudioMs}ms 全量 ${
