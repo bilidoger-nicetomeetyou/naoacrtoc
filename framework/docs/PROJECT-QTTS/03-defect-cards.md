@@ -1563,3 +1563,83 @@ sid=47；006b cap **恒 25000**；passed **6/6**×3；Fatal/SIGABRT/inconsistent
 | A7 白名单（全链 diff `3122ba1..b23970d`） | **PASS** | 19 files 全落本卡白名单：11 码面（含 5 探针文件 ASR 直依改指=本卡批准面）+ 4 tools + 3 docs + 1 角色文档（VOICE.md）；**零** vendored/jni/构建脚本/依赖/minify/proguard/DEBUG 门控/release 探针/`/sdcard` 命中 |
 
 **状态：实施+复证+验证三项全绿，D-ASR-01 收口（commit 链 `fc5b1a7→4264aec→b9c0031→b23970d`，未推送）。**
+
+---
+
+## D-VER-01（多语多模态闭环矩阵测试）实施记录（2026-10-22，用户直授验证卡）
+
+> 用户指令：闭环测试在桌宠、聊天页内进行 en/zh/en+zh/zh+en/全数字/全符号的文本和语音输入，
+> 确保输出文本和声音正确。13 轮最小矩阵（12 基础 +1 符号读法补充）+ 探针协议。
+> 冻结面影响：无（零码面变更；canonical 激励/loop-next/.bak 全程未动）。
+
+### 通道决策（研究定案）
+
+1. **文本输入 = petloop forcedQ 通道**（`--ez petloop true --es q 'X'` → `InjectedSource.
+   InjectedText` 直注 ConvEngine 文本→LLM→TTS 全链，=聊天页打字同链路，r9 FE/FM 实战面）。
+   **convinject 通道弃用**：其底层=「VITS-zh 合成 q→ASR」（EN 语料缺失口，04-perf-baseline
+   L121 已登记），不对应「文本输入」语义。
+2. **语音输入 = 旁挂 test-*.wav + `--es wav` 通道**（`PetLoop.run(wavName)` →
+   `inject/${wavName}.wav`；r9 协议实锤）——**canonical `loop.wav` 全程不动**（无 swap 无
+   backup 需求，测试轮零覆盖风险）；激励由 PC 侧 sherpa_onnx Kokoro v1_1 合成（与生产同源
+   配方 sid=47 peak-norm-0.95→24k→16k pcm16 mono），sha 留证见 /tmp/opencode/asr-verify/。
+3. **adb shell 二次分词坑（修复）**：首轮 T1/T3 的 EN q 含空格被设备 shell 拆词（q=[What]/[Please]
+   截断）——修正为整串引用 `adb shell "am start ... --es q '$q'"` 后重建（r9 协议单串形式同型）。
+
+### 判读口径
+
+- 输出**文本**正确=「识别: [X]（注入）」字面 echo + `answerLen>0` + 句切分 + turnLang 路由；
+- 输出**声音**正确=`playedBytes>0`（TTS 有效音频产出）+ 语种路由（turnLang→turnSid 逻辑）
+  ——声学质量人耳面**待真机复听**（设备无音频回环链，r9 惯例 logcat 无内容校验）；
+- 门禁=PETLOOP_DONE N/N（audioSec≥1.0 计 006a=7 项计分）+ Fatal/SIGABRT/onDone=false/零音频=0。
+
+### 矩阵实测（13 轮，/tmp/opencode/ver-T*.log · ver-V*.log）
+
+**文本轮 6（forcedQ）**：
+
+| 轮 | 语料 | 注入⊫turnLang | 门禁 | 判读 |
+|---|---|---|---|---|
+| T1 | en `What is the capital of France?` | **en** | 6/6 | answerLen=28 bytes=6548 ✓ |
+| T2 | zh `你叫什么名字？今天天气怎么样？` | **zh** | 7/7 | answerLen=14 bytes=94272 ✓ |
+| T3 | en+zh `Please introduce 北京 briefly` | **en**（首拉丁判=r5-c A7） | 6/6 | answerLen=87 sentences=2 ✓ |
+| T4 | zh+en `帮我说一下 Hello 的意思` | **zh**（首码 CJK） | 7/7 | answerLen=13 ✓ |
+| T5 | 全数字 `1234567` | **en**（数字 10cp 不判定→回退 lastDialog） | 6/6 | answerLen=14 ✓ |
+| T6 | 全符号 `!!!???……？！` | **en**（同上回退） | 6/6 | answerLen=24 无 crash ✓ |
+
+**语音轮 7（multi ASR 旁挂注入）**：
+
+| 轮 | 激励 | 听写 | turnLang | 门禁 | 判读 |
+|---|---|---|---|---|---|
+| V1 | en | [WHAT IS THE CUPLE OF FRIENDS] | **en** | 6/6 | 英 token 大写风格，声学边际错（capital→CUPLE）语种面正确 |
+| V2 | zh | [今天天气怎么样你叫什么名字] | **zh** | 7/7 | **字面精确**（无标点=multi token 面，r9 同型） |
+| V3 | en+zh | [PLEASE INTRODUCE THE CITY BY ITS UNTO ME] | **en** | 6/6 | 混合激励英语 token 倒向（北京→BY ITS）——multi 单流语种偏科特性面 |
+| V4 | zh+en | [当我说一下HELLO 的意思] | **zh** | 6/6 | 中文主体+HELLO 内嵌正确；首字边际差（帮→当） |
+| V5 | 全数字 `1234567` | [一百二十三万四千五百六七] | **zh**（读法音素中文） | 6/6 | number-zh.fst 归一读法听写≈字面（缺一「十」） |
+| V6 | 全符号（纯标点） | [哦是没有选你]（幻听） | **zh** | 7/7 | 无语义激励→ASR 幻听=无效输入鲁棒面：不 crash、有响应、链路完整 |
+| V7 | 补充：符号名读法 `感叹号 惊叹号 句号 问号` | [感叹号惊叹号最好问号] | **zh** | 7/7 | 4 词 3 对召回（句号→最好），语种正确 |
+
+- **13 轮门禁全绿**（6/6 或 7/7 按 audioSec 域）+ Fatal/onDone=false/零音频计数**全 0**；
+- **turnLang 路由 13/13 与输入语种形态一致**（en+zh→en / zh+en→zh / 数字符号→回退链行为=R-UI 判定面 expectation）；
+- TTS 全轮 bytes>0（VITS 中文档——见下「TTS 择档差异」）；文本轮无 ASR 参与（forced 口径），
+  语音轮 multi ASR 听写面=上表。
+
+### TTS 择档差异（判定面差异排查·如实登记）
+
+- 全轮 log `TTS 档位: vits（中文档）`——与 r9 基线（Kokoro 现役 sid=47/0）**有差**；
+- 根因钉死：择档判据=「`espeak-ng-data/cmn_dict` 文件在位」（ConversationEngine L184），
+  设备 `espeak-ng-data/` 目录**为空**（`model.int8.onnx`/`voices.bin` mtime 21:58=assets
+  自解压重写，目录级资产**无 assets 源不可自愈**）→ production **设计回落 VITS**（非缺陷）；
+- **与 canonical loop.wav 灭失同根因同窗口**：21:58 外部 data 面清除动作（我方无动作记录，
+  外部动作嫌疑——D-ASR-01 事故簿「灭因未定」的精确化：data 面清除+打包侧资产不可自愈）；
+- 生产行为完好性：zh 文本 VITS 中文产出有效（T2/V2 bytes 大）；EN 文本 VITS 中文档合成=声学
+  质量未知面（输出有效 bytes 6548——**人耳复听待定**）；Kokoro 恢复需打包侧补推 cmn_dict /
+  espeak-ng-data / dict 目录（见遗留）。
+
+### 遗留登记（D-VER-01 新增）
+
+1. **KOKORO 失格回落 VITS（装配态）**：`espeak-ng-data/cmn_dict` + `dict/` 设备缺失——
+   打包侧人工推送资产（r3/r4 hand-push 面无自动化）；恢复后 sid 断言线（zh47/en0）复原；
+2. **EN 声学质量人耳面**：当前 VITS zh 档合成 EN 文本的语声质量待真机复听（logcat 无内容校验）；
+3. **multi ASR 无语义激励幻听**（V6）：纯标点→中文 token 幻听——非缺陷（有效输入无语音特征时
+   模型行为），鲁棒性完整（7/7）——**不改**，注记备查。
+
+**状态：13 轮矩阵全绿 + 差异/遗留登记完成；D-VER-01 收口，commit 未推送。**

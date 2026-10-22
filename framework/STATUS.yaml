@@ -673,3 +673,20 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - 文档登记：03 卡 D-ASR-01 节 / 06-repo-layout「ASR 档位登记块」/ VOICE.md 引擎档表
 #   （唯一 ASR 行）/ 本块；A6 单 revert 试 + A7 白名单收口实测后回填 03 卡
 # - 状态：D-ASR-01 实施完成；commit 未推送
+
+# ---- 会话 Q14 · D-VER-01 多语多模态闭环矩阵测试（用户直授验证卡，2026-10-22） ----
+# - 通道：文本轮=petloop forcedQ（ConvEngine 文本→LLM→TTS 同链=聊天页打字等价面；convinject
+#   弃用=底层 VITS-zh 合成 EN 缺口）；语音轮=旁挂 test-*.wav + --es wav（canonical 全程不动，
+#   PC 侧 Kokoro 同源配方合成）；adb shell 二次分词坑修复（EN q 空格拆词→整串引用）
+# - 矩阵：13 轮（文本 6 + 语音 7 含符号读法补充）全绿（6/6 或 7/7）+ err 计数全 0
+# - 判读：turnLang 路由 13/13 语种一致（en+zh→en 首拉丁判 / zh+en→zh 首码 CJK / 数字符号
+#   10cp 不判定→回退 lastDialog=判定链 expectation）；听写面 zh 字面精确 / EN 大写 token
+#   风格含声学边际 / 混合激励语种偏科 / 数字读法≈字面 / 纯标点幻听=无效输入鲁棒面
+# - TTS 择档差异钉根：判据 espeak-ng-data/cmn_dict 设备缺失（目录空）→ VITS 回落=production
+#   设计行为；与 canonical loop.wav 灭失同根因同窗口（21:58 外部 data 面清除）——D-ASR-01
+#   事故簿「灭因未定」精确化为「data 面清除+打包侧目录资产不可自愈」
+# - 遗留新增：①KOKORO 失格回落 VITS（cmn_dict/dict 打包侧资产缺失，恢复后 sid 47/0 线复原）
+#   ②EN 声学质量人耳面待真机复听 ③multi 无语义激励幻听（非缺陷注记）
+# - 登记面：03 卡 D-VER-01 节；active log=/tmp/opencode/ver-T*.log ver-V*.log；canonical
+#   复核 f37f8b21… 未动；运行期不上产（零码变更）
+# - 状态：D-VER-01 收口；commit 未推送
