@@ -32,8 +32,10 @@ object PrefillProbe {
         "system\n你是一只桌面宠物小猫，说话简短自然，多用口语短句，" +
             "不要使用 markdown 或符号，每句不超过二十个字。\n" +
             "user\n你好，你叫什么名字\nassistant\n"
-    /** 人工放大版：把 prompt 复制 N 份，看耗时是否线性 —— 线性=批处理在工作 */
-    private const val REPEAT = 8
+    /** 人工放大版：把 prompt 复制 N 份，看耗时是否线性 —— 线性=批处理在工作。
+     *  N=5（1+5×44=221 tok）：须 ≤ 生产 n_batch=256——放 8（353 tok）会撞 vendored
+     *  GGML_ASSERT(n_tokens_all <= n_batch) 直接 SIGABRT（新发现 A 真根因，r6 审计钉）。 */
+    private const val REPEAT = 5
 
     suspend fun run(ctx: Context) = withContext(Dispatchers.IO) {
         val root = ModelPaths.root(ctx)
