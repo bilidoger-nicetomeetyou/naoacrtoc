@@ -592,4 +592,5 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   PASS dirty=0；A7 白名单零触红线
 # - 退役/遗留：LangProbe 5bbe059 归档保留（待退役独立卡）；petloop 激励更换候选独立卡；
 #   B4 观测异常 NOT_REPRODUCED（B4'/B2/B6 干净）
-# - 状态：r7 DELIVERED 待 ARCH 确认；r6/r8 继续冻结
+# - 状态：r7 DELIVERED（ARCH 确认，裁决 2026-10-22 十一 一-3：006b 公式批准/12 轮验收/A6/A7 通过）；
+#   r6 解冻单开（审计先行，回报待 ARCH 确认后实施）；r8 排 r6 之后
