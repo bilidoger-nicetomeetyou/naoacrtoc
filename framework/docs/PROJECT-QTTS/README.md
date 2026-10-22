@@ -2,6 +2,9 @@
 
 状态：**RESEARCH**（v1.0 已 tag；本文档为 v1.1 立项侦察，不含 ADR 决策）
 
+> **现役 LLM 声明**：跑量现役 = `Qwen3-0.6B-Q4_K_M.gguf`（r5 系定装，07-llm §9 现役面）；
+> 本文的 Qwen3-TTS 为 v1.1 TTS 方向侦察，不改变现役 sherpa VITS/Kokoro TTS 形态。
+
 ## 0. 一句话
 
 以 **Qwen/Qwen3-TTS 家族**（10 语种 zh/en/ja/ko/de/fr/ru/pt/es/it，Apache-2.0）

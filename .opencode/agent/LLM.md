@@ -96,8 +96,9 @@ adb logcat | grep PerfProbe
 
 | Profile | 模型 | 体积 | 备注 |
 |---|---|---|---|
-| 默认 | `qwen2.5-0.5b-instruct-q4_k_m.gguf` | 469MB | 中英强，启动快 |
-| 备选 | `Qwen3-0.6B-Q8_0` | 610MB | 多语种更强 |
+| **现役（默认）** | `Qwen3-0.6B-Q4_K_M.gguf` | 397MB | **D-QTTS-r5 系定装**（07-llm §9 现役面：sha256 `ac2d9771…d524a`；/no_think + ThinkStripper；APK 内置 assets/install → ADR-013 自解压首装复制 1.5-1.8s） |
+| 备选 | `Qwen3-0.6B-Q8_0`（bench Q8_0 体在册） | 610MB | 多语种更强（速度 −25%、RAM +455MB） |
+| 已退役 | qwen2.5-0.5b（q4_0/q4_k_m）、LFM2.5-230M-Q4_0 | — | 2026-10-22 本地档案已删（07-llm §9.2 退役表；fetch-models.sh 回滚注释为唯一恢复依据） |
 
 **禁止**把模型打进 APK；必须运行时从 `models/llm/` 加载。
 
@@ -255,5 +256,9 @@ JobCancellationException 已踩坑。
   下发 → ModelInstaller.NO_PREFIX_REUSE）。勿用 llama_model_meta_val_str 读
   `general.architecture`——在本运行时上实测返回空。
 - 双 BOS：模板勿自带 `<|startoftext|>` 字面量（add_special=true 已注入 BOS）。
+**（2026-10-22 D-QTTS-r5-d 附注：LFM 系档案已退役删除，本节为 vendored 行为注记保留。
+lfm2 架构在 b11681 仍受支持；如回滚按 `fetch-models.sh` 尾部退役回滚注释一键恢复，
+`noPrefixReuse` 家族豁免结论继续有效。）**
+
 - LFM2.5 输出有 **markdown 粗体偏好**（`**…**`）与名字漂移（benched）——
   用户已拍板接受其速度/体积（142MB/48.5ch/s 与 package 立唯一内重）。

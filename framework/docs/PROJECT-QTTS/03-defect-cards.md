@@ -424,6 +424,50 @@ prefillthreads 4/4、loopback/vadcal/vadab/micrecord/srctest/micprobe 结束置�
 ① ROUNDTRIP 同音族 flake 处置（调阈值/换短语需改码 → 是否开小卡）；② EN 冒烟正文口径
 （无免改码通道；生产不落正文卫生设计维持）；③ Threads/PSS 资源口径定级（ps -T 可用，
 双实例 47 线程/1.97GB 为 convtest 家族已知形态的实测确认）。
+
+### r5-d 实施记录（2026-10-22，**零代码改动**，docs commit 见 STATUS Q4）
+
+**裁决边界执行**（ARCH 2026-10-22 八条逐一对应）：
+
+| # | 裁决 | 执行 |
+|---|---|---|
+| 1 | 先写退役历史节再删档案 | `PROJECT-000/07-llm-model-selection.md` §9.2（来源/许可/大小/sha256）先行落档 → 后 `rm` |
+| 2 | gemma 不删 | `archive/gemma-4-E2B-it-Q4_0.gguf` 3,041,378,400B `31d3a3c6` 保留，§9.3 登记「历史档案保留/待 ARCH 另批」 |
+| 3 | 回滚锚/archive Qwen3/bench Q8_0 不动 | `fetch-models.sh:69` 注释原样；装配源体与 Q8_0 原样 |
+| 4 | 文档现役=qwen3 | 07 §9 现役面 / LLM.md 模型表 / SEC.md 台账 / PROJECT-QTTS README 声明 / ADR-007·012 **尾附注**（决策段未动）/ STATUS append-only |
+| 5 | 新基线单实例口径 | 04-perf-baseline 新增 §7（7.1-7.6）+ §6 对照改挂 §7；convinject 双实例窗（1,970,033KB/47 threads）不纳入，仅作 r2 证据 |
+| 6 | 登记项不修码 | ROUNDTRIP flake（§7.4）、EN 正文缺口（§7.3）、新发现 A persists（§7.6）、KOKORO v1_0 常量脱节（§7.6）落档 |
+| 7 | 边界零触 | 零源码 diff：DEBUG 门控/release 探针/依赖/minify/r2 编排/convtest 内联/`/sdcard`/探针逻辑全未触 |
+| 8 | 构建验证 | `:app:assembleDebug` **PASS 15s**（81 tasks：19 executed/23 cache/39 up-to-date） |
+
+**删除执行证据**（`models/llm/` 删前→终态 `ls` 全景转录）：
+
+- 删 6 项（3 实体 + 3 标记）：`LFM2.5-230M-Q4_0.gguf`（149,080,928B `430fbec5`）+`.done`；
+  `archive/qwen2.5-…q4_0.gguf`（428,730,208B `7671c0c3`）、`…q4_k_m.gguf`（491,400,032B `74a4da8c`）
+  + 各 `.done` 标记。
+- 终态 `archive/`：仅 gemma（3,041,378,400B `31d3a3c6`）+ Qwen3（396,705,472B `ac2d9771`）+ 零字节
+  `.done` 标记；终态 `bench/`：Llama-3.2-1B（743,141,504B `69e85c87`）、LFM2×2（`b7bfeab6`/
+  `55175400`，07 §3 证据留体）、Qwen3-Q8_0（639,446,688B `9465e63a`）全原样。
+  **sha 复核 3/3 与删前一致**（gemma/Qwen3/Q8_0）。
+- **注入自检捕获 1**：初删漏 archive ×2 `.done` 标记（档案附属物）；终态比对自检逮住 → 补删 → 终态正确。
+- `/sdcard/Download/Models/` 用户外部件全体未触。
+
+**退役名 grep 终检**（口径沿用 r5-b 先例：可执行命中≠注释命中）：
+`qwen2.5|LFM2.5`（-i，代码/脚本面）命中 3 处**全为注释**——`llamacpp_jni.cpp:274`（conv 插件层
+LFM2.5 家族豁免注记）、`llamacpp_jni.cpp:363`（Qwen2.5 输出头历史注记）、`fetch-models.sh:69`
+（裁决⑤回滚锚，保留）；与 `a33dd8c` 时点 git grep **完全同位同名**（git 考古）→
+**可执行命中 = 0、零回归**；管制行 `lfm2`（tools/ 可执行面）= 1（唯一恢复依据）。
+
+**release 体积说明**：零代码、零 assets/install 改动 → **无 release 重打场景**，体积沿用
+r5-b clean 实测 **1,268,455,612 B**；assembleDebug 仅作构建链健康验证。
+
+**门禁实测**：**实测断言 8 / 通过 8 / 注入自检捕获 1**。
+8 条 =（①qwen2.5|LFM2.5 可执行 0；②3 处注释与 a33dd8c 同位；③lfm2 可执行面=1；
+④⑤⑥sha 复核×3 与删前一致；⑦终态 ls 与 07 §9.2/9.3 相符；⑧assembleDebug PASS）。
+自检捕获 = archive `.done` 标记初删遗漏。
+
+**状态**：r5-d 完，等 ARCH 回报确认收 r5；r2 设计卡终稿待 ARCH 批准后另出，**r2 实施不开始**。
+
 ---
 
 ## D-QTTS-r2 编排收敛（设计卡——先批准设计，不直接改）

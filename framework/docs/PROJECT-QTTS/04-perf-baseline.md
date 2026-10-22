@@ -84,4 +84,64 @@ RTF 说明：`RTF = (最后一句合成完成 − LLM 完成) / 音频秒数`；
 # 轮次：冷启 + --es petsay '<题>' → 抓 [ConvEngine] 识别 / [LlamaPort] prefill / [SherpaTts] 合成
 # 资源：dumpsys meminfo com.naoacrtoc.app；run-as cat /proc/$(pidof ...)/status | grep -E 'Threads|VmRSS'
 ```
-对照表第 2/3/4 节逐项值；偏差 >10% 需在卡里解释。
+对照表第 2/3/4 节逐项值；偏差 >10% 需在卡里解释。**现役 Qwen3 定装起，回归对照表 =
+§7**（r1-r4 名义基线转历史对照，见 §7.6）。
+
+## 7. 现役基线（Qwen3-0.6B-Q4_K_M，D-QTTS-r5-d 定装 2026-10-22）
+
+> 口径：**单实例生产链**（petsay/petloop 直注与端到端门禁路径）。r5-c convinject 双实例窗口
+> （PSS 1,970,033KB / Threads 47）**不纳入本基线**，仅作 D-QTTS-r2 双实例内存隐患实证（ARCH 裁定）。
+> 数据源：r5-c 首轮（2026-10-21 夜；原始 logcat 因会话盘重启丢失，数值入卡）+ 复证轮
+> （2026-10-22，logcat 重采留档 /tmp/opencode/r5c/）；两轮一致项取区间。
+
+### 7.1 装配与冷启
+
+| 项 | 值 | 备注 |
+|---|---|---|
+| 内置体 | Qwen3-0.6B-Q4_K_M 396,705,472 B；sha256 `ac2d9771…d524a` | archive=assets/install=files 三体一致（r5-b 实证） |
+| 首装复制（ADR-013 自解压） | ≈1.5-1.8s（396MB） | r5-b 实测；「新增 1 / 跳过 22 / 缺失 0」 |
+| 冷启直注全链 | 冷启 + `--es petsay` 注回 ≤14s 窗闭环（预热→prefill→生成→TTS 首音频） | 复证轮实测 |
+| G-10 端到端门禁 | **6/6 PASS 两轮**；生成 828/592ms、首音频 1447ms、全链 3157ms | ASR 372-389ms →「桃你叫什么名字」 |
+
+### 7.2 LLM 分段（生产链）
+
+| 项 | r5-c 两轮实测 | 对照（r4-b LFM 系名义值） |
+|---|---|---|
+| 预热 prefill | 1456-2275ms ok=true（复证 1457-1483ms） | 1464-1741ms 同量级 |
+| 真实 prefill | 221-479ms（**复用前缀 65-66 tok 生效**） | 284-592ms |
+| 生成 | zh 8-13 字 592-773ms；en 11-36 字 0.6-1.6s（tok≈字符 1:1） | 592-705ms / 9-10 字 |
+| perfprobe threads 扫描 | threads=4 最优 prefill 711/732ms | 同形态 |
+
+### 7.3 冒烟（各 ≥5 条固定样例，两口径）
+
+- **生产链直注（petsay）**：zh×5 / en×5 全过、失败=0（答案正文不落生产日志 = 卫生设计，
+  ARCH 裁定 EN 以此五条为准确率口径）；复证抽样 zh1/en3 与首轮逐位同形。
+- **正文通道（convinject = InjectedConversation，生产同源代码路径）**：zh×5 答案录得
+  （小猫 / 挠痒痒 / 今天天气不错 / 讲个! / 我有点啦～）；复证 zh3 答案同文。
+  EN convinject → VTS-zh 合成 0.13s 短音 + zh-CTC ASR 空听 ERROR = **EN 正文通道缺口
+  登记**（非 qwen3 回归；ARCH 裁定不修，双口径写法生效）。
+
+### 7.4 selftest 分布
+
+三轮 5 段：**PASS → ROUNDTRIP FAIL（短语2 CER 0.50「等于→的一」）→ PASS**＝同音字家族 +
+VTS 合成抖动的**非确定 flake（2/3 PASS）**；ARCH 裁定不调阈值/不换短语/不改码，验收口径 =
+「LLM 段 PASS + 无新增确定性 FAIL」。LLM 段锚点：prefill 26 tok / gen 116 tok / 9956ms /
+reload OK / nCtx 2048（内置常量体，与生产 SAF 同 sha）。
+
+### 7.5 资源（单实例窗）
+
+| 项 | 值 |
+|---|---|
+| PSS TOTAL | 936,684KB（Native Heap dirty 481,456KB；与 §4「基线 RSS≈1GB」口径接续） |
+| Threads | 37（纯生产链实例；r4 基线 27） |
+| AudioFlinger underrun | 0（两轮全窗口） |
+| 本进程 GC-freed 行 | 0（命中行属同日志他进程） |
+| Choreographer Skipped | 每冷启实例 1-2 行（窗口创建期，无运行期重复） |
+
+### 7.6 与 r1-r4 名义基线的关系
+
+r1-r4 记录为 LFM2.5/Qwen2.5 时代名义基线；**自 r5-d 起本 §7 成为「不退化」对照的现役名义
+基线**（Qwen3 定装），r1-r4 数值保留为历史对照不作回归门槛。探针签名判定随资产定装更新：
+r4「第 2 轮起 ok=false」在 Qwen3 资产上消除终证（03 卡 r5-c §2）；新发现 A（prefillprobe
+放大段 SIGABRT，探针脏 KV 结构性）persists 登记待 r2/r6 另裁；perfprobe KOKORO 段 v1_0
+常量脱节照录（r4 已登记，不修）。

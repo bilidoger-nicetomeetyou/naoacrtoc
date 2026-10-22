@@ -542,3 +542,20 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   Threads 27(r4)→37→47 待 ARCH 口径；underrun 0；本 app GC 0；petloop G-10 6/6 两轮；pipelineprobe 补采（A 19240ms vs C 首音频 4771ms）
 # - 边界：零代码 diff；DEBUG 门控/r2/minify/依赖/release 探针/本地档案//sdcard 全未触；fetch-models.sh:69 回滚锚保留
 # - 状态：r5-c 完等回报确认（待裁三项：ROUNDTRIP 阈值 / EN 正文口径 / Threads-PSS 口径）；r5-d 归后执行；r2 继续不实施
+
+# ---- 会话 Q4 · D-QTTS-r5d 完成（本地 LFM/qwen2.5 档案退役 + 新基线定装，零代码） ----
+# - 删除（裁决点名，3 实体+3 标记）：models/llm/LFM2.5-230M-Q4_0.gguf(+.done) 149080928B 430fbec5
+#   （LiquidAI ModelScope 官方）；archive/qwen2.5 q4_0 428730208B 7671c0c3 + q4_k_m 491400032B 74a4da8c
+#   （Qwen/Qwen2.5-0.5B-Instruct-GGUF 官方，Apache-2.0，git fetch 史 3 代同源）
+# - 保留：archive gemma 3041378400B 31d3a3c6（登记待 ARCH 另批）、archive Qwen3 396705472B（装配源体）、
+#   bench 4 实体（Llama-3.2-1B/LFM2×2/Qwen3-Q8_0）+ 历史 .done 全原样；sha 复核 3/3 与删前一致
+# - 文档（10 文件 docs commit）：07-llm §9 现役面/退役表/保留登记/基线移交/门禁；04 §7 单实例新基线
+#   （冷启直注全链≤14s、G-10 6/6×2、prefill 221-479ms、生成 zh 0.6-0.8s/en 0.6-1.6s、
+#   PSS 936684KB/Threads 37/underrun 0/GC 0、首装复制 1.5-1.8s）+§6 改挂§7.6；PROJECT-QTTS README
+#   现役声明；ADR-007/012 尾附注（决策段未动）；LLM.md 模型表翻转+LFM2 节退役横幅（原文技术注记保留）；
+#   SEC.md 台账加 Qwen3 行+qwen2.5 退役注记；05-risk-and-gates G-01 段历史行退役注记；
+#   PROJECT-000/03 卡 r5-d 节；fetch-models.sh:69 回滚锚不动
+# - 终检：grep qwen2.5|LFM2.5 可执行命中=0（3 处全注释，与 a33dd8c 同位；llvm jni 274/363+回滚锚）；
+#   lfm2 tools/ 可执行面=1（裁决⑤唯一恢复依据）；断言实测 8/通过 8/自检捕获 1（archive .done 初删遗漏）
+# - 构建：assembleDebug PASS 15s（81 tasks）；release 无重打（零代码零 assets），体积沿用 r5-b 1,268,455,612B
+# - 状态：r5-d 完等回报确认（回报后等 ARCH 确认收 r5 系）；r2 设计卡终稿待批；r2 实施继续不开始

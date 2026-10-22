@@ -178,3 +178,62 @@ models/llm/archive/）；ModelInstaller.LLM_GGUF/PROMPT_STYLE 同步切回。
 | **LFM2.5-230M Q4_0** | **48.5 ch/s** | **1965ms** | 一问答非所问、markdown 粗体溢出、偶名字漂移（用户拍板接受） |
 
 LFM 输出偏好 markdown（`**…**`）——personà 就收口/general quote 由用户自由调节。
+
+---
+
+## 9. D-QTTS-r5 系 · 现役面与本地档案退役（2026-10-21 ~ 10-22）
+
+> 本节为 r5-a/r5-b/r5-c/r5-d 四步实施的档案终局记录；正文上文（§3 结论、会话 B/C 段外记）
+> 中「LFM2.5 唯一内置」等时序状态**自本节起由本节取代**（原文保留、append-only）。
+> 执行链证据：`PROJECT-QTTS/03-defect-cards.md` r5-a…r5-d 各实施记录。
+
+### 9.1 现役（终定，自 r5-b 起）
+
+| 项 | 值 |
+|---|---|
+| 现役内置模型 | `Qwen3-0.6B-Q4_K_M.gguf` |
+| 大小 | 396,705,472 B（378MiB） |
+| sha256 | `ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a` |
+| 来源 | unsloth/Qwen3-0.6B-GGUF（ModelScope 直达） |
+| 许可 | Apache-2.0（Qwen3 原许可） |
+| 装配链 | `models/llm/archive/…`（打包源体）→ package-models.sh → `assets/install/llm/…` → ADR-013 首装自解压至 files/models/llm（r5-b 实测复制窗口 1.5-1.8s） |
+| 三体一致 | archive 装配源体 = assets/install 内置体 = 设备 files 体（r5-b sha 同体实证） |
+| 附属开关 | `promptStyleFor→"qwen"`、`NO_THINK`=（前驱 Qwen3）、ThinkStripper token 层剥除、`NO_PREFIX_REUSE=false` |
+| 回滚依据 | `fetch-models.sh` llm 组尾退役回滚注释（ms_get 一键命令；Qwen3 现役条目本身在组内） |
+| bench 现役体 | `models/llm/bench/Qwen3-0.6B-Q8_0.gguf`（Q8_0 备胎体，r5-d 裁决保留） |
+
+### 9.2 已退役档案（2026-10-22 本地删除；先登记后删除）
+
+| 档案 | 大小 (B) | sha256 前缀 | 来源仓 | 许可 |
+|---|---|---|---|---|
+| `models/llm/LFM2.5-230M-Q4_0.gguf`（含 `.done` 标记） | 149,080,928 | `430fbec5` | LiquidAI/LFM2.5-230M-GGUF（ModelScope 官方，07 会话 C §1） | LFM 开放许可（GGUF 元数据 "other"） |
+| `models/llm/archive/qwen2.5-0.5b-instruct-q4_0.gguf` | 428,730,208 | `7671c0c3` | unsloth 转换系（ModelScope 直达） | Apache-2.0 |
+| `models/llm/archive/qwen2.5-0.5b-instruct-q4_k_m.gguf` | 491,400,032 | `74a4da8c` | Qwen/Qwen2.5-0.5B-Instruct-GGUF（ModelScope 官方；git fetch 脚本史 3 代同源：29ee28b/568b747/a6c981c） | Apache-2.0 |
+
+- 退役缘由：qwen2.5 准确率过低（用户明确要求，R-LLM-01 立项缘由；07 §1 归因链）；
+  LFM2.5 质量/形态问题（会话 C 横评 + AGENTS 角色卡历次登记）经 r5 二批裁决①翻转。
+- 删除顺序：本节先行落档 → `rm` → 复核 `ls` 留证（03 卡 r5-d 节）。
+- 用户设备 `/sdcard/Download/Models/` 下五件外部 GGUF **全体未触**（用户面 ≠ 仓库面）。
+
+### 9.3 本地档案保留登记（未在本次删除点名范围）
+
+| 档案 | 大小 (B) | sha256 前缀 | 状态 |
+|---|---|---|---|
+| `archive/gemma-4-E2B-it-Q4_0.gguf` | 3,041,378,400 | `31d3a3c6` | **保留**（r5-d 裁决②：不在用户明确删除范围；历史档案待 ARCH 另批处置；apache-2.0，gemma4 架构 b11681 支持） |
+| `archive/Qwen3-0.6B-Q4_K_M.gguf` | 396,705,472 | `ac2d9771` | **现役装配源体，勿删** |
+| `bench/Llama-3.2-1B-IQ4_XS.gguf` | 743,141,504 | `69e85c87` | 历史 bench 档案保留（07 §3 弃用判定的证据留体） |
+| `bench/LFM2-350M-Q8_0.gguf` | 379,214,784 | `b7bfeab6` | 历史 bench 档案保留（LFM2 err=4/`inconsistent sequence positions` 签名证据留体） |
+| `bench/LFM2-1.2B-Q4_K_M.gguf` | 730,893,248 | `55175400` | 同上 |
+| `bench/Qwen3-0.6B-Q8_0.gguf` | 639,446,688 | `9465e63a` | 现役 Q8_0 备胎 bench 体（r5-d 裁决③保留） |
+
+### 9.4 现役基线移交
+
+单实例口径现役基线（冷启/预热/prefill/生成/冒烟/selftest 分布/PSS/Threads/underrun/GC）
+落 `PROJECT-QTTS/04-perf-baseline.md` §7（r5-c 复证轮数据定装）；convinject 双实例窗口
+（1,970,033KB / 47 线程）不纳入基线，仅作 r2 双实例隐患实证。
+
+### 9.5 门禁
+
+- G-00-001 静态扫描退役名命中：`qwen2.5|LFM2.5` 可执行面 = 0（r5-b/r5-d 两轮复核）；
+  `lfm2` 剩余命中 = fetch-models.sh 回滚注释 1 处（裁决⑤唯一恢复依据，保留）。
+- 构建：r5-d 档案删除后 `:app:assembleDebug` PASS（见 03 卡 r5-d 节）。

@@ -101,3 +101,8 @@ prefill 随线程持续扩展 → 算力受限，可继续吃满 8 核；
 ADR-010（引擎选型按 RTF）、ADR-011（延迟优化优先）、ADR-002/F-04（推理线程）、
 ADR-003（KleidiAI，其量化格式前提在本 ADR 中被证伪）、
 `llamacpp/src/main/cpp/llamacpp_jni.cpp`、`app/.../llm/LlamaLlmPort.kt`
+
+> **附注（2026-10-22，D-QTTS-r5-d 登记，不改决策段）**：决策段的 prefill 分离/热启动/KV 复用
+> 语义维持原样并已被现役 Qwen3 资产复证（r5-c：kvprobe 两轮 4/4 ok=true、prefill 单调降、
+> G-08 阈值族全带内）；G-08 记录口径见 04-perf-baseline §7 现役基线。
+> LFM 家族 noPrefixReuse 特例已随档案退役成为历史注记（vendored 行为注记保留在 LLM.md）。
