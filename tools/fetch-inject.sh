@@ -159,8 +159,11 @@ cmd_push() {
 }
 
 cmd_backup() {
-  adb -s d5b395cf exec-out "run-as $DEV_PKG test -f $DEV_INJ/loop.wav.bak" 2>/dev/null &&
+  # 事故加固（r9 · 裁决 2026-10-22 十八 二-1）：判定必须走与功能同链路且真实可达 exit code。
+  # 禁用 `adb exec-out "run-as … test"`——该链路 fail-open（远端失败仍 exit=0，事故①根源）。
+  if adb -s d5b395cf shell "run-as $DEV_PKG sh -c 'test -f $DEV_INJ/loop.wav.bak'" >/dev/null 2>&1; then
     die "loop.wav.bak 已存在（防二次覆盖，先 rollback 或人工裁决）"
+  fi
   dev "cp -p $DEV_INJ/loop.wav $DEV_INJ/loop.wav.bak"
   A=$(dev "sha256sum $DEV_INJ/loop.wav" | awk '{print $1}')
   B=$(dev "sha256sum $DEV_INJ/loop.wav.bak" | awk '{print $1}')
@@ -169,6 +172,14 @@ cmd_backup() {
 }
 
 cmd_swap() {
+  # 事故加固（r9 · 裁决十八 二-1）：swap 必须 fail-fast 前置——
+  # loop.wav.bak 存在且与替换前 loop.wav 逐位一致，否则拒绝（杜绝无备份覆盖重演）。
+  if ! adb -s d5b395cf shell "run-as $DEV_PKG sh -c 'test -f $DEV_INJ/loop.wav.bak'" >/dev/null 2>&1; then
+    die "loop.wav.bak 不存在——拒绝 swap（事故加固：先 backup 成功才允许替换）"
+  fi
+  CUR=$(dev "sha256sum $DEV_INJ/loop.wav" | awk '{print $1}')
+  BAK=$(dev "sha256sum $DEV_INJ/loop.wav.bak" | awk '{print $1}')
+  [ "$CUR" = "$BAK" ] || die "loop.wav($CUR) ≠ bak($BAK)——拒绝（替换已完成过或备份过期）"
   DEV_SHA=$(adb -s d5b395cf shell "run-as $DEV_PKG sha256sum $DEV_INJ/loop-next.wav" | awk '{print $1}')
   SHA_LOCAL=$(grep -oP 'sha256=\K[0-9a-f]{64}' "$DONE" 2>/dev/null || sha_of "$OUT_PNG")
   [ "$DEV_SHA" = "$SHA_LOCAL" ] || die "loop-next 与本地不一致（先 push）"
