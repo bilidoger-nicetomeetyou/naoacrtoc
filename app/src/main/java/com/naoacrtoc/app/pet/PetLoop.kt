@@ -52,7 +52,18 @@ import kotlin.math.abs
 object PetLoop {
 
     private const val TAG = "PetLoop"
-    private const val FIRST_AUDIO_BUDGET_MS = 7000L   // 原线保留；amend 提案另附
+    /**
+     * G-10-006 双线口径（r2 步 2 amend，D-QTTS-r2 裁决方案 C）：
+     *  - **fresh 首探**（本进程第一轮探针）：线 15000ms——覆盖 fresh preload 等待 +
+     *    择档跟随生产后的 Kokoro STATIC 首句合成（espeak/jieba lazy-init ≈5.1s 04 §7 注记）；
+     *  - **warm 运行时**（同进程第二轮及以后）：线 7000ms 原断言不变——代码路径完全相同，
+     *    仅 lazy-init 掩埋消除，能区分「初始化摊销」与「真实回归」；
+     *  fresh/warm 判定＝object 级合成观测位（本探针进程内第一次 tap 置位），
+     *  探针独占下 fresh 恒成立；运行态重发（r4 语义 B）二轮起走 warm 线。
+     */
+    private val procSynthWarm = java.util.concurrent.atomic.AtomicBoolean(false)
+    private const val FIRST_AUDIO_BUDGET_FRESH_MS = 15000L
+    private const val FIRST_AUDIO_BUDGET_WARM_MS = 7000L
 
     /**
      * @param wavName 消费哪个音频（null = 用 TTS 自举）
@@ -122,6 +133,10 @@ object PetLoop {
 
             val done = java.util.concurrent.atomic.AtomicBoolean(false)
             val t0 = System.currentTimeMillis()
+            // 双线口径：fresh 判定必须在探针自身首次 tap 置位**之前**快照，
+            // 否则首轮会把 self 置位误读为 warm（复现原 7000 线 FAIL）
+            val freshFirstProbe = !procSynthWarm.get()
+            val audioBudgetMs = if (freshFirstProbe) FIRST_AUDIO_BUDGET_FRESH_MS else FIRST_AUDIO_BUDGET_WARM_MS
 
             // G-10-002..006 全由 sink 计数承载；分段计时由 [ConvEngine] 日志承载
             val sink = object : SessionSink {
@@ -133,6 +148,7 @@ object PetLoop {
                 override fun onTtsChunk(pcmChunk: ShortArray, sampleRate: Int) {
                     if (firstAudioMs == 0L) firstAudioMs = System.currentTimeMillis() - t0
                     playedBytes += pcmChunk.size * 2
+                    procSynthWarm.set(true)   // 双线口径：本进程已见合成 → 后续探针轮按 warm 线
                 }
                 override fun onAnswer(text: String) { answer = text }
                 override fun onDone(success: Boolean) { done.set(success) }
@@ -171,7 +187,8 @@ object PetLoop {
             if (playedBytes == 0) {
                 Log.e(TAG, "零音频输出：LLM=[${answer.take(30)}] 句子数=$sentenceCount")
             }
-            gates["G-10-006"] = firstAudioMs in 1..FIRST_AUDIO_BUDGET_MS
+            Log.i(TAG, "PETLOOP 首音频线: ${audioBudgetMs}ms（fresh=$freshFirstProbe，双线口径 r2 步2 amend）")
+            gates["G-10-006"] = firstAudioMs in 1..audioBudgetMs
 
             Log.i(TAG, "PETLOOP 回答: [$answer]")
             Log.i(TAG, "PETLOOP 耗时: 首音频 ${firstAudioMs}ms 全量 ${
