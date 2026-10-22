@@ -837,3 +837,105 @@ kvprobe 等快探针逃过）。**与 selftest 注释 L185-187 所记同族既�
   ②KDoc `/*` 嵌套注释被编译器逮住；③内部 10 处前缀反初始化语法错误被编译器逮住并显式修复）。
 - 范围确认：未触碰 r2（convtest 内联原样）、未触碰 `BuildConfig.DEBUG` 门控语义（仅恢复既有形态）、
   无新依赖、minify/proguard 未再动、物理验证路径未顺手重构。
+
+---
+
+## D-QTTS-r7（设计定稿·待实施；裁决 2026-10-22 三节）
+
+**需求**：桌宠与聊天标签页，语音和文字聊天时，**按输入首部语言决定输出中文还是英文**。
+**实施排程**：r2 步2 验收之后；本卡为设计定稿（用户首部规则已裁决），**不得先改生产码**。
+**语言约束统一落点**：r2 收敛后的单一 `ConversationEngine.runSession` 入口（r2 两步完成后仅此一条会话代码路径）。
+
+### 1. 首部规则（已定稿，用户裁决原文约束）
+
+从输入开头起**最多检查 10 个字符**，逐字符判定；**配对到即停止**，不必检查满 10 个；
+10 个内未配对 → 回退链。可判定字符集与回退：
+
+| 类别 | 判定 | 结果 |
+|---|---|---|
+| ASCII 拉丁字母 `A-Z`/`a-z` | 可判定 | en |
+| CJK 统一汉字区（U+4E00–U+9FFF 及扩展 A 区 U+3400–U+4DBF） | 可判定 | zh |
+| 空白/标点/数字/emoji/全角拉丁/其他 | **不判定** | 仅计入 10 字符位置，继续扫描 |
+| 10 字符内无可判定 | — | 回退 `lastDialogLanguage` |
+| `lastDialogLanguage` 亦无 | — | **en** |
+
+扫描实现口径：`trim()` 后取前 10 个 **code point**（emoji 为双 code point 时按整字计一处，防半个 emoji 拆判）。
+
+### 2. `lastDialogLanguage`（回退态）
+
+- 归属：**AppEngines 级共享单例**（进程内存态），桌宠与聊天页同源；
+- 更新时机：**最近一次生产（`ephemeral=false`）成功对话**（onDone(true)）之后，由 sink 事件出口
+  `onAnswer` 触发写入；**`ephemeral=true` 探针不更新**（r2 勾选②纪律延伸：探针不污染生产态）；
+- 持久化：**默认建议内存级（不写 Prefs）**——冷进程无历史时回退 en，行为可预期；
+  Prefs 持久化列为可选增强，非本卡范围；
+- 空串输入：按回退链（视为「10 字符内无可判定」特例）。
+
+### 3. 输入源口径
+
+- 文字输入：原始 `String` 首部；
+- 语音输入：**ASR `finish()` 最终文本**首部（`runSessionLocked` 注入 Pcm 分支与生产录音轨共用判据）；
+- ASR 中间结果不参与；TTS/LLM 不参与判定（仅消费判定结果）；
+- 生产 `petsay`/ChatPage `sayText` → `startWithText` → `InjectedText` 同走此判据。
+
+### 4. 输出控制点（r2 统一入口内）
+
+- 判定时机：`runSessionLocked` 进入 LLM 段前（`prompt.build` 调用点上游）；
+- 约束注入：语言指令加到 **system prompt 段**（`PetPromptBuilder` 现有 persona/`/no_think` 同区）；
+  禁止落到 user turn 或 LLM 输出后处理（保证一条约束路径、无机械改写）；
+- **system 前缀复用保护**（NO_PREFIX_REUSE=false 飞带）——三方案对比：
+
+| 方案 | 说明 | 前缀复用代价 | 备注 |
+|---|---|---|---|
+| a. system 头部（persona 前） | 语言指令插在 system 首行 | **KV 前缀 100% 失效**（每次轮换重算 system） | 边界最清晰，prefill 实测必超带风险高 |
+| b. system 尾部（persona/`/no_think` 之后） | 指令附尾 | system 前半可复用，尾部重算 | 折中，`/no_think` 与语言指令共存语义需单测 |
+| c. user turn 前缀 | 指令拼接在 userText 前部 | system 前缀 0 失效；但 user 语义混入 | 违反「挂 system 段」裁决倾向，列为对照 |
+
+- **默认建议 b（system 尾部）** + kvprobe prefill 实测计划：r7 实施首轮先跑
+  kvprobe 4 轮口径（prefill 单调下降曲线），若 prefill 稳态超出 04 §7 带（221–479ms），
+  **立即暂停并回报**（裁决明文：超带即暂停）。
+
+### 5. TTS 联动（per-turn 音色选择）
+
+- zh → 中文音色（VITS aishell3 / Kokoro zh 音色组）；en → Kokoro en 音色；
+- **不改管线择档结构**（`init()` 的档位选择维持进程级）；r7 只做 **per-turn speaker id/引擎音色切换**；
+- 三路择档同源在 r2 步2 已完成（A3 证据），r7 的联动建立在同源之上；
+- 切换方式候选：Kokoro `synthesize(text, sid)` 的 sid 参数 per-turn 传入；VITS 与 Kokoro 双档
+  时按「当前档位是否含该语言音色」决定，缺音色时记 warn 并就近回退（探针可观测）。
+
+### 6. 边界表
+
+| 输入首部形态 | 判定 | 结果语言 |
+|---|---|---|
+| `你好，你叫什么名字` | 首个 CJK | zh |
+| `Hello, who are you?` | 首个拉丁 | en |
+| `Hi 你好` | 首拉丁（位置 1） | en |
+| `你好 Hi` | 首 CJK（位置 1） | zh |
+| `1+1 等于几` | 数字不计入 + 首个 CJK（`等`） | zh |
+| `123 456` | 全不可判 | 回退链 |
+| `🎉✨` | emoji 不计入 | 回退链 |
+| `   `（空白） | trim 后空串 | 回退链 |
+| `＜全角ＡＢＣ＞` | 全角拉丁不判定 | 回退链 |
+| 连续两轮全不可判 | 第一轮回 en，第二轮沿用 en（lastDialogLanguage=en） | en |
+| `/no_think` 尾附 + 语言指令 | 共存：`persona + " /no_think" + " 语言指令"`（qwen 风格） | 需冒烟实证 |
+| `NO_PREFIX_REUSE=false` 下 b 方案 | system 前半复用、尾部重算 | kvprobe 实测把关 |
+
+### 7. 验收候选（实施期）
+
+- zh 首部×3、en 首部×3、混合/边界×3（覆盖 §6 表）；
+- 桌宠（PetService 生产链）与聊天页（ChatPage）各 ≥3 轮；
+- TTS 音色日志证据（`[SherpaTts] 合成 … sid=N` per-turn 切换记录）；
+- 性能不退化：prefill 对照 04 §7 带（221–479ms）；超带即暂停回报（裁决）；
+- 准确率只**记录**，不承诺「已解决」。
+
+---
+
+## D-QTTS-r8（登记卡·文档债）
+
+**现象**：`./gradlew gates` 报 `Task 'gates' not found in root project 'naoacrtoc'`；
+AGENTS.md §4 构建命令白名单引用 `gates`，但 build 实况无此任务定义（r1–r5 系均未实际执行过该任务，
+断言均为手工探针运行+日志留证）。
+
+**处置**（排 r2/r7 之后，不夹带 r2、不改构建脚本）：
+- 选项 a：`build.gradle.kts` 注册 `gates` 任务（执行预置门禁断言脚本，把 G-00/白名单断言机械化）；
+- 选项 b：修订 AGENTS.md §4，将 `./gradlew gates` 从白名单移除并把断言执行口径改为「探针脚本留证」；
+- 择一待 ARCH 裁决；任何一种都属文档/构建脚本域，不触运行时代码。
