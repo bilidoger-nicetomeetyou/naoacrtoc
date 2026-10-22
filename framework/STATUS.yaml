@@ -530,3 +530,15 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - app-private 旧 LFM 副本验证通过后删除；/sdcard 用户外部文件全体原样
 # - 可执行命中：qwen2.5=0；lfm2=1（fetch-models.sh 裁决⑤回滚注释，唯一保留）
 # - 状态：r5-b 完等回报确认；r5-c/r5-d 待行；r2 继续不实施
+
+# ---- 会话 Q3 · D-QTTS-r5c 完成（qwen3 零代码验证电池） ----
+# - 全 25 探针矩阵两轮（首轮 10-21 夜 + 复证 10-22；首轮原始 logcat 因会话盘重启丢失，数值入卡 + 复证轮重采留档）
+# - kvprobe 两轮 4/4 ok=true 单调降（2031→675 / 1982→690ms）→ r4「第2轮起 ok=false」签名消除终证
+# - 新发现 A persists：prefillprobe 第2-4次 ok=false + 放大段 SIGABRT 同栈帧 + inconsistent-pos×4（两轮一致）→ 只登记，归 r2/r6 另裁
+# - 冒烟：生产链 zh×5/en×5 全过（zh 8-13字 0.6-0.8s / en 11-36字 0.6-1.6s，失败=0）；
+#   zh 正文经 convinject 五句取得（生产同源路径）；EN convince → VTS-zh 0.13s / zh-CTC 空听 ERROR = 模态缺口登记（非 qwen3 回归）
+# - selftest 三轮：5段 PASS×2 + ROUNDTRIP 单轮 FAIL（「一加一等于二→的一」CER 0.50 同音字家族 flake，登记不改）
+# - 资源：单实例 PSS 936,684KB / convinject 双实例窗 1,970,033KB（吻合卡片 L335「2GB 预测」）；
+#   Threads 27(r4)→37→47 待 ARCH 口径；underrun 0；本 app GC 0；petloop G-10 6/6 两轮；pipelineprobe 补采（A 19240ms vs C 首音频 4771ms）
+# - 边界：零代码 diff；DEBUG 门控/r2/minify/依赖/release 探针/本地档案//sdcard 全未触；fetch-models.sh:69 回滚锚保留
+# - 状态：r5-c 完等回报确认（待裁三项：ROUNDTRIP 阈值 / EN 正文口径 / Threads-PSS 口径）；r5-d 归后执行；r2 继续不实施

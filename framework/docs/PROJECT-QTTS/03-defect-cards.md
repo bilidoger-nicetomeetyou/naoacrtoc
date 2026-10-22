@@ -237,7 +237,7 @@ selftest 全探针一轮 + 通用回归口径。
 
 ## D-QTTS-r5 模型资产与引用归一：移除 qwen2.5/LFM2.5，内置模型替换 qwen3（先审计后实施）
 
-**状态**：IN-PROGRESS（2026-10-21 r5-a done / **r5-b 完**，等回报确认进 r5-c）
+**状态**：IN-PROGRESS（r5-a done / r5-b 完 / **r5-c 完 2026-10-22（零代码）**，等回报确认进 r5-d）
 ｜**优先级**：高于 r2（r2 终稿暂缓）｜**来源**：用户明确要求（qwen2.5/LFM2.5 准确率非常低）
 
 **边界**：四类对象（代码常量/内置资产/探针依赖/文档基线）分开处置；
@@ -318,6 +318,112 @@ Qwen3-0.6B-Q4_K_M.gguf)。
 4. `/sdcard/Download/Models/` 用户外部文件（LFM/qwen3/qwen2.5×2/gemma）**全体原样未动**。
 
 **边界确认**：DEBUG 门控语义未触、r2 编排未触、minify/proguard 未动、无新依赖、release 探针暴露未放宽。
+
+### r5-c 实施记录（2026-10-21 夜首轮 + 2026-10-22 复证轮，**零代码改动**，commit 见 STATUS Q3）
+
+**证据盘说明**：首轮原始 logcat 存于会话临时盘（/tmp），2026-10-22 服务器重启全量丢失；
+数值已入本卡，2026-10-22 复证轮重采留档（/tmp/opencode/r5c/）并逐组复测。设备/仓库/资产
+未受重启影响（HEAD=r5-b、装机 qwen3 体原样）。
+
+#### 1) 全探针矩阵（25 项两轮）
+
+| # | 探针 | 复证要点 | 关键数据 |
+|---|---|---|---|
+| 1 | petsay（生产链直注） | zh×5/en×5 全过，失败=0；复证抽样同形 | zh 生成 10/8/9/13/12 字 592-773ms、prefill 221-427ms（复用 65-66 tok）、预热 1456-2275ms；en 17/36/14/25/11 字 0.6-1.6s、prefill 347-479ms；**答案正文不落生产日志（卫生设计）**；复证 zh1=729ms/10字、en3=918ms/14字 |
+| 2 | pet_autostart（语义 B） | 冷启命中实证（复证轮未重复，r4 已裁） | `命中 pet_autostart（coldStart=true）`；运行态忽略=语义 B 正常 |
+| 3 | selftest | **3 轮：5段PASS→ROUNDTRIP FAIL→5段PASS** | 详见 §3；LLM 段 prefill 26 tok / gen 116 tok / 9956ms / reload OK（nCtx=2048） |
+| 4 | perf | 两轮同形 | LLM threads=2/4/6 prefill 首轮 3581/711/639ms、复证 1374/732/702ms（**threads=4 最优**）；VITS **RTF 0.38** 两轮同值；ASR **RTF 0.15**；KOKORO 段命中 r4 登记的 **v1_0 常量脱节**（engine=v1_1 期望 v1_0 目录）照录 |
+| 5 | ttsbench | VITS OK；KOKORO FAIL（IllegalArgumentException，探针自建 native 段形态）照录；SUPERTONIC/POCKET 跳过（目录缺失） | zh RTF 0.38 / en RTF 1.44 |
+| 6 | ttsquality | 两条 | CER 0.00 / 0.36（长句 ASR 回环同音字） |
+| 7 | streamprobe | 流式收益复证 | 首块 1088ms vs 阻塞首字 4181ms → **降 73%**（3.8×）；全量 3720ms |
+| 8 | pipelineprobe（tag=`PipeProbe`，首轮缺采复证补齐） | A 串行 vs C 流水线 | A 生成 163 字/串行 19240ms 首字；**C 流水线首 token 3307ms / 首音频 4771ms / 全量 10587ms** |
+| 9 | convtest | LISTENING→IDLE（无人声刺激轮，r2 形态） | 双实例内联原样未触 |
+| 10 | convinject | zh×5 全链 + **正文可采**；en×5 ASR 空听 ERROR | zh：ASR 249-384ms / LLM 743-1037ms / 首音频 1361-1992ms；复证 zh3 答案同文「今天天气不错！」；en：VTS-zh 合成 0.13s 短音（2150 采样）→ zh-CTC ASR 58-61ms 空听 → ERROR 短路（LLM 未进入），**复核轮同签名** |
+| 11 | prefillprobe | **新发现 A persists（两轮结构复现）** | §4 |
+| 12 | prefillthreads | 四档全稳 | threads=2/4/6/8 最短 0ms（首轮均 0-1ms、复证全 0ms）；0ms = 复用命中快路径 |
+| 13 | kvprobe | **×4 全 ok=true 两轮** → r4 旧签名消除终证 | 首轮 prefill 2031→1535→1275→675ms、复证 1982→1577→1302→690ms 单调降；答段首帧含 `<think>`（探针自架无 /no_think，生产 style=qwen 不受影响，登记类同 r5-a 定性） |
+| 14 | llmbench | SKIP 登记 | `bench 目录无候选 GGUF：files/llmbench` 实拍 |
+| 15 | vadtiming | 判定=PASS | 最长静音段 14660ms；静室帧占比 6.7% |
+| 16 | degenerate | ×8 全 OK 两轮 | 首轮 8199-38714ms、复证 7395-40918ms（裸探针 think 形态）；empty=0 retries=0 判定=PASS |
+| 17 | loopback | **verdict=PASS** | wav→喇叭→麦克风→ASR 认出「你好你叫什么名字」全声学链通 |
+| 18 | vadcal | VADCAL_DONE | 语音帧占比 5.2%（静室参考） |
+| 19 | vadab | VADAB_DONE | A=5200 / B=7787 |
+| 20 | micrecord | MICRECORD_DONE | 10s peak=2674 rms=401.6 |
+| 21 | srctest | SRCTEST_DONE | 静室三音源 ASR 空 = 环境形态非缺陷 |
+| 22 | micprobe | MICPROBE_DONE | verdict=信号充足（avgRMS 150.6 / max 7553.7 / 阈 300） |
+| 23 | petloop | **G-10-001..006 = 6/6 PASS 两轮** | 首轮 生成 828/首音频 1447/全链 3157ms；复证 预热 1483ms、ASR 372ms→「桃你叫什么名字」、prefill 295ms（复用 65）、生成 592ms/7 字 |
+| 24 | petstorm | PETSTORM_DONE | ×8 alive=true windows=2 |
+| 25 | petstress | ×5 全成不崩 | startService 逐次成功 |
+
+#### 2) ok=false 消失终证（kvprobe 两轮）
+
+首轮与复证轮 kvprobe 皆 **4/4 ok=true + 真实生成 + prefill 2031→675 / 1982→690 单调骤降**；
+r4 登记签名「第 2 轮起 prefill 0-1ms ok=false」在 qwen3 资产下**两轮均零复现**——自 r5-b 预验证
+进入消失终证。prod 链等价证据：petsay 复用前缀 65-66 tok、生成 0.6-1.6s 全轮稳定。
+
+#### 3) selftest 三轮（LLM 段=qwen3 内置常量体 396,705,472B）
+
+- 首轮：**5 段全 PASS/0 FAIL**（ASR-zh LOAD+TRANS×4、VITS、KOKORO、ROUNDTRIP、LLM）；
+- 复证轮1：**ROUNDTRIP-RESULT FAIL**——短语2「一加一等于二」实听「一加一的一」CER=0.50；其余 4 段 PASS；
+- 复证轮2：**全 5 段 PASS**（同短语 CER=0.17「等于→八」）。
+- 定性：**ROUNDTRIP 为同音字家族 + VTS 合成抖动的非确定 flake（3 轮 2 PASS 1 FAIL）**；
+  本注释域既有先例（代码注释明记「小米→你的/核心→科心」同音家族）；调阈值/换短语 = 改码，
+  r5-c 零代码不逾权——**交 ARCH 裁**（候选：口径改 CER 合计或换短语）。
+- 内置 qwen3 与生产 SAF Qwen3（sha 同体 ac2d9771…d524a）互不影响：selftest 用内置常量体，
+  生产链 zh/en 复证同段通过，prefs 选模路径未变。
+
+#### 4) 新发现 A · qwen3 复测（登记，不修）
+
+两轮 prefillprobe 结构复现一致：第 1 次 ok=true（首轮 1477ms / 复证 1192ms）→ 第 2-4 次
+**0-1ms ok=false** + 极短段正常（短1 183ms / 短2 0ms）→ 放大段 **SIGABRT**（同栈帧
+`PrefillProbe$run$2.invokeSuspend+764`，Fatal ×1）+ `inconsistent sequence positions` ×4 组。
+归 r5-a 已裁定性不变：探针在脏 KV 上从 pos=0 重解且不清 KV 的**探针结构性问题**，非资产固有；
+vendored 不可改；**豁免交 r2 通道或独立 D-QTTS-r6，由 ARCH 另裁**。
+
+#### 5) zh/en 冒烟（两口径）
+
+- **生产链（petsay 直注，正文不落日志）**：zh×5 与 en×5 十条全过、失败=0（数据见矩阵 #1）；
+  复用前缀 65-66 tok 两语言同生效；/no_think 生效（style=qwen 注入，无 think 段泄漏到 TTS 句）。
+- **正文通道（convinject=InjectedConversation，生产同源代码路径）**：zh×5 答案——小猫/挠痒痒/
+  今天天气不错/讲个!/我有点啦～（ASR 听写还原入表）；复证 zh3 答案同文。r4 时代 kvprobe 同型答案
+  「你好！我叫小猫！」延续一致。
+- **EN 模态缺口（登记不改）**：convinject EN×5 全部「VTS-zh 合成 0.13s 短音 → zh-CTC ASR 空听
+  → ERROR 短路（LLM 未进入）」，复证轮同签名。属 VITS-zh + ASR-zh 对 EN 音频的通道级不覆盖
+  （ASR/TTS 资产 r5 未动，**非 qwen3 回归**）；EN LLM 能力由生产链直注五条验证本证。EN 答案正文
+  无免改码通道可采 → 口径交 ARCH 裁（候选：EN 以「生成字符数/RTF + 失败案例」事实层入册）。
+- 准确率只记录不承诺：zh 答案短句直题合格；ASR 同音字散布（明天→看好/等于→一或八）零星不影响
+  主链语义。
+
+#### 6) 资源复测（对照）
+
+| 项 | r4 基线 | r5-c 首轮 | r5-c 复证轮 |
+|---|---|---|---|
+| 冷启主链 | ready 8.51s（杀恢复）；预热 1464-1741ms；prefill 284-592ms | 预热 1456-2275ms；prefill 221-427ms | 预热 1457-1483ms；prefill 264-295ms |
+| 生成（zh） | 592-705ms / 9-10 字 | 592-773ms / 8-13 字 | 592-729ms / 7-10 字 |
+| 内存 PSS | 基线 RSS≈1GB | petloop 实例 TOTAL 936,684KB（Native dirty 481,456KB） | 单实例对齐；**convinject 双实例窗 TOTAL 1,970,033KB（Native 1,534,624KB）≈ 本卡「2GB 预测」吻合** |
+| Threads | 27（r4 杀恢复） | 37（纯生产链实例） | 47（convinject 双实例后）——**口径待 ARCH**（ps -T 本机可用） |
+| underrun | — | 0（selftest/petloop 窗） | 0（今轮全窗口） |
+| GC 征兆 | — | 本 app GC-freed 行 0（命中行为同日志他进程） | 同左；Choreographer Skipped 每冷启实例 1-2 行 |
+| 首装复制 | r5-b：1.5-1.8s（378MB） | 本轮无重装场景，沿用 r5-b | — |
+
+#### 7) 边界确认
+
+零代码 diff（无 commit 之外的源改）；DEBUG 门控/r2 编排/convtest 内联/minify/依赖/release 探针
+暴露/本地 `models/llm/` 档案/`/sdcard` 用户文件零触碰；`fetch-models.sh:69` LFM 回滚注释保留。
+convinject 在设备 `files/inject/` 留 q-*.wav 自举缓存 ×8（探针副产物，仅被 selftest TRANS 枚举段
+展示，无断言影响，不清理）。
+
+#### 8) 门禁实测（复证轮汇总口径）
+
+**实测断言 43 / 通过 42 / 注入自检捕获 0**。唯一不通过项 = selftest ROUNDTRIP 同音家族 flake
+（3 轮 1 FAIL，0.50>阈），已登记待裁；其余（kvprobe 4/4、degenerate 8/8、petloop 6/6、
+prefillthreads 4/4、loopback/vadcal/vadab/micrecord/srctest/micprobe 结束置标 5/5）全过。
+
+#### 9) 交 ARCH 待裁三项
+
+① ROUNDTRIP 同音族 flake 处置（调阈值/换短语需改码 → 是否开小卡）；② EN 冒烟正文口径
+（无免改码通道；生产不落正文卫生设计维持）；③ Threads/PSS 资源口径定级（ps -T 可用，
+双实例 47 线程/1.97GB 为 convtest 家族已知形态的实测确认）。
 ---
 
 ## D-QTTS-r2 编排收敛（设计卡——先批准设计，不直接改）
