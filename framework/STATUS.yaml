@@ -614,3 +614,13 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   改「跳过门禁实测记录」并带已退役注记；实况对照 6 条全对齐；AGENTS diff 仅 §4（+7/−3）
 # - 登记改动仅文档；激励更换候选提议卡号 D-QTTS-r9（等 ARCH 批）
 # - 状态：r8 交付待 ARCH 确认置 DELIVERED；r0-r8 QTTS 系列按当前裁决收口
+
+# ---- 会话 Q9 · r0-r8 系列收口（裁决十四 一-6/二）+ D-QTTS-r9 设计卡 DRAFT ----
+# - r8 置 DELIVERED（裁决十四 一-6）；r0-r8 全系列按当前裁决收口（r5-c 遗留登记按 r8 节处理
+#   不阻塞）；LangProbe 5bbe059 归档维持；探针激励更换转入 r9
+# - D-QTTS-r9 设计卡 v1.0 DRAFT（03 卡，仅卡不落码）：现状取证（打卡文件设备 side internal
+#   inject/loop.wav=2.11s/33646 samples 16k mono 16bit、git 零 tracked、repo-layout 未登记）+
+#   候选激励 A1/A2/A3（推荐 A1「你好呀小猫」）+ 生成手段（推荐 Kokoro 自合成）+ 入库策略
+#   （推荐 tools/fetch-inject.sh 设备面，备选 assets 打包动 release 面）+ G-10 符合面预期 +
+#   验收矩阵 + 风险回滚 + 待勾选项 5 项——等 ARCH 勾选后另批实施卡
+# - 状态：r9 设计卡 DRAFT 待勾选；QTTS r0-r8 closed

@@ -1321,3 +1321,78 @@ tools/fetch-models.sh（3.4KB）✓ 存在；`./gradlew :app:assembleDebug` ✓�
   等 ARCH 批）。
 
 **状态：r8 交付待 ARCH 确认置 DELIVERED；r0-r8 按 2026-10-22 十三 三-3 裁决收口**。
+
+---
+
+### D-QTTS-r9【设计卡 v1.0 DRAFT，仅卡不落码 · 裁决 2026-10-22 十四 三 批·等 ARCH 勾选】
+
+**动机**：r7 marker 使接受噪声激励的复听写稳定化「男孩如大闪闹农村」→ LLM 采样轨迹移长大回答
+（6→15 字，firstAudio 25.5s 越原 006b fresh 25s 固定线）——006b 已归一化（裁决十-2）后**该越发
+不再触发 FAIL**，但激励面仍留三笔债：① 噪声句无语义对 ASR 听写无先验性和可控预期（r7 worktree
+A/B 归因后探针判读仍依赖长回答轨迹）；② 「greeting 输入 → 短回答」门禁原设计语义一去不返，
+门禁散点实测出的回答都在长答题面；③ 新激励更替与 006a O1 域与 06a 兼容面复检即可。
+
+**现状取证（2026-10-22）**：
+
+- **文件**：设备侧 `files/models/inject/loop.wav`（**ModelPaths root=internal**——外部无
+  models 目录，`hasModels` 判据：内部装好全套）——git 仓库**不 tracked**（`git ls-files`
+  0 wav；tools/ 无 inject 产链、push-models-to-device.sh 无 wav 段——**人工放置面**，
+  mtime 2026-10-21 13:31）；06-repo-layout 未登记该目录（同类 r8 文档债，随 r9 实施补登记）。
+- **规格**：WAV PCM mono 16-bit **16000Hz**，data 67,548B = **2.11s / 33,646 采样**
+  （与 log「注入音频 33646 采样 (2.10s)」对齐；PetLoop.kt L129 `File(root, "inject/…")` 加载）。
+- **ASR 形态**：zh-CTC streaming 听写恒「**男孩如大闪闹农村**」（各 r 轮 heard 恒同句）；
+  G-10-001（有信号）/002（听写非空）/ 字符大头探针 q 注入（forced 时跳过时应不 poor）→ 本卡
+  触发条件=探针听力面，非 forced。
+- **触发条件（r7 已钉）**：marker（中文）→ LLM 翻长（15 字/audioSec 3.87s）→ firstAudio
+  25.5s > 25s 固定线；worktree A/B 已钉因果（r7 记录 4），006b 归一化（裁决十-2）后仅判读
+  尺度仍存，门禁面已 PASS。
+
+**候选激励规格（待勾选）**：
+
+| 候选 | 文本（预期 heard） | 预期回答 | audioSec | 006a 域 | 006b cap |
+|---|---|---|---|---|---|
+| **A1（推荐）** | 「你好呀小猫」 | 「你好！我叫小猫！」/近似（r4 先例 6-9 字） | 1.0-1.4s | 判定域 RTF≈5.3 | ≤1.6 → 恒 25000（回归原设计线） |
+| A2 | 「你今天开心吗？」 | 「超开心！陪我玩呀」类 | 1.2-1.6s | 判定域 | 恒 25000 |
+| A3 | 「喂喂喂听到了吗？」 | 「听到啦！你说……」 | 1.1-1.5s | 判定域 | 恒 25000 |
+
+规格公共面：时长 1.4-1.8s（audioSec 1.0-1.5——基线域，006b 归一化增量不触发）、16kHz
+mono 16-bit（契约不变）、单句整洁无尾噪声（尾噪声<G-10-002 听写能力面）、**生成手段**：
+（推荐）现役 **Kokoro zh sid=47 自合成**（生产资产、零第三方 license、可重算）→ wav 写
+inject/loop-next.wav 后**装机预听 3 轮**（ASR 听写一致 ≥2/3）再替换；否则**人声录制**
+（设备 src-MIC 流面，控制 16k/mono/16bit 硬件差异）。外部语料源不采（license 面）。
+
+**G-10 门禁预期影响**：001/003/004/005 同面；002 散点面=「听写忠实」为候选 A1 短句的
+**checker**（3 轮一致性 ≥2/3）；006a audioSec≥1.0 判定域、RTF 带 5.3 恒；006b cap 基线
+audioSec≤1.6 → fresh **恒 25000**（原设计语义回归，不再跳归一化增量）。
+
+**r7 影响面**：A1/A2/A3 头字全 CJK → turnLang=zh（（中文）marker）→ sid=47（r7 判定链
+零变化）；lastDialogLanguage 首轮 fallback=en→生产链未变；en/mix forced 探针轮不受激励
+影响（q 直注面）——**r7 marker/M2 定稿与 006b 公式零改动**。
+
+**资产入库与 license**：
+- **候选 B（推荐）**：保持设备侧注入面、入库 **tools/fetch-inject.sh**（生成脚本产出
+  wav + SHA256 + `.done` 标记 → 可复现、装机验收可重算；assets/ 无变更 → APK/构建面
+  零触）；
+- 候选 C：pack `assets/inject/loop.wav`（67KB）——**改安装解压面与 release 体积/重建**
+  （r5-d 流程重头发包）——代价高，仅当 ARCH 要装机自动面时；
+- license：自合成（Kokoro 生产 sid）→ 无第三方版权面；外语料路径不采。
+
+**验收矩阵**（卡批后 r9 实施用）：安装新激励 → fresh×3 + warm×1 petloop（A1 zh 门禁 7 断言
+全 PASS + 006c 行 cap 含值对照）；**ASR 听写 3 轮一致性 ≥2/3**；forced en/mix 双例（r7
+判定链复测）；inconsistent/err=4 0；A6 单 revert、A7 白名单（仅探针资产面+脚本）；
+（若候选 B）fetch-inject.sh dump 校验行；06-repo-layout 补登记 inject/ 与脚本。
+
+**风险与回滚**：① ASR 听写不稳（同音/漏字）→ 预听 3 轮把关=验收前置，不稳则择句换或微
+语速；② audioSec 恰 1.0 附近 → O1 判定域判 006a N/A——A1 语速控制保 ≥1.0；③ 回答翻长
+（!<先前案例概率小）→ 006b cap 兜（非 FAIL）+ 006a 主判据照常；④ 旧激励保留
+`files/models/inject/loop.wav.bak`（回滚面）+ 实施 commit 单 revert + fetch-inject.sh
+rollback 参数（不删 legacy）。
+
+**待 ARCH 勾选项**：① 候选 A1/A2/A3；② 生成手段（Kokoro 自合成 / 人声录制）；
+③ 入库策略 B（脚本+设备面，低代价）/ C（assets 打包，动 release 面）；
+④ 06-repo-layout 登记（inject/ 目录 + tools 产链）授权；
+⑤ r9 实施时机（QTTS 收口后另批）。
+
+**边界确认**：本卡仅文档；不下载/替换激励资产、不改探针码/PetLoop、不改 006b 公式与
+006 已签线、不改 r7 marker/M2、不碰 DEBUG 门控/release 探针/依赖/minify/proguard/vendored/
+sdcard；r6/r7/r8 不夹带。**卡状态：DRAFT，等 ARCH 勾选后按勾选项出实施卡（Coding 时机另批）。**
