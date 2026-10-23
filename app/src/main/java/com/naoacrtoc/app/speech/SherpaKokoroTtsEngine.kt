@@ -30,6 +30,10 @@ class SherpaKokoroTtsEngine(
 
     private var tts: OfflineTts? = null
 
+    // D-ROUTE-01 能力声明：v1_1 为 zh-en 双语模型（zh lexicon + espeak en 音素）
+    override val supportedLanguages: Set<String> = setOf("zh", "en")
+    override val nativeSampleRate: Int = SAMPLE_RATE
+
     override val voices: Map<String, String> = mapOf(
         // kokoro-multi-lang-v1_1 官方 sid 表（sherpa docs）：0-1 af 美式女声，
         // 2 bf 英式女声，3-57 zf 中文女声，58-102 zm 中文男声（ADR-007：按语种选音色）

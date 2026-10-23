@@ -34,6 +34,11 @@ class SupertonicTtsEngine(
 
     private var tts: OfflineTts? = null
 
+    // D-ROUTE-01 能力声明：官方语种表 en/ko/es/pt/fr（实测中文可输出，但按官方契约
+    // 声明路由能力；zh 实测面=注记，不宣称支持）
+    override val supportedLanguages: Set<String> = setOf("en", "ko", "es", "pt", "fr")
+    override val nativeSampleRate: Int = SAMPLE_RATE
+
     override val voices: Map<String, String> =
         (0 until NUM_SPEAKERS).associate { it.toString() to "voice-$it" }
 

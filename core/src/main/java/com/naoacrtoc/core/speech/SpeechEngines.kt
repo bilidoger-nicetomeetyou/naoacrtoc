@@ -42,10 +42,20 @@ interface AsrEngine {
  * 契约：
  *  - [synthesize] 必须按**输出文本的实际语种**选择音色（ADR-007 / F-08）
  *  - 禁止回落到系统 [android.speech.tts.TextToSpeech]（ADR-006 / F-02）
+ *
+ * 能力声明（D-ROUTE-01 路由表契约）：[supportedLanguages] 与 [nativeSampleRate] 是
+ * 引擎对路由器**如实承诺**的能力面——路由按它做能力比对与播放重采样决策，
+ * 缺声明 = 不可路由（可靠更换的前提）。声明超出真实能力 = 缺陷（例：VITS 声明 en）。
  */
 interface TtsEngine {
 
     val engineId: String
+
+    /** 该引擎**实际可朗读**的语种集合（BCP-47 基本码）。路由能力比对依据。 */
+    val supportedLanguages: Set<String>
+
+    /** 引擎原生输出采样率（Hz）。播放链据此重采样，不依赖实测猜值。 */
+    val nativeSampleRate: Int
 
     /** 该引擎支持的音色，key 为音色 ID，value 为可读名 */
     val voices: Map<String, String>

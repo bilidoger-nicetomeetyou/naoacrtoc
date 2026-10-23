@@ -27,9 +27,14 @@ import kotlin.math.roundToInt
  */
 class SherpaVitsTtsEngine(
     override val engineId: String = ENGINE_ID,
-) : TtsEngine {
+) : TtsEngine, SpeechRouter.StreamingCapableTts {
 
     private var tts: OfflineTts? = null
+
+    // D-ROUTE-01 能力声明：aishell3 为纯中文模型（内置英文/多音素词表），
+    // 对拉丁文本产出的波形不可懂——**如实声明 zh**，en 请求由路由层拒绝/择他。
+    override val supportedLanguages: Set<String> = setOf("zh")
+    override val nativeSampleRate: Int = SAMPLE_RATE
 
     /** aishell3 共 174 个说话人；这里只暴露常用中文音色名，实际 id 见启动日志 */
     override val voices: Map<String, String> = mapOf(
@@ -78,7 +83,7 @@ class SherpaVitsTtsEngine(
     }
 
     /** 暴露原生句柄给流式合成器（StreamingSynthesizer）使用 */
-    fun raw(): OfflineTts? = tts
+    override fun raw(): OfflineTts? = tts
 
     /** 设置页派生（Prefs）：默认说话人与语速；load() 时刷新 */
     var defaultSid: Int = DEFAULT_SID
