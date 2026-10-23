@@ -109,7 +109,12 @@ object ModelInstaller {
         "tts/kokoro-multi-lang-v1_1/phone-zh.fst",
     )
 
-    /** 需要目录存在的附属文件（如 dict/） */
+    /**
+     * 目录级资产（D-ROUTE-01）。
+     * r3 时代语义 = 仅 mkdirs（附文件不入位）→ espeak-ng-data/cmn_dict 长期缺失 →
+     * Kokoro 判据失格 → VITS 静默回落 →「英语没有声音」缺陷链（D-VER-01 钉根）。
+     * 现语义 = **递归解压**到设备（install 循环后逐文件幂等落位）。
+     */
     private val DIRS = listOf(
         "tts/vits-aishell3/dict",
         "tts/kokoro-multi-lang-v1_1/dict",
@@ -177,9 +182,55 @@ object ModelInstaller {
         }
 
         val missing = REQUIRED.filter { !File(root, it).isFile }
-        AppLog.i(TAG, "模型安装完成：新增 $installed，跳过 $skipped，缺失 ${missing.size}")
+        // D-ROUTE-01：目录级资产递归解压（espeak-ng-data/cmn_dict、dict/ 等判据文件就位）。
+        // 逐文件幂等（非空跳过），探针轮/每次 installIfNeeded 均可安全重入。
+        var dirInstalled = 0
+        for (dir in DIRS) {
+            val n = installAssetDir(assets, "$ASSET_DIR/$dir", File(root, dir))
+            if (n > 0) AppLog.i(TAG, "已递归解压 $dir：新写 $n 件")
+            dirInstalled += n
+        }
+        AppLog.i(TAG, "模型安装完成：新增 $installed，目录资产新增 $dirInstalled，跳过 $skipped，缺失 ${missing.size}")
         if (missing.isNotEmpty()) AppLog.w(TAG, "仍缺失: $missing")
         return missing.isEmpty()
+    }
+
+    /**
+     * 递归解压 assets 目录资产到 [root] 内对应路径（D-ROUTE-01）。
+     * 目录判定 = assets.list(rel) 非空；单文件 = open+copy；非空文件跳过（幂等）。
+     * @return 本次新写入文件数
+     */
+    private fun installAssetDir(
+        assets: android.content.res.AssetManager,
+        assetDir: String,
+        outDir: File,
+    ): Int {
+        val children = try { assets.list(assetDir)?.toList() } catch (_: IOException) { null } ?: return 0
+        if (children.isEmpty()) return 0
+        if (!outDir.isDirectory && !outDir.mkdirs()) {
+            AppLog.w(TAG, "目录创建失败: ${outDir.absolutePath}")
+            return 0
+        }
+        var n = 0
+        for (name in children) {
+            val rel = "$assetDir/$name"
+            val out = File(outDir, name)
+            val isDir = try { (assets.list(rel)?.size ?: 0) > 0 } catch (_: IOException) { false }
+            if (isDir) {
+                n += installAssetDir(assets, rel, out)
+            } else {
+                if (out.isFile && out.length() > 0L) continue   // 幂等
+                try {
+                    assets.open(rel).use { input ->
+                        out.outputStream().use { o -> input.copyTo(o, 256 * 1024) }
+                    }
+                    n++
+                } catch (e: IOException) {
+                    AppLog.w(TAG, "目录资产解压失败 $rel: ${e.message}")
+                }
+            }
+        }
+        return n
     }
 
     /** 检查必需模型是否齐备（不改动任何文件） */
