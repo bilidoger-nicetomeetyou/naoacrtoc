@@ -137,6 +137,16 @@ class PetService : LifecycleService() {
             // —— Debug 探针：注入文本驱动的生产会话（不依赖真人说话）——
             val say = if (com.naoacrtoc.app.BuildConfig.DEBUG) intent?.getStringExtra("petsay") else null
             if (say != null) startDebugSay(say)
+            // —— D-ROUTE-03b：Debug 探针：复现「点击浮窗」生产通路（经控制面
+            //    RequestSessionStart——录音→识别→回答→朗读全链，无需 UI 点击）——
+            if (com.naoacrtoc.app.BuildConfig.DEBUG &&
+                intent?.getBooleanExtra("pettap", false) == true
+            ) {
+                Log.i(TAG, "[Probe] pettap → 控制面 RequestSessionStart（浮窗点击复现）")
+                com.naoacrtoc.core.router.AppRouter.publish(
+                    com.naoacrtoc.core.router.RouterEvent.RequestSessionStart,
+                )
+            }
             // —— Debug 探针：扬声器重放 wav（声学上等价「用户开口」，走
             //    真实录音→Silero→ASR→LLM→TTS→播放全链）——
             if (com.naoacrtoc.app.BuildConfig.DEBUG &&
@@ -361,6 +371,10 @@ class PetService : LifecycleService() {
      * 【仅 Debug】用注入文本跑一轮生产会话（真实 PetService 引擎，
      * 真实悬浮窗状态、真实播放路径），用于复现用户现场问题。
      * 依赖引擎已就绪：未就绪时直接报错返回。
+     *
+     * D-ROUTE-03：注入面走**生产控制面**（AppRouter.publish(RequestTextSession)）
+     * 与聊天页生产通道同链——探针经唯一通道复现；eng.startWithText 直调面
+     * 保留为 fallback（publish 面失败时探针自证通道故障而非引擎故障）。
      */
     private fun startDebugSay(text: String) {
         Log.i(TAG, "[Probe] 注入生产会话: [$text]")
@@ -374,7 +388,10 @@ class PetService : LifecycleService() {
                 Log.e(TAG, "[Probe] 注入失败：引擎未就绪")
                 return@launch
             }
-            eng.startWithText(text)
+            // D-ROUTE-03：经控制面唯一通道注入（复现生产链面）
+            com.naoacrtoc.core.router.AppRouter.publish(
+                com.naoacrtoc.core.router.RouterEvent.RequestTextSession(text),
+            )
         }
     }
 

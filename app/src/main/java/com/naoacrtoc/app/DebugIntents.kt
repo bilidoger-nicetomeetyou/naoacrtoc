@@ -144,6 +144,35 @@ object DebugIntents {
             }
         },
 
+        // 仅 Debug 构建：控制面注入探针（D-ROUTE-03b——复现「点击浮窗」生产通路）
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez pettap true
+        // 经控制面 publish RequestSessionStart（与浮窗点击同链——录音→识别→回答→
+        // 朗读；sink=null=生产回调面，ephemeral=false= chatLog/persist 真实落盘），
+        // 不走探针直调——复现 D-ROUTE-03 生产唯一通道的金出处。
+        Entry("pettap") { a, _ ->
+            a.lifecycleScope.launch {
+                val ctx = a.applicationContext
+                com.naoacrtoc.app.engine.AppEngines.startPreload(ctx)
+                var waited = 0L
+                while (com.naoacrtoc.app.engine.AppEngines.engine() == null && waited < 120_000L) {
+                    if (!com.naoacrtoc.app.engine.AppEngines.preloadActive() &&
+                        com.naoacrtoc.app.engine.AppEngines.pipeline.value !=
+                        com.naoacrtoc.core.pipeline.PetState.LOADING
+                    ) break
+                    kotlinx.coroutines.delay(200)
+                    waited += 200
+                }
+                if (com.naoacrtoc.app.engine.AppEngines.engine() == null) {
+                    AppLog.e("Probe", "pettap：引擎未就绪，丢弃本轮（无静默回落）")
+                    return@launch
+                }
+                AppLog.i("Probe", "pettap → 控制面 RequestSessionStart（浮窗点击复现）")
+                com.naoacrtoc.core.router.AppRouter.publish(
+                    com.naoacrtoc.core.router.RouterEvent.RequestSessionStart,
+                )
+            }
+        },
+
         // 仅 Debug 构建：端到端链路（注入音频自举，无需真人说话）
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez convinject true --es q
         Entry("convinject") { a, i ->
