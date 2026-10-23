@@ -763,3 +763,20 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - 分步 commit：352b96c（core 控制面+VoiceCache）/ 006eda9（TextCache+合流+
 #   订阅）/ e7d3212（publish 化）/ docs 一笔——单 revert 可试，未推送
 # - 状态：D-ROUTE-03 收口；commit 未推送
+
+# ---- 会话 Q18 · D-ROUTE-03b pettap 探针 DEF-1 修复（r11 冷启死 tap，2026-10-23） ----
+# - 缺陷：pettap 探针挂 activity lifecycleScope；pettap 非 probeExclusive（ADR-014
+#   对照）→ MainActivity autoStartPet → finish()（桌宠独立存活）→ activity 随之
+#   销毁 → 等待循环协程静默取消——「命中 pettap」后零日志零 publish（r11 18:00:45/
+#   18:02:59 两次复现）；与 selftest 同缺陷族（DebugIntents.kt:64-66 前科）
+# - 修法（探针面 Debug 豁免区，零生产语义变化）：①进程级 scope 活过 activity 销毁
+#   ②等待循环 15s 进度印章+finally 终态印章③handleRouterEvent 三请求收讫印章
+#   （无 replay SharedFlow——publish 印≠送达，双印闭环）④PetService 冷启分支
+#   pettap extra 显式跳过日志（防静默吞）
+# - 闭环实测：18:55 时序 命中→引擎就绪（10.7s）→发布印章→协程终态 engineReady=
+#   true→收讫印章（3ms）→真实开轮（7.88s/394 帧，环境静音 0 语音帧属正常）；
+#   证据 /tmp/opencode/r11-pettap-fixed.log（pid 13693，d5b395cf）
+# - 断言：新增 2 项实测 PASS（双印闭环/探针存活过 finish）；DEF-2（忙态重入）/
+#   DEF-3（THINKING/SPEAKING 孤儿持有物）维持 03 卡待 ARCH 裁决，未越权触生产面
+# - commit：58369a2（复现登记 doc，配套 c0b8456）/ 本笔（探针修复+双印章+doc）
+# - 状态：DEF-1 修复闭环（真机实测）；D-ROUTE-03b 修复面待 ARCH 签收

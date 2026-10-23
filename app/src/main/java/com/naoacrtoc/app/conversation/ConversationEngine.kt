@@ -282,9 +282,20 @@ class ConversationEngine(
     /** 请求事件处理（与零动方法同参直发——startListening/sayText/abort 语义不变） */
     private fun handleRouterEvent(ev: RouterEvent) {
         when (ev) {
-            is RouterEvent.RequestSessionStart -> startListening()
-            is RouterEvent.RequestTextSession -> sayText(ev.text)
-            is RouterEvent.RequestAbort -> abort()
+            is RouterEvent.RequestSessionStart -> {
+                // 收讫印章：AppRouter 是无 replay 的 SharedFlow——publish 侧日志
+                // 只证「发过」，本条才证「收到并被消费」（pettap 探针第二判据）
+                AppLog.i(TAG, "[Router] 收讫 RequestSessionStart")
+                startListening()
+            }
+            is RouterEvent.RequestTextSession -> {
+                AppLog.i(TAG, "[Router] 收讫 RequestTextSession（len=${ev.text.length}）")
+                sayText(ev.text)
+            }
+            is RouterEvent.RequestAbort -> {
+                AppLog.i(TAG, "[Router] 收讫 RequestAbort")
+                abort()
+            }
             else -> Unit
         }
     }

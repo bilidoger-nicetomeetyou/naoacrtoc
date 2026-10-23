@@ -1862,4 +1862,29 @@ merge / L738 mergeShort→STATIC play=**真机 AudioFlinger STREAM 停滞 100% �
 - 实测断言 2 项：DEF-1 冷 tap 死 tap **复现 PASS**（18:28 序列）；DEF-2 忙态重入异常链 **复现 PASS**（18:34:41 序列）。
 - NOT_RUN 1 项：DEF-3 THINKING/SPEAKING 变体（需有声会话；真机待约）。
 
-**状态：复现差缺面登记完成（两轨全绿互证）；修复面待 ARCH 裁决开卡；commit 未推送（探针 `c0b8456` 在 tree 无改动）。**
+### 修复登记（DEF-1 探针面，2026-10-23 18:55 实测闭环）
+
+> 范围声明：本段仅落 **DEF-1**（探针面缺陷——DebugIntents 属 Debug 豁免区，
+> 不触生产通路语义）。DEF-2/DEF-3 为生产会话缺陷，维持「待 ARCH 裁决开卡」。
+
+| 项 | 修法 | commit |
+|---|---|---|
+| DEF-1 | `pettap` 探针 `lifecycleScope` → **进程级 scope**（对齐 selftest 同缺陷族前科 `DebugIntents.kt:64-66`）；等待循环加 15s 进度印章 + `finally` 终态印章（engineReady 布尔）；`ConvEngine.handleRouterEvent` 三请求**收讫印章**（AppRouter 为无 replay SharedFlow——publish 印≠送达，双印闭环）；PetService 冷启分支 pettap extra 显式跳过日志（防静默吞） | 58369a2/本笔 |
+
+实测时序（一加5T d5b395cf，证据 `/tmp/opencode/r11-pettap-fixed.log`，pid 13693）：
+
+```text
+18:55:06.476 [DebugIntents] 命中 pettap（coldStart=true）
+18:55:15.674 [ConvEngine] 全部引擎就绪
+18:55:15.778 [Probe] pettap → 控制面 RequestSessionStart（发布印章）
+18:55:15.779 [Probe] pettap 探针协程终态（engineReady=true）
+18:55:15.781 [ConvEngine] [Router] 收讫 RequestSessionStart（收讫印章，距 publish 3ms）
+18:55:25.656 录音 7.88s / 394 帧 → 会话结束 KV 清理（真实开轮；环境静音→0 语音帧属正常）
+```
+
+- 断言新增 2 项：DEF-1 修复后发布↔收讫双印 **PASS**；探针活过 activity `finish()`（协程终态 engineReady=true）**PASS**。
+- 复现命令：`adb shell am start -n com.naoacrtoc.app/.MainActivity --ez pettap true`；
+  期望「命中 pettap → 控制面 RequestSessionStart → [Router] 收讫」印章连续出现
+  （引擎预载完成后 <20s；证据日志 grep `Probe|收讫`）。
+
+**状态更新：DEF-1 已修（探针面双印闭环实测）；DEF-2/DEF-3 维持待 ARCH 裁决。**

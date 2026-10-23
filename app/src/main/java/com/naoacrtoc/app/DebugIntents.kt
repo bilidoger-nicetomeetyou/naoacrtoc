@@ -150,26 +150,48 @@ object DebugIntents {
         // 朗读；sink=null=生产回调面，ephemeral=false= chatLog/persist 真实落盘），
         // 不走探针直调——复现 D-ROUTE-03 生产唯一通道的金出处。
         Entry("pettap") { a, _ ->
-            a.lifecycleScope.launch {
-                val ctx = a.applicationContext
-                com.naoacrtoc.app.engine.AppEngines.startPreload(ctx)
-                var waited = 0L
-                while (com.naoacrtoc.app.engine.AppEngines.engine() == null && waited < 120_000L) {
-                    if (!com.naoacrtoc.app.engine.AppEngines.preloadActive() &&
-                        com.naoacrtoc.app.engine.AppEngines.pipeline.value !=
-                        com.naoacrtoc.core.pipeline.PetState.LOADING
-                    ) break
-                    kotlinx.coroutines.delay(200)
-                    waited += 200
+            // r11 缺陷（已修）：本条原挂 activity 的 lifecycleScope——pettap 非
+            // 探针独占（ADR-014 对照：convtest/petloop 等），MainActivity 会
+            // autoStartPet → finish()（桌宠独立存活），activity 随之销毁 →
+            // lifecycleScope 取消 → 引擎等待循环静默死亡，「命中 pettap」之后再无
+            // 任何日志（2026-10-23 一加5T 两次复现，18:00:45 / 18:02:59）。
+            // 与 selftest 同一缺陷族（见上方 selftest 注释）→ 修法同款：进程级 scope
+            // 活过 activity 销毁。publish 无需 activity 实例，进程在即可达。
+            CoroutineScope(Dispatchers.Default).launch {
+                try {
+                    val ctx = a.applicationContext
+                    com.naoacrtoc.app.engine.AppEngines.startPreload(ctx)
+                    var waited = 0L
+                    while (com.naoacrtoc.app.engine.AppEngines.engine() == null &&
+                        waited < 120_000L
+                    ) {
+                        if (!com.naoacrtoc.app.engine.AppEngines.preloadActive() &&
+                            com.naoacrtoc.app.engine.AppEngines.pipeline.value !=
+                            com.naoacrtoc.core.pipeline.PetState.LOADING
+                        ) break
+                        kotlinx.coroutines.delay(200)
+                        waited += 200
+                        // 进度印章：等待期不再「黑箱静默」，8 条以内封顶（120s/15s）
+                        if (waited % 15_000L == 0L) {
+                            AppLog.i("Probe", "pettap 等待引擎 ${waited / 1000}s（预载中）")
+                        }
+                    }
+                    if (com.naoacrtoc.app.engine.AppEngines.engine() == null) {
+                        AppLog.e(
+                            "Probe",
+                            "pettap：引擎未就绪（waited=${waited / 1000}s），丢弃本轮（无静默回落）",
+                        )
+                        return@launch
+                    }
+                    AppLog.i("Probe", "pettap → 控制面 RequestSessionStart（浮窗点击复现）")
+                    // 收讫判据看 ConvEngine 的 handleRouterEvent 印章（SharedFlow
+                    // 无 replay——publish 返回 true 不等于有人收到，双印才闭环）。
+                    com.naoacrtoc.core.router.AppRouter.publish(
+                        com.naoacrtoc.core.router.RouterEvent.RequestSessionStart,
+                    )
+                } finally {
+                    AppLog.i("Probe", "pettap 探针协程终态（engineReady=${com.naoacrtoc.app.engine.AppEngines.engine() != null}）")
                 }
-                if (com.naoacrtoc.app.engine.AppEngines.engine() == null) {
-                    AppLog.e("Probe", "pettap：引擎未就绪，丢弃本轮（无静默回落）")
-                    return@launch
-                }
-                AppLog.i("Probe", "pettap → 控制面 RequestSessionStart（浮窗点击复现）")
-                com.naoacrtoc.core.router.AppRouter.publish(
-                    com.naoacrtoc.core.router.RouterEvent.RequestSessionStart,
-                )
             }
         },
 

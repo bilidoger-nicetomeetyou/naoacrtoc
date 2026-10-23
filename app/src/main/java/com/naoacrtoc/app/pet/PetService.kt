@@ -160,6 +160,12 @@ class PetService : LifecycleService() {
         }
 
         // 步骤 1~2：先有可见悬浮窗
+        // —— Debug 探针落空面：pettap 只在已前台分支复现「点击浮窗」（浮窗不在，
+        //    点击语义无从谈起）；冷启动时段由 MainActivity 侧 DebugIntents
+        //    承接（等待引擎→发布）。这里显式打点，防 extra 静默丢失（诊断黑洞）
+        if (com.naoacrtoc.app.BuildConfig.DEBUG && intent?.getBooleanExtra("pettap", false) == true) {
+            Log.w(TAG, "[Probe] pettap：服务非前台（冷启分支），由 MainActivity DebugIntents 承接——此处跳过")
+        }
         if (!ensurePetWindow()) {
             // 没有悬浮权限就别占着前台不放，直接退出，避免留下僵尸前台服务
             Log.w(TAG, "悬浮窗不可用，停止服务（缺少 SYSTEM_ALERT_WINDOW？）")
