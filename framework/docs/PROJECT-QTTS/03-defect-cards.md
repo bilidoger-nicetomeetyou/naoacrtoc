@@ -1710,3 +1710,65 @@ sid=47；006b cap **恒 25000**；passed **6/6**×3；Fatal/SIGABRT/inconsistent
 - docs 本卡+ADR-016+STATUS Q15+VOICE.md 一笔
 
 **状态：实施完成+复证轮全绿+缺陷「英语没有声音」收口；D-ROUTE-01 收口，commit 未推送（待 ARCH DELIVERED 签）。**
+
+## D-ROUTE-02（路由中枢与三大高性能缓存 · 全链路由化）实施记录（2026-10-23，用户架构图三段式直授）
+
+> 用户给出目标架构图：**路由为中心的星型拓扑**——录音/文本输入/主界面（设置页/
+> 对话页）/桌宠/文件储存/设置/多语言语音播放/多语言语音识别/LLM/VAD 全部经由
+> 「路由」中心互联，中心附属**三大高性能路件（语音缓存/文本缓存/路由表**）。
+> 三段式直授（深度研究分析 > 计划设计逻辑代码和相应测试代码 > 执行 > 闭环测试）。
+> 冻结面影响：F-02 强化（无候选显式失败语义泛化至 ASR/VAD）；AI-07（sherpa 边界）
+> 保持；探针面零动；canonical `loop.wav` 零接触。
+
+### 研究定案（现状拓扑 vs 图差距）
+
+| 图中节点 | 现状 | 差距 |
+|---|---|---|
+| 路由中心 | ConvEngine 中心化直连 6 模块 | 无全局中枢（SpeechRouter=TTS-only） |
+| 录音/播放 | MicCapture/VoicePlayer 直连字段 | 不注册 |
+| ASR/LLM/VAD | 各引擎字段直连 | 不在路由表 |
+| 主界面/对话页 | AppEngines.engine() 直连+1s 轮询 | 无事件通道 |
+| 语音缓存 | recordBuf=ConcurrentLinkedQueue 无上限（OOM 面） | 无高性能形态 |
+| 文本缓存 | history/chatLog=ArrayDeque+手工 while 淘汰 | 无独立形态 |
+
+### 架构实施（core/router 四件套 + app 侧注册面）
+
+- **AppRouter**：类型化事件中枢（SharedFlow 64 缓冲 DROP_OLDEST；四类封闭事件
+  TtsEngineSelected/ModelStatus/SessionDone/PetStateChanged；**观测面**语义——
+  发布面就绪、消费方自由订阅、初代不强制消费=生产行为零变化）；
+- **RouteTable**：全通道注册表择优（判据=缺失清单×首就绪命中×全 fail=null
+  显式失败——D-ROUTE-01 三级语义泛化；**LogSink 可插拔**=core 零 android
+  依赖，单测默认丢弃观测；app 侧 AppEngines.startPreload 注入 AppLog）；
+- **AppRouteRegistry**：ASR/VAD 入表（判据=asr/multi 4 件/silero_vad.onnx）；
+  LLM **判据入表、工厂保留现场**（Prefs/SAF 自选装配面复杂参）；
+- **三大高性能缓存**：AudioRingBuffer（定长覆写 4096 帧≈82s/O(1) totalSamples/
+  API 同构）+ BoundedHistory（上限淘汰 8/50——原 while-size 语义类化）+
+  TokenBuffer（take 即清——流式缓冲面就绪备用）；
+- **ConvEngine 同构替换**：recordBuf/history/chatLog→缓存类（API 同构零行为
+  变化）；asr/vad 装配走 Registry（Silero→EnergyVad 保底=R-16 结构保持）；
+  publish 两处接入。
+- SpeechRouter（TTS 表）零动（D-ROUTE-01 收口面）；PetService/ChatPage 事件
+  订阅面=后续卡渐进接入（流水线 StateFlow 已名分）。
+
+### 闭环测试（`:core:testDebugUnitTest` 21/21 + deb 复证 3 轮）
+
+| 面 | 判读 | 结论 |
+|---|---|---|
+| core 单测 11 例（新） | 覆写淘汰/快照隔离/并发安全/择档三级语义/history 上限/take 即清 | 全绿 |
+| 既有 pipeline 10 例 | SentenceSplitterTest | 全绿（无回归） |
+| zh q 轮复证 | `ASR 档位: sherpa-zipformer-zh-en-trans`（Registry）+`TTS 档位: sherpa-kokoro-multilang-v1_1`（SpeechRouter）+PETLOOP_DONE **7/7** bytes=76018 | 路由链齐+缓存面行为等价 |
+| convtest 静音轮 | `通道=vad 择优 → #1 silero-vad 判据就绪 → 命中`+`录音诊断: 7.88s 语音帧=0/总帧=394`（AudioRingBuffer）+LISTENING→IDLE | VAD 入表+缓冲面等价 |
+| en q 轮复证 | turnLang=en → **双句**合成（22+28 字 sid=0 @24000Hz）——句切流+文本缓存面等价 | EN 有声线保持 |
+
+- AppRouter 事件=观测面（logcat 无直接 print=设计内；契约面=单测+事件类封闭）。
+- 遗留注记①ChatPage 1s 轮询保留（订阅面就绪后渐进接口）②SessionDone.asrMs=-1
+  （局部面不可得——PetLoop 自身统计承担）③LLM 工厂保留现场（后续卡可入表）。
+
+### 分步 commit（单 revert 可试；未推送）
+
+- `8ffeebc` feat(core): router 四件套+单测 11 例 [D-ROUTE-02]
+- `1ca9013` feat(speech): AppRouteRegistry+LogSink 布线 [D-ROUTE-02]
+- `9c95664` feat(conversation): ConvEngine 三缓存+Registry 接入+publish 面 [D-ROUTE-02]
+- docs 本卡 + ADR-017 + STATUS Q16 一笔
+
+**状态：实施完成 + 闭环测试全绿；D-ROUTE-02 收口，commit 未推送（待 ARCH DELIVERED 签）。**

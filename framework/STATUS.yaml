@@ -713,3 +713,27 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - 分步 commit：9931726（speech 路由表+能力声明）/ ed05e70（ConvEngine 接入）/
 #   f0b8fdb（installer 递归解压）/ docs 一笔——单 revert 可试，未推送
 # - 状态：D-ROUTE-01 收口；commit 未推送
+
+# ---- 会话 Q16 · D-ROUTE-02 路由中枢与三大高性能缓存（用户架构图三段式直授，2026-10-23） ----
+# - 用户架构图：路由中心星型拓扑（录音/文本输入/主界面/桌宠/文件储存/设置/播放/
+#   识别/LLM/VAD 全经路由互联）+ 中心三大高性能路件（语音缓存/文本缓存/路由表）
+# - 现状差距：ConvEngine 中心化直连 6 模块；缓存内嵌散布（recordBuf 无上限 OOM 面/
+#   history-chatLog 手工淘汰/llmText 局部）；SpeechRouter=TTS-only
+# - 架构新面（ADR-017，core/router 包）：AppRouter 类型化事件中枢（SharedFlow
+#   64 缓冲 DROP_OLDEST；四类封闭事件；观测面语义——发布面就绪不强制消费=生产行为
+#   零变化）/ RouteTable 全通道注册表择优（判据=缺失清单×三级语义同 D-ROUTE-01；
+#   LogSink 可插拔=core 零 android 依赖）/ AudioRingBuffer（定长覆写 4096 帧≈82s
+#   O(1) totalSamples）/ BoundedHistory（上限淘汰 8/50）/ TokenBuffer（take 即清）
+# - app 面：AppRouteRegistry（ASR/VAD 入表；LLM 判据入表工厂保留现场——Prefs/SAF
+#   复杂参）；ConvEngine 同构替换三缓存+asr/vad 装配走 Registry（Silero→EnergyVad
+#   保底=R-16 保持）+publish 两处；SpeechRouter TTS 表零动（D-ROUTE-01 收口面）
+# - 闭环测试：:core:testDebugUnitTest 21/21（router 新 11+pipeline 既有 10）；deb
+#   复证 3 轮——zh q 7/7 bytes=76018（ASR/TTS 双链 log 齐）/ convtest 静音轮
+#   （通道=vad 择优→silero 命中+录音诊断 7.88s 总帧=394=AudioRingBuffer 等价/
+#   LISTENING→IDLE）/ en q 双句（22+28 字 sid=0=句切流+文本缓存面等价）；canonical
+#   loop.wav 零接触
+# - 遗留注记：①ChatPage 1s 轮询保留（订阅面就绪后渐进）②SessionDone.asrMs=-1
+#   （PetLoop 自身统计承担）③LLM 工厂现场保留（后续卡可入表）
+# - 分步 commit：8ffeebc（core/router 包+单测）/ 1ca9013（AppRouteRegistry+布线）/
+#   9c95664（ConvEngine 接入）/ docs 一笔——单 revert 可试，未推送
+# - 状态：D-ROUTE-02 收口；commit 未推送
