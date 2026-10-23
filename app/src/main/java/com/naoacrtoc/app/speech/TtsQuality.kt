@@ -65,6 +65,11 @@ object TtsQuality {
             val e = SherpaKokoroTtsEngine(); e.load(dir)
             val out = e.synthesize(text, null); e.close(); out to SherpaKokoroTtsEngine.SAMPLE_RATE
         }
+        // ADR-020 在役基线：Kokoro int8（生产默认——候选 C int8 重标定的对照锚）
+        bench(asr, "KOKORO-int8(v1_1)", File(ttsDir, "kokoro-multi-lang-v1_1")) { dir, text ->
+            val e = SherpaKokoroTtsEngine(); e.load(dir)
+            val out = e.synthesize(text, null); e.close(); out to SherpaKokoroTtsEngine.SAMPLE_RATE
+        }
         // ADR-020 候选B：MeloTTS zh-en（无生产装载器——探针直连 OfflineTts；
         // int8 优先镜像 Kokoro 装载序；单一女声 sid=0 双语）
         bench(asr, "MELO-zh_en", File(ttsDir, "vits-melo-tts-zh_en")) { dir, text ->

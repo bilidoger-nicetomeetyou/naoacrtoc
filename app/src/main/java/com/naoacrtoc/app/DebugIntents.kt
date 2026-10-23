@@ -78,14 +78,21 @@ object DebugIntents {
 
         // 仅 Debug 构建：TTS 引擎横向对比
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez ttsbench true
+        // DEF-4（2026-10-23 一加5T 实测）：预载完成→服务接管时 activity 销毁，
+        // lifecycleScope 会在探针中途 cancel——ASCII 同 selftest 2026-10-21 先例，改进程级 scope。
         Entry("ttsbench") { a, _ ->
-            a.lifecycleScope.launch { com.naoacrtoc.app.speech.TtsBench.run(a.applicationContext) }
+            CoroutineScope(Dispatchers.Default).launch {
+                com.naoacrtoc.app.speech.TtsBench.run(a.applicationContext)
+            }
         },
 
         // 仅 Debug 构建：TTS 质量（ASR 回环 CER）
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez ttsquality true
+        // DEF-4（同上——本轮实测：ASR 探针就绪后 1ms 被取消 Job was cancelled）
         Entry("ttsquality") { a, _ ->
-            a.lifecycleScope.launch { com.naoacrtoc.app.speech.TtsQuality.run(a.applicationContext) }
+            CoroutineScope(Dispatchers.Default).launch {
+                com.naoacrtoc.app.speech.TtsQuality.run(a.applicationContext)
+            }
         },
 
         // 仅 Debug 构建：流式 vs 阻塞 首字延迟对比
