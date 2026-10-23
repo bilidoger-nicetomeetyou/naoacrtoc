@@ -12,12 +12,14 @@ import com.naoacrtoc.app.speech.SherpaKokoroTtsEngine
 import com.naoacrtoc.app.speech.SherpaVitsTtsEngine
 import com.naoacrtoc.app.speech.StreamingSynthesizer
 import com.naoacrtoc.app.speech.ModelPaths
+import com.naoacrtoc.app.speech.SpeechRouter
 import com.naoacrtoc.core.pipeline.InjectedSource
 import com.naoacrtoc.core.pipeline.PetPromptBuilder
 import com.naoacrtoc.core.pipeline.detectInputLanguage
 import com.naoacrtoc.core.pipeline.PetState
 import com.naoacrtoc.core.pipeline.Turn
 import com.naoacrtoc.core.speech.EnergyVad
+import com.naoacrtoc.core.speech.ModelMissingException
 import com.naoacrtoc.core.speech.TtsEngine
 import com.naoacrtoc.core.util.AppLog
 import kotlinx.coroutines.CoroutineScope
@@ -114,6 +116,8 @@ class ConversationEngine(
 
     private var asr: SherpaAsrEngine? = null
     private var tts: TtsEngine? = null
+    /** D-ROUTE-01：TTS 路由命中条目（per-lang sid 语义内聚处，synthJob 侧查询） */
+    private var ttsEntry: SpeechRouter.TtsEntry? = null
     private var rawTts: com.k2fsa.sherpa.onnx.OfflineTts? = null
     private var llm: LlamaLlmPort? = null
     /**
@@ -173,29 +177,26 @@ class ConversationEngine(
             // 模型缺失由 load() 显式抛 ModelMissingException（F-02 语义，无回落）。
             val llmDir = File(root, "llm")
 
-            // TTS 择档：kokoro v1_1（zh-en 混合）在位则优先，否则回落 VITS（中文档）。
-            // 就绪判据用 espeak 中文数据文件，防「打包只带 flat 文件清单」的半装态：
-            // 半装olist直接回落 VITS，而不是让 OfflineTts 加载时崩掉整个 init。
-            val ttsDir = run {
-                val kokoro = File(root, "tts/kokoro-multi-lang-v1_1")
-                if ((kokoro.resolve("model.int8.onnx").isFile || kokoro.resolve("model.onnx").isFile) &&
-                    kokoro.resolve("voices.bin").isFile &&
-                    kokoro.resolve("espeak-ng-data/cmn_dict").isFile
-                ) kokoro else File(root, "tts/vits-aishell3")
-            }
+            // D-ROUTE-01：TTS 择档走**可解释路由表**（判据×能力×音色单点收敛）。
+            // 对照旧版：判据复制在 init + **静默**回落 VITS（cmn_dict 缺失→en 无声无解释）。
+            // 新语义：逐候选判据/能力判写 log；无全覆盖时降拣+无声警示；
+            // 全部候选判据未就绪 → 显式 ModelMissingException（F-02）。
+            val ttsRoute = SpeechRouter.selectTts(root, needLangs = setOf("zh", "en"))
+                ?: throw ModelMissingException(
+                    "tts",
+                    "${root.absolutePath}/tts（无候选判据就绪，逐候选解释见 SpeechRouter 日志）",
+                )
+            val entry = ttsRoute.entry
+            val ttsDir = entry.modelDir(root)
+
             asr = SherpaAsrEngine().also { it.load(asrDir) }
-            if (ttsDir.name.startsWith("kokoro")) {
-                AppLog.i(TAG, "TTS 档位: kokoro（zh-en 混合）")
-                tts = SherpaKokoroTtsEngine().also { it.load(ttsDir) }
-                rawTts = null // Kokoro 走整句合成路径，无 raw 流式
-            } else {
-                AppLog.i(TAG, "TTS 档位: vits（中文档）")
-                val vits = SherpaVitsTtsEngine()
-                vits.attach(context)
-                vits.load(ttsDir)
-                tts = vits
-                rawTts = vits.raw()
+            tts = entry.newEngine().also {
+                (it as? SherpaVitsTtsEngine)?.attach(context)  // VITS 特有：Prefs 派生参数旁路（接口形态不动）
+                it.load(ttsDir)
             }
+            ttsEntry = entry
+            rawTts = (tts as? SpeechRouter.StreamingCapableTts)?.raw()  // null=整句合成路径（Kokoro/Supertonic）
+            AppLog.i(TAG, "TTS 档位: ${entry.engineId}（路由链 ${ttsRoute.reasons.size} 步，逐条见 SpeechRouter）")
             // 注意：这里**不**调 warmUp —— 由调用方在 init 返回后串行调一次。
             // 若 init 内部已预热、外部又并发预热，两个 prefill 争用同一
             // llama context，实测报 llama_decode failed (ret=-1) 且损坏 KV cache。
@@ -563,11 +564,10 @@ class ConversationEngine(
             AppLog.i(TAG, "turnLang=$turnLang (lastDialog=${AppEngines.lastDialogLanguage})")
             // r7 per-turn TTS 音色（裁决二-5）：turn 内所有句子固定 sid——
             // zh→Kokoro 中文女声(47)、en→Kokoro 英文女声(0)；整轮恒定（句内混字符不再翻转）
-            val turnSid = when (turnLang) {
-                PetPromptBuilder.LANG_ZH -> SherpaKokoroTtsEngine.DEFAULT_ZH_SID
-                PetPromptBuilder.LANG_EN -> SherpaKokoroTtsEngine.DEFAULT_EN_SID
-                else -> null
-            }
+            // r7 per-turn sid（裁决二-5）+ D-ROUTE-01：sid 语义内聚路由表（entry.sidFor）。
+            // 引擎未声明该语种 → sid=null → 引擎内建 resolveSid/default 兜底；
+            // turn 内恒定（句内混字符不再翻转）。r9 判据线：Kokoro zh=47 / en=0。
+            val turnSid: Int? = ttsEntry?.sidFor?.get(turnLang)
 
             val synthJob = scope.launch {
                 for (sentence in sentences) {
@@ -686,7 +686,10 @@ class ConversationEngine(
         // 播放前申请音频焦点
         player.requestFocus(context)
         try {
-            if (raw != null && engine is SherpaVitsTtsEngine) {
+            // D-ROUTE-01：raw 流式通道 = 引擎实现 SpeechRouter.StreamingCapableTts 的能力面
+            // （rawTts 非 null ⟺ 可流式）；原「engine is SherpaVitsTtsEngine」instanceof 特判拆除。
+            // 现役唯一可流式实现 = VITS（rawSr 起点为其 8k，chunk 回调内按引擎真实 sr 重置）。
+            if (raw != null) {
                 val chunks = ArrayList<ShortArray>(16)
                 var rawSr = SherpaVitsTtsEngine.SAMPLE_RATE
                 val outSr = if (rawSr <= 16000) 16000 else rawSr
@@ -714,10 +717,10 @@ class ConversationEngine(
                 player.stop()
                 merged to outSr
             } else {
-                // r7 per-turn sid（D-QTTS-r7 §2 裁决二-5）：turnLang 驱动整轮固定音色，
-                // 仅 Kokoro 现役时注入——数字 voiceId 在 Kokoro.resolveSid 直通；
-                // 其它引擎（VITS 单声 sid=0）传 null 走原句级路由，**择档结构零变化**。
-                val sidHint = if (engine is SherpaKokoroTtsEngine) turnSid else null
+                // r7 per-turn sid（裁决二-5）：turnLang 驱动整轮固定音色——sid 由路由表
+                // entry.sidFor 承载（调用方已查），引擎未声明语种时为 null → 引擎内建
+                // resolveSid（Kokoro 按文本语种自判）/ VITS 默认 sid 兜底，**择档结构零变化**。
+                val sidHint = turnSid
                 val pcm = engine.synthesize(sentence, sidHint?.toString())
                 val rawSr = sampleRateOf(engine)
                 val outSr = if (rawSr <= 16000) 16000 else rawSr
@@ -756,9 +759,8 @@ class ConversationEngine(
         return out
     }
 
-    private fun sampleRateOf(engine: TtsEngine): Int =
-        if (engine is SherpaVitsTtsEngine) SherpaVitsTtsEngine.SAMPLE_RATE
-        else SherpaKokoroTtsEngine.SAMPLE_RATE
+    // D-ROUTE-01：采样率查询走能力声明（引擎如实承诺），原两引擎 instanceof 特判拆除
+    private fun sampleRateOf(engine: TtsEngine): Int = engine.nativeSampleRate
 
     /** 打断（barge-in） */
     fun abort() {
