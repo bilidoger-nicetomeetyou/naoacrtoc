@@ -73,6 +73,8 @@
 | `04-task-cards.md` | PROJECT-001 ~ PROJECT-006 任务卡 |
 | `05-risk-and-gates.md` | 风险登记册 + 门禁清单与实测结果 |
 | `06-repo-layout.md` | 仓库文件树 |
+| `07-llm-model-selection.md` | LLM 模型装载与选择（SAF 直通/Qwen3 家族） |
+| `08-voice-call-flow.md` | 语音对话完整流程 E2E 手册（启动→听→判→答；路由决策点/三缓存/判读行现场） |
 
 ## 4. 冻结面影响
 
