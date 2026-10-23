@@ -67,4 +67,15 @@ sealed class RouterEvent(val ts: Long = System.currentTimeMillis()) {
 
     /** 桌宠状态变化（PetState 名面；桌宠渲染/UI 统一入口事件面） */
     data class PetStateChanged(val state: String) : RouterEvent()
+
+    // ── 控制面（D-ROUTE-03 生产**唯一通道**：UI/桌宠 publish，会话引擎订阅处理）──
+
+    /** 请求开语音轮（点击浮窗语义——录音→识别→回答→朗读） */
+    data object RequestSessionStart : RouterEvent()
+
+    /** 请求文本注入会话（聊天页 sayText 语义——文本直入，bypass 录音/ASR） */
+    data class RequestTextSession(val text: String) : RouterEvent()
+
+    /** 请求打断（barge-in：player/mic/session 全停→IDLE） */
+    data object RequestAbort : RouterEvent()
 }
