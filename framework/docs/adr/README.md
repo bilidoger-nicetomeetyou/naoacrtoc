@@ -42,6 +42,8 @@
 | ADR-012 | 预留给现有编号 | — |
 | [ADR-013](ADR-013-模型随包分发与自解压自愈.md) | 模型随 APK 分发与自解压自愈（追溯补写） | ACCEPTED（追溯） |
 | [ADR-014](ADR-014-llamacpp-b11681-gemma4.md) | llama.cpp b6999→b11681（gemma4 运行时） | 2026-10-20 ACCEPTED，见文档 |
+| [ADR-015](ADR-015-download-models-file-access.md) | 自选模型文件访问权限（F-03 第六项→SAF 主路径） | 2026-10-20 ACCEPTED，见文档 |
+| [ADR-016](ADR-016-语音引擎可解释路由表.md) | 语音引擎可解释路由表（判据×能力×音色；含 DIRS 递归解压修订） | 2026-10-23 ACCEPTED，见文档 |
 
 ## 通用约定
 

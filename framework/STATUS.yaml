@@ -690,3 +690,26 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - 登记面：03 卡 D-VER-01 节；active log=/tmp/opencode/ver-T*.log ver-V*.log；canonical
 #   复核 f37f8b21… 未动；运行期不上产（零码变更）
 # - 状态：D-VER-01 收口；commit 未推送
+
+# ---- 会话 Q15 · D-ROUTE-01 语音引擎可解释路由表 · EN 无声收口（用户三段式直授，2026-10-23） ----
+# - 缺陷根因三层：Kokoro 判据 espeak-ng-data/cmn_dict 缺失（r3 起 installer DIRS 仅
+#   mkdirs，目录附文件永不入设备）→ ConvEngine init 硬编码判据失败即**静默**回落
+#   VITS(zh-only) → en 文本喂中文 lexicon=波形不可懂=用户「英语没有声音」
+# - 架构新面（ADR-016）：SpeechRouter.selectTts 可解释路由表（有序候选×就绪判据
+#   缺失文件清单×语言能力比对×per-lang sid）；TtsEngine 增 supportedLanguages/
+#   nativeSampleRate（如实承诺契约）；StreamingCapableTts 流式通道能力化；
+#   ConvEngine 三处 instanceof 全拆；三级择档=全覆盖命中→降拣+无声警示→全 fail
+#   显式 ModelMissingException（F-02 强化）——新引擎=插一条 TtsEntry 零散改
+#   （Supertonic 已注册占位=en|ko|es|pt|fr/44.1k，资产补齐即启用）
+# - 资产面修复（EN 无声直接解）：ModelInstaller installAssetDir 目录资产递归解压
+#   （DIRS 仅 mkdirs→递归；ADR-013 细节修订原文未改）
+# - 复证（deb d5b395cf 探针轮）：fresh 装机递归解压 366 件入位（dict 11+espeak 355、
+#   幂等单位二跑新增 0）；SpeechRouter→Kokoro 全覆盖命中（不再回落）；T1 en=
+#   sid 0/52436 采样/104872 bytes/2.185s=**EN 有声收口**；T2 zh=sid 47/7 7 项全绿；
+#   自愈 gold path=摘 joiner.int8.onnx 强制重放→新增 1+目录资产 0（幂等）+cmn_dict
+#   原位保持；canonical loop.wav 双面 sha 一致=0 触碰
+# - 文档登记：03 卡 D-ROUTE-01 节 / ADR-016（路由表架构，ARCH+SEC 待双签）/
+#   adr/README 索引（016 新增+015 补登）/ VOICE.md 引擎表（能力声明行）/ 本块
+# - 分步 commit：9931726（speech 路由表+能力声明）/ ed05e70（ConvEngine 接入）/
+#   f0b8fdb（installer 递归解压）/ docs 一笔——单 revert 可试，未推送
+# - 状态：D-ROUTE-01 收口；commit 未推送

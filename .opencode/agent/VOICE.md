@@ -35,9 +35,17 @@
 
 | 引擎 | 采样率 | 音色数 | RTF | 结论 |
 |---|---|---|---|---|
-| `sherpa-vits-zh-aishell3` | 8k | 174 | **0.39** | ✅ **默认 TTS** |
-| `sherpa-kokoro-multilang-v1_0` | 24k | 54 | **7.66** | ❌ 降级为可选档 |
+| `sherpa-vits-zh-aishell3` | 8k | 174 | **0.39** | ✅ 保底（路由 #2；能力=[zh]） |
+| `sherpa-kokoro-multilang-v1_1` | 24k | 103 | deb 侧 ~4-5（真机待评） | ✅ **默认 TTS**（ADR-016 路由 #1；能力=[zh,en]；cmn_dict 资产自愈 D-ROUTE-01 收口） |
+| `sherpa-kokoro-multilang-v1_0` | 24k | 54 | **7.66** | ❌ 降级路由外（v1_1 双语主档 D-ASR-01 起现役） |
+| `sherpa-supertonic-int8` | 44.1k | 10 | 1.02（PC bench） | ⬜ 路由 #3 注册占位（能力=[en,ko,es,pt,fr] 如实官方表；assets 无资产→判据 fail 自然落空；补资产即启用，零代码变更） |
 | `sherpa-zipformer-zh-en-trans` | 16k | — | —（ASR RTF 未实测，PerfProbe 已改指 multi 待 perf 轮；注入实测 asrMs 2105-2520ms / warm 288ms @1.6s 音频，r9/D-ASR-01 复证） | ✅ **唯一 ASR**（D-ASR-01：zh-CTC 主档退役删除，无回落） |
+
+> **ADR-016（D-ROUTE-01，2026-10-23）**：TTS 择档走可解释路由表（判据×能力×音色）。
+> 引擎能力=代码内如实声明（`TtsEngine.supportedLanguages`/`nativeSampleRate`），
+> 每候选判据/能力判定逐步 log；择档语义=全覆盖命中→降拣+无声警示→全 fail 显式失败。
+> sid 语义内聚路由表（`entry.sidFor`：Kokoro zh=47/en=0、VITS zh=0、Supertonic en=0）。
+> 新引擎三步接入：实现接口+声明能力+插 TtsEntry。
 
 > **Kokoro 不能用于实时对话**：合成 3.81s 音频要 29.2s，用户等近半分钟才听到第一个字。
 > 详见 ADR-010（F-09）。质量好 ≠ 可用。

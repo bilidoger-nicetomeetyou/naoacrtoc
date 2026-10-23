@@ -1643,3 +1643,70 @@ sid=47；006b cap **恒 25000**；passed **6/6**×3；Fatal/SIGABRT/inconsistent
    模型行为），鲁棒性完整（7/7）——**不改**，注记备查。
 
 **状态：13 轮矩阵全绿 + 差异/遗留登记完成；D-VER-01 收口，commit 未推送。**
+
+## D-ROUTE-01（语音引擎可解释路由表 · EN 无声缺陷收口）实施记录（2026-10-23，用户三段式直授）
+
+> 用户报告缺陷「英语没有声音」+ 三段式直授：深度研究分析应用架构闭环全路由链接
+> 模块间通讯 → 保证模块可快速可靠更换 → 研究可靠可解释的路由表架构实现这个路由
+> （研究分析 > 计划 > 实施）。冻结面影响：F-02 强化（无候选显式失败）、ADR-013 的
+> DIRS 细节语义被追加修订（仅 mkdirs → 递归解压，原文未改）；canonical `loop.wav`
+> 零接触（终态自证双面 sha f37f8b21… 51,114B 一致）。
+
+### 研究定案（缺陷链三层 + 替换性障碍 7 点）
+
+1. **判据缺失**：Kokoro 就绪判据 `espeak-ng-data/cmn_dict` 设备缺失（21:58 data 面
+   清除，D-ASR-01 事故簿灭因精确化同 D-VER-01）；PC assets 源头在（dict/ 14M +
+   espeak-ng-data/ 19M），但 ModelInstaller `DIRS` r3 时代语义=「仅 mkdirs」→
+   附文件永不入设备 → 判据失格；
+2. **静默回落**：ConvEngine init TTS 择档=手写判据+失格即**静默**回落 VITS
+   （无解释 log、无能力比对）；
+3. **无能力声明**：VITS（zh-only）无语言能力声明，en 文本喂中文 lexicon →
+   波形不可懂 → 用户耳中「无声」。
+   替换性障碍：判据散落 init / TtsEngine 无能力面 / turnSid 音色表（Kokoro 专属）
+   硬编码 / raw() 特权句柄穿插业务层 / Supertonic 第三引擎已实现但无路由无资产。
+
+### 架构实施（回复用户「可靠可解释路由表 + 快速可靠更换」）
+
+- **core 接口**：`TtsEngine` 增 `supportedLanguages`（BCP-47 如实承诺，声明超出
+  真实能力=缺陷）+ `nativeSampleRate`（播放重采样决策依据）；
+- **路由表**（新文件 `app/speech/SpeechRouting.kt`）：`SpeechRouter.selectTts(root,
+  needLangs)`——有序候选×就绪判据（缺失文件清单）×语言能力×per-lang sid；
+  三级择档语义：全覆盖命中 → 降拣+无声警示 → 全 fail=null（调用方显式
+  ModelMissingException，F-02）；每候选每步判定写 log（可解释面核心）；
+- **能力声明补齐**：VITS=[zh]/8k（+`StreamingCapableTts` 实现——流式通道能力化，
+  替代 raw() 特判）、Kokoro=[zh,en]/24k、Supertonic=[en,ko,es,pt,fr]/44.1k
+  （已注册占位，assets 无资产→判据 fail 自然落空=可插性实证）；
+- **ConvEngine 手术**：init TTS 择档段重写（selectTts 接入+全 fail 显式失败）；
+  turnSid= `ttsEntry.sidFor[turnLang]`（音色语义内聚路由表）；三处 instanceof 全拆
+  （raw 分支/sidHint/sampleRateOf→`engine.nativeSampleRate`）；
+- **LLM/ASR 范围外注记**：LLM 不进路由表（单实现+KV 耦合深）；ASR 不进
+  （D-ASR-01 后单档+显式失败语义完备）。
+
+### 资产面修复（EN 无声直接解）
+
+- **ModelInstaller**：新增 `installAssetDir`（assets.list 非空判目录/单文件
+  open+copy/非空幂等跳过/子目录递归）；`DIRS` 语义升级=目录级资产**递归解压**
+
+### 复证（real deb d5b395cf，2026-10-23）
+
+| 轮 | 激励 | 判读 | 结论 |
+|---|---|---|---|
+| 装机 fresh | install -r + 探针轮 preload | `已递归解压 dict：新写 11 件`+`espeak-ng-data：新写 355 件`（366 件 33M 入位）；二次 preload 幂等新增 0 | 目录资产自愈链通 |
+| 路由链 | 探针轮 init | `TTS 路由需要 [zh, en]`→`#1 sherpa-kokoro-multilang-v1_1 判据就绪 + 语言全覆盖 → 命中`→`TTS 档位: sherpa-kokoro…（路由链 1 步）` | **不再回落 VITS** |
+| T1 en | `--es q 'What is your favorite thing to talk about?'` | `turnLang=en`→`合成 40 字 → 52436 采样 @24000Hz sid=0`→AudioTrack 104872 bytes/2.185s；PETLOOP 006c 全绿 answerLen=42 | **EN 有声（缺陷收口）** |
+| T2 zh | `--es q '你今天想去哪里散步？'` | `turnLang=zh`→`合成 11 字 → 60528 采样 @24000Hz sid=47`；PETLOOP_DONE 7/7 | zh 主链完好（sid 语义走 entry.sidFor） |
+| 自愈 gold | run-as 摘 joiner.int8.onnx（1MB，先备份 .bak）→ fresh 轮 | `新增 1，目录资产新增 0，跳过 18，缺失 0`；joiner 回位 1033479B；cmn_dict 原位保持；Kokoro 继续 sid=47 命中 | PM-CLEAR 后自愈路径实证 |
+
+- instanceof 残留复查=0（注释内字样除外）；三引擎 supportedLanguages 非空 grep 通过；
+  APK unzip 366 条目（cmn_dict 1.56MB / jieba.dict.utf8 5.07MB 在包内确认）。
+- 遗留：EN 声学质量人耳面+Kokoro RTF 真机面（墙外）；「无声警示」行为=
+  cmn_dict 再缺失时路由链显式出「缺语输出将无声」行，不再静默。
+
+### 分步 commit（单 revert 可试；未推送）
+
+- `9931726` feat(speech): 路由表与能力声明接口面（core+三引擎+SpeechRouting.kt）
+- `ed05e70` feat(conversation): ConvEngine 接入路由表（sid 内聚+instanceof 全拆）
+- `f0b8fdb` fix(installer): 目录级资产递归解压（DIRS 语义修复）
+- docs 本卡+ADR-016+STATUS Q15+VOICE.md 一笔
+
+**状态：实施完成+复证轮全绿+缺陷「英语没有声音」收口；D-ROUTE-01 收口，commit 未推送（待 ARCH DELIVERED 签）。**
