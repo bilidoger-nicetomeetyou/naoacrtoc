@@ -1772,3 +1772,61 @@ sid=47；006b cap **恒 25000**；passed **6/6**×3；Fatal/SIGABRT/inconsistent
 - docs 本卡 + ADR-017 + STATUS Q16 一笔
 
 **状态：实施完成 + 闭环测试全绿；D-ROUTE-02 收口，commit 未推送（待 ARCH DELIVERED 签）。**
+
+---
+
+## D-ROUTE-03 · 通道唯一化 + 单例双缓存（用户第二张架构图直授，2026-10-23）
+
+**缺陷登记（图 vs 现状的违反面）**：
+
+| # | 违反面 | 现状证据 | 违反图条款 |
+|---|---|---|---|
+| 1 | 生产对话执行链旁路 | PetService 4 处直调 conversation（abort/startListening/startWithText）、ChatPage 2 处 sayText 直调 | 「不得有其他的通道或流程」 |
+| 2 | 文本缓存分立 | history(8)/chatLog(50) 两个 BoundedHistory 实例 +1 局部 StringBuilder | 「一个高性能文本缓存」 |
+| 3 | 复制担忧 | 用户要求「不进行内存复制」——需严肃边界声明（引擎/系统边界 join 系同意面） | 「不进行内存复制」 |
+
+**研究定案**：复制点全清单（L533-536 recordBuf→pcm join=ASR 边界 / L633 气泡存档
+merge / L738 mergeShort→STATIC play=**真机 AudioFlinger STREAM 停滞 100% 血泪约束**
+(D-SPRUCE 面板，L696-708 注释在案，改 STREAM=整句无声) / 重采样 / UI+LLM 小快照）
+——业务流程面零冗余复制，「零复制」落地面=帧引用共享+单例互享+**边界例外严肃声明**；
+「播放最快」=播放为第一出分支（句级流水现役已满足）+STATIC 约束不硬破。
+
+### 实施（四章）
+
+1. **通道唯一化**（C3 `e7d3212`）：RouterEvent 控制面三请求
+   （RequestSessionStart/RequestTextSession(text)/RequestAbort——data object×2+data class×1）；
+   PetService 3 处+ChatPage 2 处 publish 化（busy 前判保「受理失败」回执语义；
+   执行通道唯一）；ConvEngine `subscribeRouter(scope)`+`handleRouterEvent`
+   （与原方法同参直发，语义零变化）+release 面 routerJob cancel；
+   AppEngines init 成功后 attach（订阅先于 engine 注册，无丢失窗口）。
+   豁免注记：Debug 探针（startDebugSay/PetLoop/convtest）直调保留（AGENTS 探针守则零动）；
+   replayChatAudio/chatSnapshot=读面/回放面（非对话执行链）。
+2. **单例语音缓存**（C1 `352b96c`）：`VoiceCache`（core/router object）——
+   input/output 双子区（复用 AudioRingBuffer 4096 帧覆写）；ConvEngine
+   `recordBuf = VoiceCache.input`（同构引用零行为变化）；init clearAll（N-2 安全）。
+3. **单例文本缓存**（C2 `006eda9`）：`TextCache`（app/conversation object，
+   ChatEntry 是 app 类型+core 零 app 依赖）——history(8)/chatLog(50)/token 三视图
+   合流（2 实例→1）；ConvEngine 引用替换。
+4. **零复制契约**：帧引用共享（AudioRingBuffer 存帧引用，toList 仅复制引用向量）+
+   **三边界例外严肃声明**（ASR 连续数组 join / AudioTrack STATIC 真机约束 /
+   重采样）——ADR-018 冻结条款。
+
+### 闭环检测（24/24 单测 + deb 复证 3 轮 + canonical 零触）
+
+| 面 | 判读 | 结论 |
+|---|---|---|
+| core 单测 +3 例（VoiceCacheTest） | 单例语义/双子区互不干扰/帧引用共享（assertSame 零复制语义实证） | 24/24 全绿 |
+| zh q 轮复证 | 路由链全命中+PETLOOP_DONE **7/7** bytes=121792 sid=47 | 音色/缓存单例化后行为等价 |
+| en q 轮复证 | PETLOOP_DONE **7/7** bytes=172680 sid=0（75 字有声） | EN 有声线保持 |
+| convtest 静音轮 | `通道=vad 择优 → 命中`+`语音帧=0/总帧=394`（VoiceCache.input 面零变化） | VAD/缓冲面等价 |
+| canonical 零触 | 手机侧无新 wav 残留（q 直注轮不写 wav）| r9 裁决面保持 |
+| 探针 convtest N-2 | 复用 AppEngines 单例+init clearAll 复位面 | 双实例消除约束保持 |
+
+### 分步 commit（单 revert 可试；未推送）
+
+- `352b96c` pubctrl(core): 路由控制面三请求事件+VoiceCache 单例+单测 3 例 [D-ROUTE-03]
+- `006eda9` textcache(app): TextCache 单例+ConvEngine 缓存合流+控制面订阅 [D-ROUTE-03]
+- `e7d3212` router(app): 生产通道唯一化（PetService/ChatPage publish 化） [D-ROUTE-03]
+- docs 本卡 + ADR-018 + STATUS Q17 + 08 手册 refresh 一笔
+
+**状态：实施完成 + 闭环测试全绿；D-ROUTE-03 收口，commit 未推送（待 ARCH DELIVERED 签）。**

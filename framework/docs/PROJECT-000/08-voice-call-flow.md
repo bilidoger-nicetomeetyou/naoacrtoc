@@ -6,7 +6,8 @@
 > [03-speech-pipeline.md](03-speech-pipeline.md)；本页是它的**上层串图手册**。
 >
 > 路由架构决策：[ADR-016](../adr/ADR-016-语音引擎可解释路由表.md)（TTS 路由表）、
-> [ADR-017](../adr/ADR-017-路由中枢与三大高性能缓存.md)（路由中枢与三大缓存）。
+> [ADR-017](../adr/ADR-017-路由中枢与三大高性能缓存.md)（路由中枢与三大缓存）、
+> [ADR-018](../adr/ADR-018-通道唯一化与单例双缓存.md)（通道唯一化+单例双缓存零复制边界）。
 
 ---
 
@@ -20,12 +21,20 @@
  聊天页打字发送（文本轮）     petloop --es wav   语音轮（旁挂 wav）
  convtest（真录音静音轮）    convinject/mic/src/bench 系列
         │                        │
+        │  publish 请求事件（D-ROUTE-03 或后注记）  │（探针直调=Debug 豁免区）
         └────────────┬───────────┘
                      ▼
     ConversationEngine.runSessionLocked（sessionMutex 串行）
                      ▼
           三阶段：听 → 识别+判定 → 生成+朗读
 ```
+
+**D-ROUTE-03 通道唯一化**：生产对话执行链只经**路由控制平面**（路由控制平面）——
+UI/桌宠将请求发布到控制平面请求事件 (`RequestSessionStart` / `RequestTextSession(text)` /
+`RequestAbort`)，`ConversationEngine.subscribeRouter` 独占订阅处理 (`handleRouterEvent`)
+——生产面**没有任何地方直接调用**启动/打断/注入方法；Debug 探针直接调用保留（引擎调试
+豁免区）；`replayChatAudio`/`chatSnapshot`=读面/回放面（非对话执行链）。控制平面上的
+busy 预检（`isBusy()` 读面）保留了「受理失败可重试」的 UI 语义。详情见 [ADR-018]。
 
 ---
 
@@ -125,9 +134,16 @@ MainActivity.onCreate
 | 6 | 播放流式 | 每句 | `engine as? StreamingCapableTts` | —（能力面分流） |
 | 7 | 打断 | 用户 | `conversation.abort()`（barge-in：`player.stop`+`mic.stop`+job cancel→IDLE） | — |
 
-**路由中枢事件（AppRouter.publish 面）**：`TtsEngineSelected` / `SessionDone` /
-`ModelStatus` / `PetStateChanged` 四类封闭事件——观测面（消费方自由订阅；
-发布就绪不强制消费=生产行为零变化渐进接入，ADR-017 §2）。
+**路由中枢事件（AppRouter.publish 面）**：**观测面**（D-ROUTE-02）+
+**控制面请求**（D-ROUTE-03）两类事件的封闭集：
+
+| 类 | 事件 | 语义 |
+|---|---|---|
+| 观测面 | `TtsEngineSelected` / `SessionDone` / `ModelStatus` / `PetStateChanged` | 关键决策点广播——消费方自由订阅（发布就绪不强制消费） |
+| 控制面请求 | `RequestSessionStart` / `RequestTextSession(text)` / `RequestAbort` | **生产唯一通道**指令——UI/桌宠 publish、`ConversationEngine.subscribeRouter` 独占处理 |
+
+观测面事件不承载业务数据（DROP_OLDEST 不丢正确性）；控制面请求为指令面
+（发布即期望执行——`handleRouterEvent` 与原方法同参直发，语义零变化）。
 
 ---
 
@@ -135,11 +151,15 @@ MainActivity.onCreate
 
 | 缓存 | 落地面 | 流程位置 | 高性能语义 |
 |---|---|---|---|
-| 语音缓存 | `AudioRingBuffer` | 阶段 1 采集面（push→drain→ASR）+探针回环访此 | 定长 4096 帧覆写；O(1) 统计；线程安全 |
-| 文本缓存 | `BoundedHistory`(8) | LLM 上下文轮（history.addLast） | 超限丢最旧（原 while-size 类化） |
-| 文本缓存 | `BoundedHistory`(50) | 聊天页 bubble 面（chatLog） | 与 LLM 上限解耦 |
-| 文本缓存 | `TokenBuffer` | 流式 token 缓冲（面就绪；现役局部 StringBuilder 保持） | take 即清（轮转） |
+| **语音缓存（单例）** | `VoiceCache`（D-ROUTE-03——input/output 双子区） | input=阶段 1 采集面（push→drain→ASR）；output=TTS 输出（接续面就绪） | 定长 4096 帧覆写；O(1) 统计；线程安全；帧引用共享 |
+| **文本缓存（单例）** | `TextCache`（D-ROUTE-03）——history/chatLog/token 三视图 | history=LLM 上下文轮（8）；chatLog=bubble 面（50）；token=流式缓冲（接续面） | 上限淘汰；引用共享（2 分立实例合流单例） |
 | 路由表 | `RouteTable`+Registry | 装配期判据面 | 缺失清单判据杜绝静默 |
+
+**零复制契约（ADR-018 冻结条款）**：帧对象跨阶段**引用共享**——业务流程面零复制；
+唯一允许的拼接=三边界例外（① ASR 引擎连续数组单次 join ② AudioTrack STATIC
+先写满再播=真机 AudioFlinger STREAM 停滞约束——可靠性优先 ③ 重采样新数组）。
+「播放最快」=播放为流水线第一出分支（句级流水 synthJob 不等 LLM 收尾）+
+门禁 firstAudio 捕获先于 UI；STREAM 首 chunk 即播被边界②禁止（改=整句无声）。
 
 ---
 

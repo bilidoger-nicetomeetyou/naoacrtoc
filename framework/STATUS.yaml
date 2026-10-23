@@ -737,3 +737,29 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - 分步 commit：8ffeebc（core/router 包+单测）/ 1ca9013（AppRouteRegistry+布线）/
 #   9c95664（ConvEngine 接入）/ docs 一笔——单 revert 可试，未推送
 # - 状态：D-ROUTE-02 收口；commit 未推送
+
+# ---- 会话 Q17 · D-ROUTE-03 通道唯一化+单例双缓存（用户第二张架构图三段式直授，2026-10-23） ----
+# - 用户第二张架构图（纵向流水线）四点要求：①不得有其他通道或流程 ②一个高性能
+#   语音缓存+一个高性能文本缓存 ③不进行内存复制 ④播放语音最快；附闭环检测
+# - 研究定案三面：旁路面（PetService 4+ChatPage 2 直调）／缓存实例面（文本 2 分立
+#   +1 局部 StringBuilder）／复制点分级（业务面零冗余；引擎/系统边界 join 必需——
+#   真机 AudioFlinger STREAM 停滞 100% 血泪约束不硬破）
+# - 架构新面（ADR-018）：RouterEvent 控制面三请求（RequestSessionStart/
+#   RequestTextSession/RequestAbort——生产唯一通道指令面）；VoiceCache 单例
+#   （core/router——input/output 双子区复用 AudioRingBuffer）；TextCache 单例
+#   （app/conversation——history/chatLog/token 三视图合流）；ConvEngine
+#   subscribeRouter+handleRouterEvent（同参直发语义零变化）+release cancel；
+#   AppEngines init 后 attach（无请求丢失窗口）；busy 前判保受理回执语义
+# - 豁免注记：Debug 探针直调保留（AGENTS 探针守则——复证体系载体）；
+#   replayChatAudio/chatSnapshot=读面/回放面非执行链；canonical loop.wav 零接触
+# - 闭环检测：单测 24/24（VoiceCacheTest 新 3 例：单例/双子区互不干扰/帧引用
+#   assertSame）；deb 复证 3 轮——zh q 7/7 bytes=121792 sid=47 / en q 7/7
+#   bytes=172680 sid=0 / convtest（通道=vad 择优命中+394 帧=VoiceCache.input 面等价）；
+#   注入自检捕获 1（无参 data class→data object）
+# - 遗留注记：①VoiceCache.output 子区=接续面就绪（现役 STATIC 播放链不动）②
+#   TokenBuffer 视图接续面就绪（llmText 局部 StringBuilder 保留=follow 卡）
+#   ③ChatPage 1s 轮询+回放直调保留（读面/辅助面）④STREAM 首chunk即播=真机
+#   AudioFlinger 约束禁止（可靠性优先——ADR-018 边界②）
+# - 分步 commit：352b96c（core 控制面+VoiceCache）/ 006eda9（TextCache+合流+
+#   订阅）/ e7d3212（publish 化）/ docs 一笔——单 revert 可试，未推送
+# - 状态：D-ROUTE-03 收口；commit 未推送

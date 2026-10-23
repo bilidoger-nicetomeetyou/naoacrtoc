@@ -45,6 +45,7 @@
 | [ADR-015](ADR-015-download-models-file-access.md) | 自选模型文件访问权限（F-03 第六项→SAF 主路径） | 2026-10-20 ACCEPTED，见文档 |
 | [ADR-016](ADR-016-语音引擎可解释路由表.md) | 语音引擎可解释路由表（判据×能力×音色；含 DIRS 递归解压修订） | 2026-10-23 ACCEPTED，见文档 |
 | [ADR-017](ADR-017-路由中枢与三大高性能缓存.md) | 路由中枢与三大高性能缓存（AppRouter/RouteTable/AudioRingBuffer/BoundedHistory——全链路由化） | 2026-10-23 ACCEPTED，见文档 |
+| [ADR-018](ADR-018-通道唯一化与单例双缓存.md) | 通道唯一化与单例双缓存（RouterEvent 控制面三请求事件；VoiceCache/TextCache 单例；零复制三边界例外声明） | 2026-10-23 ACCEPTED，见文档 |
 
 ## 通用约定
 
