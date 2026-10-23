@@ -62,6 +62,8 @@ import com.naoacrtoc.app.ui.theme.Dimens
 import com.naoacrtoc.app.ui.theme.chatColors
 import com.naoacrtoc.core.pipeline.Turn
 import com.naoacrtoc.core.pipeline.PetState
+import com.naoacrtoc.core.router.AppRouter
+import com.naoacrtoc.core.router.RouterEvent
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -123,7 +125,12 @@ fun ChatScreen() {
                 while (AppEngines.engine() == null || AppEngines.preloadActive()) {
                     delay(500)
                 }
-                val ok = AppEngines.engine()?.sayText(t) == true
+                val eng = AppEngines.engine()
+                // D-ROUTE-03：唯一通道 publish。busy 前判保原「受理失败」回执
+                // 语义（sayText 内 guard 同构）；eng 就绪 ⟹ 订阅已在；isBusy 是读面
+                val isFree = eng != null && !eng.isBusy()
+                if (isFree) AppRouter.publish(RouterEvent.RequestTextSession(t))
+                val ok = isFree
                 if (pendingText == t && pendingState == 1) { // 用户没动它（没重试/没删）
                     pendingState = if (ok) 2 else 3
                     if (!ok) {
@@ -133,7 +140,8 @@ fun ChatScreen() {
             }
             return
         }
-        val ok = eng.sayText(t)
+        val ok = !eng.isBusy()
+        if (ok) AppRouter.publish(RouterEvent.RequestTextSession(t))
         pendingText = t
         pendingState = if (ok) 2 else 3
         if (!ok) {

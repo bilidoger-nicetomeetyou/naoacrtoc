@@ -26,6 +26,8 @@ import com.naoacrtoc.app.MainActivity
 import com.naoacrtoc.app.conversation.ConversationEngine
 import com.naoacrtoc.app.R
 import com.naoacrtoc.core.pipeline.PetState
+import com.naoacrtoc.core.router.AppRouter
+import com.naoacrtoc.core.router.RouterEvent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.CoroutineScope
@@ -299,7 +301,8 @@ class PetService : LifecycleService() {
         // 模型加载很重（GGUF 469MB，实测首帧 ~2s），绝不能放在点击的同步路径上，
         // 否则点击会卡住主线程 → ANR。这里只在首次点击时异步初始化。
         if (_state.value != PetState.IDLE) {
-            conversation?.abort()
+            // D-ROUTE-03：生产唯一通道——打断改为 publish 请求事件（引擎订阅处理）
+            AppRouter.publish(RouterEvent.RequestAbort)
             onPipelineState(PetState.IDLE)
             Toast.makeText(this, R.string.pet_tapped_off, Toast.LENGTH_SHORT).show()
             return
@@ -342,11 +345,16 @@ class PetService : LifecycleService() {
                     }
                     return@launch
                 }
-                eng.startListening()
+                // D-ROUTE-03：唯一通道 publish（eng 就绪 ⟹ 引擎订阅已在——请求不丢）
+                AppRouter.publish(RouterEvent.RequestSessionStart)
             }
             return
         }
-        if (existing.isBusy()) existing.abort() else existing.startListening()
+        if (existing.isBusy()) {
+            AppRouter.publish(RouterEvent.RequestAbort)
+        } else {
+            AppRouter.publish(RouterEvent.RequestSessionStart)
+        }
     }
 
     /**
