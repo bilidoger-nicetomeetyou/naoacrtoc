@@ -41,9 +41,14 @@ object TtsQuality {
         val ttsDir = File(root, "tts")
         AppLog.i(TAG, "=== TTS 质量对比（ASR 回环 CER，越低越好）===")
 
-        bench(asr, "VITS-zh", File(ttsDir, "vits-aishell3")) { dir, text ->
-            val e = SherpaVitsTtsEngine(); e.load(dir)
-            val out = e.synthesize(text, null); e.close(); out to SherpaVitsTtsEngine.SAMPLE_RATE
+        // ADR-019：VITS 打包退役——资产在则跑基准，失格时显式退役日志（不静默）
+        if (File(ttsDir, "vits-aishell3/model.onnx").isFile) {
+            bench(asr, "VITS-zh", File(ttsDir, "vits-aishell3")) { dir, text ->
+                val e = SherpaVitsTtsEngine(); e.load(dir)
+                val out = e.synthesize(text, null); e.close(); out to SherpaVitsTtsEngine.SAMPLE_RATE
+            }
+        } else {
+            AppLog.w(TAG, "VITS-zh 退役跳过（ADR-019：打包面已删）")
         }
         bench(asr, "KOKORO", File(ttsDir, "kokoro-multi-lang-v1_0")) { dir, text ->
             val e = SherpaKokoroTtsEngine(); e.load(dir)

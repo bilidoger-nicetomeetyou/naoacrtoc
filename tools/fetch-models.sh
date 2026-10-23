@@ -46,8 +46,9 @@ tts-int8)
     tar xjf models/tts/kokoro-int8-multi-lang-v1_1.tar.bz2 -C models/tts/ && echo "[OK] 已解包"
   ;;
 tts-vits)
-  # 备选中文 TTS：VITS aishell3（纯中文，模型仅 29MB）。
-  # 走 ModelScope 可靠源（14MB/s），GitHub 断流时的保底方案。
+  # ADR-019（2026-10-23）：VITS aishell3 打包退役——本组仅保留**基准面**拉取
+  #（models/tts/ 归档，供 TtsBench/PerfProbe 手动复跑；不再进 APK assets）。
+  # 基准面可选执行：默认全量拉取流程已不再依赖本组零。
   R=csukuangfj/icefall-tts-aishell3-vits-low-2024-04-06
   ms_get "$R" exp/vits-epoch-960.onnx models/tts/vits-aishell3/model.onnx
   ms_get "$R" data/lexicon.txt          models/tts/vits-aishell3/lexicon.txt

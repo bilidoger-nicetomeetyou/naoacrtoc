@@ -30,10 +30,11 @@ import kotlin.math.abs
  *    `forcedUserText` ≠ null → [InjectedSource.InjectedText]（跳过 ASR，复现退化输入）；
  *  - ASR / 句切分 / LLM / TTS 全部走生产引擎实现（探针与生产**同一条链路代码**）；
  *  - 输出 TTS 择档跟随生产 engine（A3 三路拣选一致：petloop 与生产同为 Kokoro int8），
- *    **硬绑 SherpaVitsTtsEngine 从管线择档位消失**（仅激励合成保留瞬态 VITS，勾选①）；
+ *    **硬绑 SherpaVitsTtsEngine 从管线择档位消失**（ADR-019：VITS 自举激励面退役——
+ *    激励经 canonical `inject/loop.wav`/`--es wav` 外部供给，缺失=FAIL 无静默回落）；
  *  - 会话 ephemeral=true：探针轮次不写 chatLog / 不触发 persist（勾选②）。
  *
- * 保留：激励 WAV 缓存（q 固定故文件名可定）、瞬态 VITS 自举、gate 组装、
+ * 保留：激励 WAV 缓存（q 固定故文件名可定）、gate 组装、
  * `finish()` 报告与 PETLOOP_* 日志格式（外部输出格式不变；分段计时改由
  * [ConvEngine] 产线日志承载——r2 步 1 已批准的同型偏差）。
  *
@@ -122,19 +123,20 @@ object PetLoop {
         try {
             val root = ModelPaths.root(ctx)
 
-            // 注入音频：不存在则用本机 VITS 自举（瞬态，勾选①；Q 固定故文件名可定）
+            // 注入音频：canonical/外部 wav 直用；VITS 自举分支已随 ADR-019 退役
+            //（打包资产不在）——正式 G-10 执行必须经 fetch-inject.sh 供给 canonical，
+            // 或 micrecord 产物经 --es wav 传入。探针 FAIL 口径显式退出，无静默回落。
             val q = "你好，你叫什么名字"
             // 指定 wav 时消费**真实麦克风录音**（MicRecord 产物）；
-            // 否则用 TTS 自举的合成音频。
+            // 否则消费 canonical 自举注入音频。
             val wav = File(root, "inject/${wavName ?: "loop"}.wav")
             if (!wav.isFile) {
-                Log.i(TAG, "自举注入音频: VTS 合成 [$q]")
-                val tmp = SherpaVitsTtsEngine()
-                tmp.load(File(root, "tts/vits-aishell3"))
-                val raw8k = tmp.synthesize(q, null)
-                tmp.close()
-                wav.parentFile?.mkdirs()
-                wav.writeBytes(wavPcm16(resampleUp(raw8k, SherpaVitsTtsEngine.SAMPLE_RATE, 16_000), 16_000))
+                Log.e(
+                    TAG,
+                    "激励缺失 inject/${wavName ?: "loop"}.wav —— VITS 自举已随 ADR-019 退役：" +
+                        "请先跑 tools/fetch-inject.sh（canonical）或 micrecord 指定 wav",
+                )
+                throw IllegalStateException("PetLoop 激励缺失（ADR-019 自举退役）")
             }
             val pcm = readWav16k(wav)
             Log.i(TAG, "注入音频 ${pcm.size} 采样 (${"%.2f".format(pcm.size / 16000.0)}s)")

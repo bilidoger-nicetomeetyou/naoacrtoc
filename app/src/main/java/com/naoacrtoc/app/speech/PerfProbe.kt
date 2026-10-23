@@ -32,7 +32,12 @@ object PerfProbe {
         AppLog.i(TAG, "=== 性能探针开始 ===")
 
         probeLlm(File(root, "llm/" + ModelInstaller.LLM_GGUF))
-        probeTts("VITS", { SherpaVitsTtsEngine() }, File(root, "tts/vits-aishell3"), SAMPLE_ZH)
+        // ADR-019：VITS 打包退役——资产判据失格时显式退役日志（不静默空转）
+        if (File(root, "tts/vits-aishell3/model.onnx").isFile) {
+            probeTts("VITS", { SherpaVitsTtsEngine() }, File(root, "tts/vits-aishell3"), SAMPLE_ZH)
+        } else {
+            AppLog.w(TAG, "VITS 退役跳过（ADR-019：打包面已删；Kokoro 为唯一 TTS 档）")
+        }
         probeTts("KOKORO", { SherpaKokoroTtsEngine() }, File(root, "tts/kokoro-multi-lang-v1_0"), SAMPLE_ZH)
         probeAsr(File(root, "asr/multi")) // D-ASR-01：唯一 ASR 档（中英双语 transducer）
 
@@ -103,12 +108,15 @@ object PerfProbe {
         val engine = SherpaAsrEngine()
         try {
             engine.load(dir)
-            // 用 TTS 产出的固定波形做输入，保证可重复
-            val tts = SherpaVitsTtsEngine()
-            tts.load(File(dir.parentFile.parentFile, "tts/vits-aishell3"))
-            val raw = tts.synthesize(SAMPLE_ZH, null)
-            tts.close()
-            val pcm = upsample8kTo16k(raw)
+            // 用固定波形做输入，保证可重复。
+            // ADR-019（VITS 打包退役）：激励源改吃 canonical 注入件（fetch-inject.sh
+            // 管理面——只消费不回写）；缺失时显式退役日志退出（探针 FAIL 口径）。
+            val canon = File(dir.parentFile.parentFile, "inject/loop.wav")
+            if (!canon.isFile) {
+                AppLog.e(TAG, "ASR 跳过：canonical 激励缺失（inject/loop.wav）——VITS 自举已随 ADR-019 退役")
+                return
+            }
+            val pcm = readWavMono16k(canon)
 
             val t0 = System.currentTimeMillis()
             engine.accept(pcm)
@@ -127,6 +135,14 @@ object PerfProbe {
         }
     }
 
+    /** 读 canonical 16k mono wav（探针 fetch-inject 管理面产物；只消费不回写） */
+    private fun readWavMono16k(f: File): ShortArray = run {
+        val bytes = f.readBytes()
+        val bb = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val off = 44   // canonical 由 fetch-inject 落位为标准 44B 头 PCM16
+        ShortArray((bytes.size - off) / 2) { i -> bb.getShort(off + i * 2) }
+    }
+
     private fun sampleRateOf(engine: TtsEngine): Int =
         if (engine is SherpaVitsTtsEngine) SherpaVitsTtsEngine.SAMPLE_RATE
         else SherpaKokoroTtsEngine.SAMPLE_RATE
@@ -135,19 +151,5 @@ object PerfProbe {
         rtf < 1.0 -> "实时可用"
         rtf < 2.0 -> "偏慢（建议句级并行掩盖）"
         else -> "**不可用于对话**"
-    }
-
-    private fun upsample8kTo16k(input: ShortArray): ShortArray {
-        val step = 0.5
-        val out = ShortArray(input.size * 2)
-        for (i in out.indices) {
-            val pos = i * step
-            val src = pos.toInt()
-            val frac = (pos - src).toFloat()
-            val a = input.getOrElse(src) { 0 }
-            val b = input.getOrElse(src + 1) { a }
-            out[i] = (a + (b - a) * frac).toInt().coerceIn(-32768, 32767).toShort()
-        }
-        return out
     }
 }

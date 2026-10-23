@@ -65,15 +65,15 @@ object ModelInstaller {
     /**
      * assets 内的模型清单（相对 ASSET_DIR）。
      *
-     * REQUIRED = 必需（缺失 → installIfNeeded=false）。
-     * OPTIONAL = 机会性安装：assets 里有就解压，**不**计入缺失——Kokoro 中英 TTS
-     *   （tts/kokoro-multi-lang-v1_1，flat 单文件部分 ~370MB）属此类，是否随包由
-     *   打包侧自定；运行时由 espeak-ng-data 就绪判据择档（ConversationEngine）。
-     *   （D-ASR-01：asr/multi 已升 REQUIRED 唯一档，asr/zh 中文主档退役删除。）
+     * **ADR-019（用户直授 2026-10-23）**：TTS 单档化——VITS aishell3 打包退役
+     * （内核原档归档 models/tts/ 引擎类保留=案册资产判据数据驱动失格），
+     * Kokoro flat 单文件自 OPTIONAL 升 REQUIRED（TTS 缺失=首启显式失败，无回落）。
      *
+     * REQUIRED = 必需（缺失 → installIfNeeded=false）。
      * 形制对照——
-     *   CTC（zh）：        model.int8.onnx 单文件
-     *   transducer（multi）：encoder/decoder/joiner 三件套
+     *   transducer（multi ASR）：encoder/decoder/joiner 三件套
+     *   kokoro（multi TTS）：model.int8 + voices + tokens + lexicon×3 + fst×3
+     *   （bbpe.model 仅训练期用，不参与运行时，不入清单）
      */
     private val REQUIRED = listOf(
         // ASR（zipformer-zh-en transducer，中英双语唯一档——D-ASR-01：zh-CTC 主档退役）
@@ -84,20 +84,7 @@ object ModelInstaller {
         "asr/multi/tokens.txt",
         // LLM（Qwen3-0.6B-Q4_K_M：约 397MB；包内只此一个 LLM）
         "llm/" + LLM_GGUF,
-        // TTS (VITS aishell3)
-        "tts/vits-aishell3/model.onnx",
-        "tts/vits-aishell3/lexicon.txt",
-        "tts/vits-aishell3/tokens.txt",
-        "tts/vits-aishell3/rule.far",
-        "tts/vits-aishell3/dict/jieba.dict.txt",
-    )
-
-    /** 机会性安装：assets 里有就装，不在缺失检查里（双语 ASR 档位用户可选） */
-    private val OPTIONAL = listOf(
-        // —— 中英混合 TTS（kokoro-multi-lang-v1_1，flat 单文件部分 ~370MB）——
-        // 注意：dict/ 与 espeak-ng-data/ 是目录级资产（jieba + espeak 上百文件），
-        // 本清单只覆盖单文件；随包分发需打包侧实现递归目录解压（DIRS 目前仅 mkdirs）。
-        // 半装态由 ConversationEngine 的 espeak-ng-data/cmn_dict 就绪判据兜底回落 VITS。
+        // TTS（Kokoro 中英混合 v1_1——ADR-019 后唯一 TTS；flat 单文件部分）
         "tts/kokoro-multi-lang-v1_1/model.int8.onnx",
         "tts/kokoro-multi-lang-v1_1/voices.bin",
         "tts/kokoro-multi-lang-v1_1/tokens.txt",
@@ -112,11 +99,10 @@ object ModelInstaller {
     /**
      * 目录级资产（D-ROUTE-01）。
      * r3 时代语义 = 仅 mkdirs（附文件不入位）→ espeak-ng-data/cmn_dict 长期缺失 →
-     * Kokoro 判据失格 → VITS 静默回落 →「英语没有声音」缺陷链（D-VER-01 钉根）。
-     * 现语义 = **递归解压**到设备（install 循环后逐文件幂等落位）。
+     * 择档失格式回落缺陷链（D-VER-01 钉根）。现语义 = **递归解压**到设备逐文件幂等落位。
+     * ADR-019：vits-aishell3/dict 随档退役，仅存 Kokoro 两目录。
      */
     private val DIRS = listOf(
-        "tts/vits-aishell3/dict",
         "tts/kokoro-multi-lang-v1_1/dict",
         "tts/kokoro-multi-lang-v1_1/espeak-ng-data",
     )
@@ -162,7 +148,9 @@ object ModelInstaller {
 
         var installed = 0
         var skipped = 0
-        val all = REQUIRED + OPTIONAL
+        // ADR-019：OPTIONAL 清单已清空（Kokoro 升 REQUIRED，VITS 随档退役）；
+        // all=REQUIRED 结构保留（install 循环通用面）
+        val all = REQUIRED
         for (rel in all) {
             val assetPath = "$ASSET_DIR/$rel"
             val out = File(root, rel)

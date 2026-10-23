@@ -54,31 +54,18 @@ class InjectedConversation(
                 return@withContext false
             }
 
-            // 1) 激励音频（16k）：q-hash 缓存命中即用；缺失则瞬态 VITS 自举合成（勾选①）。
-            //    VITS aishell3 输出 8k，ASR 要求 16k —— 必须升采样（步长 0.5），
-            //    方向写反会把 CER 从 0.00 打到 0.50（实测踩过，ADR-004）。
+            // 1) 激励音频（16k）：q-hash 缓存命中即用；
+            //    ADR-019：VITS 自举合成面退役（打包资产不在）——缺失即显式 FAIL，
+            //    探针输入须经 fetch-inject.sh/micrecord 落位 canonical 产物。
             val pcm: ShortArray = if (wav.isFile) {
                 readWavPcm16(wav)
             } else {
-                AppLog.i(TAG, "自举注入音频：VTS 合成 [$question]")
-                val v = SherpaVitsTtsEngine().also {
-                    it.attach(context)
-                    it.load(File(root, "tts/vits-aishell3"))
-                }
-                vits = v
-                val raw = v.synthesize(question, null)
-                if (raw.isEmpty()) {
-                    AppLog.e(TAG, "VITS 合成失败，无法自举注入音频")
-                    return@withContext false
-                }
-                val up = resampleUp(raw, SherpaVitsTtsEngine.SAMPLE_RATE, TARGET_SR)
-                wav.parentFile?.mkdirs()
-                wav.writeBytes(wavPcm16(up, TARGET_SR))
-                AppLog.i(TAG, "已生成 ${wav.absolutePath} ${up.size} 采样")
-                // 瞬态释放：激励合成完即收（load→synthesize→release，裁决勾选①）
-                v.close()
-                vits = null
-                up
+                AppLog.e(
+                    TAG,
+                    "激励缺失 ${wav.absolutePath} —— VITS 自举已随 ADR-019 退役：先经 fetch-inject.sh/试说话",
+                )
+                _state.value = "ERROR"
+                return@withContext false
             }
             AppLog.i(TAG, "注入音频 ${wav.name}: ${pcm.size} 采样 (${"%.2f".format(pcm.size / TARGET_SR.toDouble())}s)")
 

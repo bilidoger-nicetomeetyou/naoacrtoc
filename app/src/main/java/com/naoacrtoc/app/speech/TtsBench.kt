@@ -34,8 +34,12 @@ object TtsBench {
         val root = ModelPaths.root(ctx).resolve("tts")
         AppLog.i(TAG, "=== TTS 引擎对比开始 root=$root ===")
 
-        // 1. VITS aishell3（当前默认，中文）
-        bench("VITS-zh", File(root, "vits-aishell3"), ZH, EN, ::buildVits)
+        // 1. VITS aishell3（ADR-019：打包退役——资产缺失即跳过，档位可经构建侧 push 复用基准面）
+        if (File(root, "vits-aishell3/model.onnx").isFile) {
+            bench("VITS-zh", File(root, "vits-aishell3"), ZH, EN, ::buildVits)
+        } else {
+            AppLog.w(TAG, "VITS-zh 退役跳过（ADR-019：打包面已删；基准面需手动 push）")
+        }
         // 2. Kokoro multi-lang v1_0（fp32，310MB，已知慢）
         bench("KOKORO", File(root, "kokoro-multi-lang-v1_0"), ZH, EN, ::buildKokoro)
         // 2b. Kokoro int8 诊断：逐参数排查 NaN 来源

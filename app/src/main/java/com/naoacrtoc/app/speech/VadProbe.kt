@@ -53,9 +53,15 @@ object VadProbe {
                 return@withContext
             }
 
-            // ---------- 1) 合成受控语音（TTS 8k → 16k） ----------
+            // ---------- 1) 合成受控语音（ADR-019：VITS 打包退役——激励面改吃外部注入件） ----------
+            // 资产判据失格即显式退出（探针 FAIL 口径）：vadab 现须喂 inject/*.wav
+            //（fetch-inject.sh canonical / micrecord 产物），自播自_RECORD 合成链随档退役。
             val root = ModelPaths.root(activity)
             val ttsDir = File(root, "tts/vits-aishell3")
+            if (!File(ttsDir, "model.onnx").isFile) {
+                Log.e(TAG, "VAD 激励退役（ADR-019：VITS 打包面已删）——请喂 canonical/micrecord wav 后重跑")
+                return@withContext
+            }
             var playback: ShortArray? = null
             try {
                 val tts = SherpaVitsTtsEngine()
