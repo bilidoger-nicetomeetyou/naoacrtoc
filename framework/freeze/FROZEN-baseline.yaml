@@ -122,10 +122,12 @@ frozen:
   - id: F-09
     title: 引擎默认档位按实测 RTF 决定
     source_adr: ADR-010
-    status: ACTIVE
+    status: SUPERSEDED_BY_ADR-019（用户直授 2026-10-23；TTS 档位单档化——原 VITS 条款退役，
+      Kokoro 升唯一必备档；RTF 方法学条款三/四仍由本条历史记录承载，Kokoro G-06-001 实测 0.53 已历史满足）
+    source_adr_2: ADR-019-TTS档位单档化与VITS退役
     clauses:
-      - 默认 TTS 为 VITS aishell3（真机 RTF 0.39）
-      - Kokoro 降级为可选档，需实测 RTF < 1.5 方可启用
+      - [SUPERSEDED] 默认 TTS 为 VITS aishell3（真机 RTF 0.39）——档位已退役
+      - [SUPERSEDED] Kokoro 降级为可选档，需实测 RTF < 1.5 方可启用——升唯一必备档
       - RTF >= 2.0 的引擎在默认档必须禁用
       - 新增/换模型必须附 RTF 实测值，否则不得进默认档
     gates: [G-06-001, G-06-003]
