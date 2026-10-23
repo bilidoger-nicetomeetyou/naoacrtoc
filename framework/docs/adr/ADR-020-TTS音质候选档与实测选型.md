@@ -60,7 +60,36 @@
   与 F-08（RTF+CER 双量表）的执行延伸；
 - ADR-019 决策段不被本 ADR 编辑（其状态仍 DRAFT 待签；候选 B 族若中选，二者联动批注在本 ADR 转正时处理）。
 
+## 实测回填（第一轮 2026-10-23，一加5T / 骁龙835 / Android 10）
+
+| 候选 | RTF（中文） | RTF（英文） | 回环 CER | 裁决 |
+|---|---|---|---|---|
+| KOKORO **int8**（在役基线） | （r7-r9 历史线） | — | **0.12** avg（0.00/0.18/0.33/0.10/0.00） | 在役候选 C 的对照锚 |
+| KOKORO **fp16**（候选 A） | 不达 | 不达 | — | **工程墙×5**：converter-common keep_io N（Identity_1452 边界 Type Error）/ ort.transformers（Cast 节点重名→张量重定义）/ disable_shape_infer（Resize 子图参数 fp16 非法）/ 全图 fp16 无黑名单（albert attention Cast 边界）/ value_info 剥离重推——全部落于 If·Loop·Resize 混合子图（5 面）类型传播。**且 835 无 fp16 SIMD**：即便转换成功，ORT 逐节点模拟上转，收益大概率 int8 级 RTF——投入产出不受支持，封档（上游公池亦无任何 kokoro fp16 产物＝社区同墙） |
+| MELO **fp32**（候选 B） | **11.67 / 10.95 / 11.08**（三轮稳定） | 3.43 → 10.12 | — | **出局**（F-09 条款三：RTF≥2.0 禁默认档） |
+| MELO **int8**（候选 B′） | — | — | — | **上游发布残缺**：官方 tar 内 `model.int8.onnx` 为 133B Git-LFS 指针文件（二进制未上传）；本地字节级复验 ParseFromString 失败＝与设备传输无关 |
+
+### 選型结论（第一轮实测硬数据）
+
+「音质升一量级」在 sherpa-onnx 1.13.8 + 骁龙835 物理界内：**无现成可晋升档**——
+- 唯一实时族人（int8 族）现役已是其质上限（上游无 Kokoro fp16/无 Melo 二进制 int8）；
+- 质上界档（fp32 族）全部破 F-09 条款三；
+- 转换自产 fp16 被子图类型传播墙 + 无 fp16 SIMD 双杀。
+
+**候选 C（登记待决）**：`int8 重标定`——ORT quantize_static + 自建校准集
+（校准 tokens 经 espeak 文规化管产生）→ 重标定后回环 CER 对照 0.12 基线复测。
+收益**不确定**（量化噪声或显著收敛）、工作量约 0.5 天、RTF 预期同 int8 级。
+默认档在候选 C 实测回填前**继续不动**（F-09 条款四零豁免）。
+
+### 播放链清洁性验（本轮回测附带产出）
+
+生产非流式路径实测核验：Kokoro rawSr=24000 → `outSr` 判据保持 24000 原生直通
+（16k 判据仅对 ≤16k 引擎触发）→ **全链无隐性降采样**——排除了「播放面偷质」的低垂修复点。
+
 ## 签署
 
 - 起草：BUILD（用户直授，2026-10-23）。
-- 待办：真机 RTF/CER 实测回填 → ARCH/SEC/QA 复签 → 转 ACCEPTED（附实测数据表）。
+- 本轮回测附带修复：DEF-4（DebugIntents ttsbench/ttsquality 探针 lifecycleScope 被
+  「预载完成→服务接管」取消——同 2026-10-21 selftest 先例改进程级 scope；其余 24 处
+  探针同族面登记待批量，不在本 ADR 混入）。
+- 待办：候选 C（int8 重标定）经用户拍板后排产 → 实测回填 → ARCH/SEC/QA 复签 → 转 ACCEPTED。

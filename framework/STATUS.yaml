@@ -832,3 +832,14 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   基线 + 首音频不劣化 + 用户听感确认（F-09 条款三/四 + F-08 双量表硬门）
 # - 状态：ADR-020 DRAFT（待真机实测回填 + 三签）； fp32 源拉取中； 设备 d5b395cf 回归在线——
 #   ADR-019 NOT_RUN 复证与候选 bench 已解锁，APK（1.004GB ADR-019 面备装中）
+
+# ---- 会话 Q21 回填 · ADR-020 实测数据（2026-10-23 真机一加5T） ----
+# - KOKORO int8 在役基线 CER=0.12 avg（5 句：0.00/0.18/0.33/0.10/0.00）——候选 C 对照锚
+# - KOKORO fp16 封档：转换工程墙×5（If·Loop·Resize 子图 5 面类型传播）+
+#   835 无 fp16 SIMD（收益本薄）；上游公池无任何 kokoro fp16＝社区同墙
+# - MELO fp32 RTF 11.67/10.95/11.08 三轮稳定出局（F-09 条款三）；MELO int8 上游
+#   LFS 133B 指针残缺（字节级复验与传输无关）
+# - 播放链清洁性验：Kokoro 24k 原生直通无隐性降采样——无「播放面偷质」修复点
+# - 顺带修复 DEF-4：DebugIntents ttsbench/ttsquality lifecycleScope 探针被
+#   「预载完成→服务接管」取消（同 selftest 2026-10-21 先例改进程级 scope）
+# - ADR-020 候选 C（int8 重标定）登记待用户拍板：约 0.5 天，收益不确定，默认档不动
