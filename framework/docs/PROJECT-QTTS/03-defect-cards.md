@@ -1830,3 +1830,36 @@ merge / L738 mergeShort→STATIC play=**真机 AudioFlinger STREAM 停滞 100% �
 - docs 本卡 + ADR-018 + STATUS Q17 + 08 手册 refresh 一笔
 
 **状态：实施完成 + 闭环测试全绿；D-ROUTE-03 收口，commit 未推送（待 ARCH DELIVERED 签）。**
+
+---
+
+## D-ROUTE-03b · pettap 探针复现差缺面（用户直授两轨并行，2026-10-23）
+
+> 探针实现已在 commit `c0b8456`（DebugIntents Entry + PetService extra 分支）。
+> 本节为**复现实测登记**：A 轨真机采证（一加5T d5b395cf，日志 `/tmp/opencode/r11-pettap-test.log`）
+> × B 轨静态互证（file:line @ c0b8456）。本卡不作任何代码改动、不申门。
+
+### 缺陷登记（差缺面）
+
+| # | 差缺面 | 实测（A 轨） | 代码破口（B 轨） |
+|---|---|---|---|
+| 1 | 冷启动首 tap=**死 tap**：命中探针后无 publish/无声/无报错 | 18:28:16.793 onCreate → 16.830「服务已拉起 → finish 主界面」→ 16.838 命中 pettap → 引擎 8s 装填+warmUp 成功后**全程静默**（无 [Probe] publish、无 120s cap 超时行、无会话启动） | `MainActivity.kt:161→123`：autoStartPet 内 `finish()` **先于** ：171 dispatch；探针协程挂 `lifecycleScope`（DebugIntents.kt:153），首个 `delay(200)`（:162）即随 activity 销毁取消——命中后协程全灭，无任何日志痕迹 |
+| 2 | `RequestSessionStart` **无忙态门** → 会话中重入破坏性 | 18:34:41.286 tapB 落 LISTENING 窗口 → .355「会话异常 JobCancellationException」+ .357「KV 清理失败」→ 采音器即刻重启（B 会话）；A 的 KV trim 直到 B 8s 结尾才生效 | `ConvEngine.kt:285→352-354`：仅 SPEAKING 门控；startListening 先 `sessionJob?.cancel()` 不 join；:711-714 catch 吞取消；:719 `kvTrimToPrefix` 在已取消上下文必抛（`LlamaLlmPort.kt:152`） |
+| 3 | THINKING/SPEAKING 重入持有物孤儿（**静态面未实测=NOT_RUN**） | 同上（本次设备轮仅 LISTENING 变体） | `LlamaLlmPort.kt:169` LLM 生产者游离于可控树外，startListening 不调 `llm.abort()`（仅 :831 abort 面）；`synthJob` 兄弟不在 sessionJob 树（:627 vs :355，取消不达）；SPEAKING :353 **静默丢弃**（生产 tap 面为 RequestAbort，PetService.kt:313-319——语义不对称）；llama 单线程串行化契约（LlamaLlmPort.kt:21-27）未实装=并发解码隐患 |
+
+### 判读（两轨合流，r11 语义重构）
+
+1. **r11 18:00:45→18:02:59「dispatch 后死等/引擎释放」读法证伪**：仓库不存在任何引擎释放路径
+   （`ConversationEngine.release()` 零调用者；AppEngines 无 unassign；停服不释引擎，PetService.kt:495-496），
+   「engine released」等待链**无代码对应物**。r11 面可由 DEF-1（死 tap，静默取消）+ DEF-2（破环重入）完全解释。
+2. **onNewIntent 面实测健康**：warm 重发命中且同毫秒 publish（N-1 修复面保持）——差缺只在
+   cold-finish 竞速与忙态重入两处。
+3. **探针面 vs 生产 tap 面语义不对称**（DEF-2 表：生产 busy=RequestAbort 有界打断 / 探针=startListening 直进）——
+   若维持「复现点击浮窗同链」声明（DebugIntents.kt:147-151），重入面须对齐 RequestAbort 语义或显式拒绝日志。
+
+### 断言计数（§3 语法制）
+
+- 实测断言 2 项：DEF-1 冷 tap 死 tap **复现 PASS**（18:28 序列）；DEF-2 忙态重入异常链 **复现 PASS**（18:34:41 序列）。
+- NOT_RUN 1 项：DEF-3 THINKING/SPEAKING 变体（需有声会话；真机待约）。
+
+**状态：复现差缺面登记完成（两轨全绿互证）；修复面待 ARCH 裁决开卡；commit 未推送（探针 `c0b8456` 在 tree 无改动）。**
