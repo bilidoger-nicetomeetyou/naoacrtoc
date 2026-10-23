@@ -57,6 +57,29 @@ object TtsBench {
             ZH, EN, ::buildPocket,
         )
 
+        // —— ADR-020 候选档（音质升一量级实测；F-09 条款四：缺 RTF/CER 实测不得进默认档）——
+        // 候选A：Kokoro fp16（weights-only 转换产物命名 model.onnx——生产装载器二选一逻辑直接命中）
+        if (File(root, "kokoro-multi-lang-v1_1-fp16/model.onnx").isFile) {
+            bench("KOKORO-v1_1-fp16", File(root, "kokoro-multi-lang-v1_1-fp16"), ZH, EN, ::buildKokoroFp16)
+        } else {
+            AppLog.w(TAG, "KOKORO-v1_1-fp16 候选跳过：目录缺失（tools/convert-kokoro-fp16.py + adb push）")
+        }
+        // 候选B：MeloTTS zh_en fp32（170MB，单一女声 sid=0 双语）
+        if (File(root, "vits-melo-tts-zh_en/model.onnx").isFile) {
+            bench("MELO-zh_en-fp32", File(root, "vits-melo-tts-zh_en"), ZH, EN, ::buildMelo)
+        } else {
+            AppLog.w(TAG, "MELO-zh_en-fp32 候选跳过：目录缺失（fetch-models tts-melo + adb push）")
+        }
+        // 候选B'：MeloTTS int8（133MB——骁龙835 现实入选面）
+        if (File(root, "vits-melo-tts-zh_en/model.int8.onnx").isFile) {
+            bench(
+                "MELO-zh_en-int8",
+                File(root, "vits-melo-tts-zh_en"), ZH, EN,
+            ) { buildMelo(it, "model.int8.onnx") }
+        } else {
+            AppLog.w(TAG, "MELO-zh_en-int8 候选跳过：int8 文件缺失")
+        }
+
         AppLog.i(TAG, "=== TTS 引擎对比结束 ===")
     }
 
@@ -136,6 +159,57 @@ object TtsBench {
                 ),
             ),
             ruleFsts = listOf("date-zh.fst", "number-zh.fst", "phone-zh.fst")
+                .map { File(dir, it).absolutePath }.filter { File(it).exists() }
+                .joinToString(","),
+            maxNumSentences = 1,
+        ),
+    )
+
+    /**
+     * ADR-020 候选A 构建器：Kokoro fp16（生产同构——dictDir + us-en/zh 双 lexicon join，
+     * 区别于 buildKokoro 老对照面（无 dictDir））。模型文件命名 model.onnx。
+     */
+    private fun buildKokoroFp16(dir: File) = OfflineTts(
+        null,
+        OfflineTtsConfig(
+            model = OfflineTtsModelConfig(
+                kokoro = com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig(
+                    model = f(dir, "model.onnx"),
+                    voices = f(dir, "voices.bin"),
+                    tokens = f(dir, "tokens.txt"),
+                    dataDir = f(dir, "espeak-ng-data"),
+                    lexicon = listOf("lexicon-us-en.txt", "lexicon-zh.txt")
+                        .map { File(dir, it).absolutePath }
+                        .filter { File(it).exists() }
+                        .joinToString(","),
+                    dictDir = f(dir, "dict"),
+                ),
+                numThreads = 4,
+            ),
+            ruleFsts = listOf("date-zh.fst", "number-zh.fst", "phone-zh.fst")
+                .map { File(dir, it).absolutePath }.filter { File(it).exists() }
+                .joinToString(","),
+            maxNumSentences = 1,
+        ),
+    )
+
+    /**
+     * ADR-020 候选B 构建器：MeloTTS zh-en（VITS 族变体——无独立 lexicon.txt，
+     * 音素经 tokens+jieba dict；FST 四件在模型根目录 → ruleFsts）。
+     * [modelFile] 默认 fp32；int8 候选经参数换名复用。
+     */
+    private fun buildMelo(dir: File, modelFile: String = "model.onnx") = OfflineTts(
+        null,
+        OfflineTtsConfig(
+            model = OfflineTtsModelConfig(
+                vits = com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig(
+                    model = f(dir, modelFile),
+                    tokens = f(dir, "tokens.txt"),
+                    dictDir = f(dir, "dict"),
+                ),
+                numThreads = 4,
+            ),
+            ruleFsts = listOf("date.fst", "number.fst", "phone.fst", "new_heteronym.fst")
                 .map { File(dir, it).absolutePath }.filter { File(it).exists() }
                 .joinToString(","),
             maxNumSentences = 1,

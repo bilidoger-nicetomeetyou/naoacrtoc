@@ -820,3 +820,15 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - 断言：assets 包面 PASS（du 实测）｜APK 面 PASS（ls -la 实测）｜单测 24/24 保持｜
 #   设备侧 installIfNeeded 新清单+espeak 判据+探针 canonical 达养【NOT_RUN 待真机重连】
 # - 状态：冻结面文书 DRAFT；代码/资产/清册落地；待 SEC/QA 复签 + 真机复证
+
+# ---- 会话 Q21 · ADR-020 TTS 音质候选档实测（用户直授「音质升一量级」，2026-10-23） ----
+# - 候选名单：A=Kokoro-v1_1-fp16（构建侧 weights-only 转换，产物命名 model.onnx →
+#   生产装载器二选一序直接命中代码零改）；B=MeloTTS zh-en fp32 170MB；B'=Melo int8 133MB
+#   （公池自带 int8——骁龙835 现实入选面；单一女声 sid=0 双语）
+# - 工序：tools/convert-kokoro-fp16.py（keep_io_types + LayerNorm/Softmax 留 fp32 抗 NaN）；
+#   python 工具链 onnx 1.23.2 / onnxruntime 1.31.0 / onnxconverter-common 1.16.0
+# - 探针：TtsBench +3 分支 / TtsQuality +2 分支（CER 双量表伴生——F-08），资产失格自动跳过
+# - 隔离纪律：默认档/REQUIRED/打包 assets 一律不动——晋升须真机 RTF<2.0 + 中文 CER ≤ int8
+#   基线 + 首音频不劣化 + 用户听感确认（F-09 条款三/四 + F-08 双量表硬门）
+# - 状态：ADR-020 DRAFT（待真机实测回填 + 三签）； fp32 源拉取中； 设备 d5b395cf 回归在线——
+#   ADR-019 NOT_RUN 复证与候选 bench 已解锁，APK（1.004GB ADR-019 面备装中）

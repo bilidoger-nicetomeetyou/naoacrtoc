@@ -1,11 +1,17 @@
 package com.naoacrtoc.app.speech
 
 import android.content.Context
+import com.k2fsa.sherpa.onnx.OfflineTts
+import com.k2fsa.sherpa.onnx.OfflineTtsConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import com.naoacrtoc.core.speech.TtsEngine
 import com.naoacrtoc.core.util.AppLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * TTS 质量量化探针：**用 ASR 回环把"音质好不好"变成可比较的数字**。
@@ -53,6 +59,47 @@ object TtsQuality {
         bench(asr, "KOKORO", File(ttsDir, "kokoro-multi-lang-v1_0")) { dir, text ->
             val e = SherpaKokoroTtsEngine(); e.load(dir)
             val out = e.synthesize(text, null); e.close(); out to SherpaKokoroTtsEngine.SAMPLE_RATE
+        }
+        // ADR-020 候选A：Kokoro fp16（转换产物命名 model.onnx → 生产装载器二选一逻辑透明命中）
+        bench(asr, "KOKORO-v1_1-fp16", File(ttsDir, "kokoro-multi-lang-v1_1-fp16")) { dir, text ->
+            val e = SherpaKokoroTtsEngine(); e.load(dir)
+            val out = e.synthesize(text, null); e.close(); out to SherpaKokoroTtsEngine.SAMPLE_RATE
+        }
+        // ADR-020 候选B：MeloTTS zh-en（无生产装载器——探针直连 OfflineTts；
+        // int8 优先镜像 Kokoro 装载序；单一女声 sid=0 双语）
+        bench(asr, "MELO-zh_en", File(ttsDir, "vits-melo-tts-zh_en")) { dir, text ->
+            val model = if (File(dir, "model.int8.onnx").isFile) "model.int8.onnx" else "model.onnx"
+            val tts = OfflineTts(
+                null,
+                OfflineTtsConfig(
+                    model = OfflineTtsModelConfig(
+                        vits = OfflineTtsVitsModelConfig(
+                            model = File(dir, model).absolutePath,
+                            tokens = File(dir, "tokens.txt").absolutePath,
+                            dictDir = File(dir, "dict").absolutePath,
+                        ),
+                        numThreads = 4,
+                    ),
+                    ruleFsts = listOf("date.fst", "number.fst", "phone.fst", "new_heteronym.fst")
+                        .map { File(dir, it).absolutePath }
+                        .filter { File(it).exists() }
+                        .joinToString(","),
+                    maxNumSentences = 1,
+                ),
+            )
+            try {
+                val audio = tts.generate(text, 0, 1.0f)
+                val f = audio.samples
+                var peak = 0f
+                for (v in f) { val a = abs(v); if (a > peak) peak = a }
+                val gain = if (peak > 0f) 0.95f / peak else 1f
+                val out = ShortArray(f.size) {
+                    (f[it] * gain * 32767f).roundToInt().coerceIn(-32768, 32767).toShort()
+                }
+                out to audio.sampleRate
+            } finally {
+                tts.release()
+            }
         }
         bench(asr, "SUPERTONIC", File(ttsDir, "sherpa-onnx-supertonic-tts-int8-2026-03-06")) { dir, text ->
             val e = SupertonicTtsEngine(); e.load(dir)
