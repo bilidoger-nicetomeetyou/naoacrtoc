@@ -2,6 +2,7 @@ package com.naoacrtoc.app.conversation
 
 import com.naoacrtoc.app.settings.Prefs
 import com.naoacrtoc.app.speech.ModelInstaller
+import com.naoacrtoc.app.speech.AppRouteRegistry
 import android.content.Context
 import com.naoacrtoc.app.audio.MicCapture
 import com.naoacrtoc.app.audio.VoicePlayer
@@ -18,6 +19,10 @@ import com.naoacrtoc.core.pipeline.PetPromptBuilder
 import com.naoacrtoc.core.pipeline.detectInputLanguage
 import com.naoacrtoc.core.pipeline.PetState
 import com.naoacrtoc.core.pipeline.Turn
+import com.naoacrtoc.core.router.AppRouter
+import com.naoacrtoc.core.router.AudioRingBuffer
+import com.naoacrtoc.core.router.BoundedHistory
+import com.naoacrtoc.core.router.RouterEvent
 import com.naoacrtoc.core.speech.EnergyVad
 import com.naoacrtoc.core.speech.ModelMissingException
 import com.naoacrtoc.core.speech.TtsEngine
@@ -100,16 +105,13 @@ class ConversationEngine(
      * R-16 依据见 SileroVad 类注释（VadProbe 三轮实测）。
      */
     private val vad: com.naoacrtoc.core.speech.VadDetector by lazy {
-        try {
-            com.naoacrtoc.app.speech.SileroVad(context.assets).also {
-                AppLog.i(
-                    TAG,
-                    "VAD=Silero(th=${com.naoacrtoc.app.speech.SileroVad.THRESHOLD}, " +
-                        "minSpeech=${com.naoacrtoc.app.speech.SileroVad.MIN_SPEECH_S}s) 已启用",
-                )
-            }
-        } catch (e: Throwable) {
-            AppLog.e(TAG, "Silero VAD 加载失败，退化 EnergyVad: ${e.message}")
+        // D-ROUTE-02：VAD 装配走注册表（主档 Silero 判据=assets 内 silero_vad.onnx 可读；
+        // 保底 EnergyVad 退化语义保持——R-16 实测择档结构零变化）
+        val entry = AppRouteRegistry.selectVad(context.assets)
+        if (entry != null) {
+            entry.newEngine()
+        } else {
+            AppLog.w(TAG, "Silero VAD 判据失格，退化 EnergyVad: assets 内 silero_vad.onnx 不可读")
             EnergyVad()
         }
     }
@@ -134,7 +136,8 @@ class ConversationEngine(
         AppLog.i("ConvEngine", "prompt style=$style (model=$effName)")
     }
 
-    private val history = ArrayDeque<Turn>()
+    /** D-ROUTE-02：LLM 上下文历史（上限=8 轮——淘汰语义内置 BoundedHistory） */
+    private val history = BoundedHistory<Turn>(maxItems = 8)
     private var sessionJob: Job? = null
 
     /**
@@ -142,7 +145,7 @@ class ConversationEngine(
      * 比 [history] 多带**每轮音频**（用户录音 / 宠物整句合成 PCM），
      * 供微信式对话页气泡回放。上限 50 条（与 LLM context 的 8 轮解耦）。
      */
-    private val chatLog = ArrayDeque<ChatEntry>()
+    private val chatLog = BoundedHistory<ChatEntry>(maxItems = 50)
 
     /** 会话互斥锁：保证同一时刻只有一轮对话在跑（见 startListening 的崩溃说明） */
     private val sessionMutex = Mutex()
@@ -160,7 +163,9 @@ class ConversationEngine(
      * 并发读取 `.isNotEmpty()` / `.size`，ArrayList 在这种用法下是数据竞争
      * （实测会导致状态判断错乱）。
      */
-    private val recordBuf = java.util.concurrent.ConcurrentLinkedQueue<ShortArray>()
+    // D-ROUTE-02：三大高性能缓存（core/router）——语音/文本缓存从「会话主控」剥离
+    // （原 ConcurrentLinkedQueue<ShortArray> 无上限；ArrayDeque 手工 while-size 淘汰）。
+    private val recordBuf = AudioRingBuffer()
 
     private fun setState(s: PetState) {
         _state.value = s
@@ -189,7 +194,15 @@ class ConversationEngine(
             val entry = ttsRoute.entry
             val ttsDir = entry.modelDir(root)
 
-            asr = SherpaAsrEngine().also { it.load(asrDir) }
+            // D-ROUTE-02：ASR 装配走全通道注册表（判据=asr/multi 4 件 REQUIRED 同口径；
+            // null=无候选就绪 → 显式 ModelMissingException，F-02 语义保持）
+            val asrEntry = AppRouteRegistry.selectAsr(root)
+                ?: throw ModelMissingException(
+                    "asr",
+                    "${root.absolutePath}/asr/multi（无候选判据就绪，逐候选解释见 AppRouteRegistry 日志）",
+                )
+            asr = asrEntry.newEngine().also { it.load(asrDir) }
+            AppLog.i(TAG, "ASR 档位: ${asrEntry.engineId}")
             tts = entry.newEngine().also {
                 (it as? SherpaVitsTtsEngine)?.attach(context)  // VITS 特有：Prefs 派生参数旁路（接口形态不动）
                 it.load(ttsDir)
@@ -197,6 +210,14 @@ class ConversationEngine(
             ttsEntry = entry
             rawTts = (tts as? SpeechRouter.StreamingCapableTts)?.raw()  // null=整句合成路径（Kokoro/Supertonic）
             AppLog.i(TAG, "TTS 档位: ${entry.engineId}（路由链 ${ttsRoute.reasons.size} 步，逐条见 SpeechRouter）")
+            // D-ROUTE-02：路由决策事件广播（观测面——桌宠/聊天页/探针可订阅）
+            AppRouter.publish(
+                RouterEvent.TtsEngineSelected(
+                    engineId = entry.engineId,
+                    nativeSampleRate = tts!!.nativeSampleRate,
+                    reasons = ttsRoute.reasons.size,
+                ),
+            )
             // 注意：这里**不**调 warmUp —— 由调用方在 init 返回后串行调一次。
             // 若 init 内部已预热、外部又并发预热，两个 prefill 争用同一
             // llama context，实测报 llama_decode failed (ret=-1) 且损坏 KV cache。
@@ -495,7 +516,7 @@ class ConversationEngine(
                 val speechFrames = speechCount.get()
                 AppLog.i(
                     TAG,
-                    "录音诊断: 时长=${"%.2f".format(recordBuf.sumOf { it.size } / 16000.0)}s " +
+                    "录音诊断: 时长=${"%.2f".format(recordBuf.totalSamples / 16000.0)}s " +
                         "首音延迟=${firstSpeechAt.get().let { if (it == 0L) -1 else it - startedMsForLog }}ms " +
                         "语音帧=$speechFrames/总帧=${recordBuf.size}",
                 )
@@ -628,7 +649,7 @@ class ConversationEngine(
                         System.currentTimeMillis(),
                     ),
                 )
-                while (chatLog.size > 50) chatLog.removeFirst()
+                // 上限 50 淘汰语义内置 BoundedHistory（D-ROUTE-02）
             }
 
             val answerSink = sinkNow
@@ -636,9 +657,18 @@ class ConversationEngine(
             if (!ephemeral) {
                 history.addLast(Turn(Turn.Role.USER, text))
                 history.addLast(Turn(Turn.Role.ASSISTANT, finalAnswer))
-                while (history.size > 8) history.removeFirst()
+                // 上限 8 轮淘汰语义内置 BoundedHistory（D-ROUTE-02）
             }
 
+            // D-ROUTE-02：会话收尾事件广播（观测面——PETLOOP_DONE/桌宠/UI 同源可订阅）
+            AppRouter.publish(
+                RouterEvent.SessionDone(
+                    asrMs = -1,   // 局部面不可得——PetLoop 自身统计（路卡文档注记）
+                    answerLen = finalAnswer.length,
+                    audioBytes = (assistantAudio?.first?.size ?: 0) * 2,
+                    sentences = turnAudio.size,
+                ),
+            )
             sinkNow?.onDone(true)
             // r7 回退态更新（裁决二-3）：仅生产会话成功收尾后回写；
             // ephemeral 探针 / catch/onDone(false) 路径一律不更新。
