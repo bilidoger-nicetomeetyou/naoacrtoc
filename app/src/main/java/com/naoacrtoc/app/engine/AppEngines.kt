@@ -153,6 +153,9 @@ object AppEngines {
                 },
             )
             if (!e.init()) return@withLock false
+            // D-ROUTE-03：路由控制面 attach（生产唯一通道——UI/桌宠 publish
+            // 请求事件、引擎独占订阅；engine 注册前订阅先在，无请求丢失窗口）
+            e.subscribeRouter(scope)
             val saved = loadHistory(appContext)
             if (saved.isNotEmpty()) {
                 e.restoreHistory(saved)

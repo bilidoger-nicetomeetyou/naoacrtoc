@@ -20,9 +20,8 @@ import com.naoacrtoc.core.pipeline.detectInputLanguage
 import com.naoacrtoc.core.pipeline.PetState
 import com.naoacrtoc.core.pipeline.Turn
 import com.naoacrtoc.core.router.AppRouter
-import com.naoacrtoc.core.router.AudioRingBuffer
-import com.naoacrtoc.core.router.BoundedHistory
 import com.naoacrtoc.core.router.RouterEvent
+import com.naoacrtoc.core.router.VoiceCache
 import com.naoacrtoc.core.speech.EnergyVad
 import com.naoacrtoc.core.speech.ModelMissingException
 import com.naoacrtoc.core.speech.TtsEngine
@@ -136,8 +135,13 @@ class ConversationEngine(
         AppLog.i("ConvEngine", "prompt style=$style (model=$effName)")
     }
 
+    /**
+     * D-ROUTE-03：单例缓存视图引用（TextCache = 全流程唯一文本缓存——
+     * history/chatLog 两视图同实例；类型/API 与 D-ROUTE-02 分立实例完全同构，
+     * 行为零变化，实例面从「2 分立」合流为「1 单例」）。
+     */
     /** D-ROUTE-02：LLM 上下文历史（上限=8 轮——淘汰语义内置 BoundedHistory） */
-    private val history = BoundedHistory<Turn>(maxItems = 8)
+    private val history = TextCache.history
     private var sessionJob: Job? = null
 
     /**
@@ -145,7 +149,7 @@ class ConversationEngine(
      * 比 [history] 多带**每轮音频**（用户录音 / 宠物整句合成 PCM），
      * 供微信式对话页气泡回放。上限 50 条（与 LLM context 的 8 轮解耦）。
      */
-    private val chatLog = BoundedHistory<ChatEntry>(maxItems = 50)
+    private val chatLog = TextCache.chatLog
 
     /** 会话互斥锁：保证同一时刻只有一轮对话在跑（见 startListening 的崩溃说明） */
     private val sessionMutex = Mutex()
@@ -165,7 +169,9 @@ class ConversationEngine(
      */
     // D-ROUTE-02：三大高性能缓存（core/router）——语音/文本缓存从「会话主控」剥离
     // （原 ConcurrentLinkedQueue<ShortArray> 无上限；ArrayDeque 手工 while-size 淘汰）。
-    private val recordBuf = AudioRingBuffer()
+    // D-ROUTE-03：recordBuf → VoiceCache.input（全流程唯一语音缓存单例的输入子区
+    // 引用——同实例视图；「一个语音缓存」落地面）。
+    private val recordBuf = VoiceCache.input
 
     private fun setState(s: PetState) {
         _state.value = s
@@ -175,6 +181,10 @@ class ConversationEngine(
 
     /** 初始化引擎。模型缺失会显式失败（F-02）。 */
     suspend fun init(): Boolean = withContext(Dispatchers.IO) {
+        // D-ROUTE-03：单例缓存复位（N-2 单实例约束下安全——探针/生产复用同引擎前
+        // 清除旧轮残留；「不得有其他通道或流程」=缓存数据面同样单链复位）
+        VoiceCache.clearAll()
+        TextCache.clearAll()
         val root = ModelPaths.root(context)
         return@withContext try {
             val asrDir = ModelPaths.asrMultiDir(context)
@@ -254,6 +264,30 @@ class ConversationEngine(
 
     /** 当前是否正在对话（供点击做推一下说话/打断切换） */
     fun isBusy(): Boolean = _state.value != PetState.IDLE
+
+    // ── D-ROUTE-03：路由控制面订阅（生产唯一通道）──────────────────────────
+    // UI/桌宠不再直调 startListening/sayText/abort——publish 请求事件、本引擎
+    // 独占订阅处理（ADR-018 §通道唯一化）。探针面（Debug 豁免区）直调保留。
+
+    private var routerJob: Job? = null
+
+    /** 订阅路由控制面请求事件（AppEngines attach——引擎生命周期内独占收集） */
+    fun subscribeRouter(scope: CoroutineScope) {
+        routerJob?.cancel()
+        routerJob = scope.launch {
+            AppRouter.events.collect { ev -> handleRouterEvent(ev) }
+        }
+    }
+
+    /** 请求事件处理（与零动方法同参直发——startListening/sayText/abort 语义不变） */
+    private fun handleRouterEvent(ev: RouterEvent) {
+        when (ev) {
+            is RouterEvent.RequestSessionStart -> startListening()
+            is RouterEvent.RequestTextSession -> sayText(ev.text)
+            is RouterEvent.RequestAbort -> abort()
+            else -> Unit
+        }
+    }
 
     /** 对话历史快照（对话页展示/导出） */
     fun historySnapshot(): List<Turn> = history.toList()
@@ -803,6 +837,7 @@ class ConversationEngine(
     }
 
     fun release() {
+        routerJob?.cancel(); routerJob = null
         abort()
         asr?.close(); asr = null
         tts?.close(); tts = null
