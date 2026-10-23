@@ -1,7 +1,5 @@
 package com.naoacrtoc.core.router
 
-import com.naoacrtoc.core.util.AppLog
-
 /**
  * 全通道引擎注册表（D-ROUTE-02，ADR-017）。
  *

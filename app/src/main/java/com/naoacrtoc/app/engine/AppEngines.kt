@@ -89,6 +89,10 @@ object AppEngines {
             val t0 = System.currentTimeMillis()
             _pipeline.value = PetState.LOADING
 
+            // D-ROUTE-02：路由中枢接线总装点——core 路由面零 android 依赖，
+            // AppLog 由 app 侧首装点注入（一条 log 走既统一出口）
+            com.naoacrtoc.app.speech.AppRouteRegistry.installLogSink()
+
             // 1) 解压模型（首启约 10 秒）
             if (!ModelInstaller.installIfNeeded(appContext)) {
                 val missing = ModelInstaller.verify(appContext)
