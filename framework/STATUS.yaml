@@ -780,3 +780,24 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   DEF-3（THINKING/SPEAKING 孤儿持有物）维持 03 卡待 ARCH 裁决，未越权触生产面
 # - commit：58369a2（复现登记 doc，配套 c0b8456）/ 本笔（探针修复+双印章+doc）
 # - 状态：DEF-1 修复闭环（真机实测）；D-ROUTE-03b 修复面待 ARCH 签收
+
+# ---- 会话 Q19 · D-ROUTE-03b ARCH 裁决开卡执行（DEF-2 忙态重入 + DEF-3 生命周期/串行化，2026-10-23） ----
+# - 用户直授裁决执行（SEC/QA 复签待注）；裁决前置=B 轨三破口代码实况复读
+# - 裁决一（重入门）：路由收讫门「RequestSessionStart 忙态（含排队态）拒绝不开新会话」
+#   + 引擎入口门（startListening/startWithText 原 SPEAKING 静默 return→全态显式拒绝）；
+#   判据执行中收严一次：state != IDLE 单查有「已 launch 未上锁」竞速缺口（0.63s 实测
+#   穿透）→ sessionInFlight() = state || sessionJob.isActive（19:15/19:17 两轮复测即拦）
+# - 裁决二（取消树）：synthJob 从游离 scope.launch 改挂 session 树（launch(parentJob)）；
+#   入口 cancel 前置 llm?.abort()（孤儿 LLM 生产者下一 token 检查点退出）；
+#   runSessionLocked catch 重抛 CancellationException（原吞取消→伪 ERROR+cancelled 上下文
+#   kvTrim 必抛=18:34「KV 清理失败」对）
+# - 裁决三（串行化契约实装）：LlamaLlmPort 进程唯一单线程执行器承载五路 bridge 原生调用
+#   （ensureLoaded/warmUp/kvTrim/chat·collect 生产者/chatStream 生产者）——头注释
+#   「单一专属原生线程」承诺成真（LlamaBridge 零同步裸 JNI，原 IO 池=并发解码隐患）
+# - 生产语义面：零变化（tap 忙态分流 RequestAbort 不动；探针面对齐 FAIL 口径拒绝日志；
+#   sayText/replayChatAudio/runSession 外部行为不变）
+# - 断言：实测 4 项全 PASS——V-A 重入门（19:15+19:17 两轮拒行就位，禁值三消条）、
+#   V-B petsay 全链回归（prefill 382ms/生成 515ms=Q17 基线级）、V-C 运行面（时序健康
+#   无死锁）；NOT_RUN 1 项=V-C THINKING/SPEAKING 中断变体（有声会话窗口待真机）
+# - 单测 24/24 保持；证据 r11-def1-pettap.log / r11-def2-va.log / r11-def23-fixed.log
+# - 状态：DEF-2/DEF-3 修复闭环（设备两轮实测）；待 SEC/QA 复签 + ARCH 签收

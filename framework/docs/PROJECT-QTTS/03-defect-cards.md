@@ -1887,4 +1887,55 @@ merge / L738 mergeShort→STATIC play=**真机 AudioFlinger STREAM 停滞 100% �
   期望「命中 pettap → 控制面 RequestSessionStart → [Router] 收讫」印章连续出现
   （引擎预载完成后 <20s；证据日志 grep `Probe|收讫`）。
 
-**状态更新：DEF-1 已修（探针面双印闭环实测）；DEF-2/DEF-3 维持待 ARCH 裁决。**
+**状态更新：DEF-1 已修（探针面双印闭环实测）；DEF-2/DEF-3 修复面移交下方裁决卡。**
+
+---
+
+### D-ROUTE-03b · ARCH 裁决开卡（DEF-2/DEF-3 修复面，2026-10-23）
+
+> 开卡授权：用户直授（「编写 ARCH 裁决开卡 然后执行」）；签署注记按纪律保留——
+> 本卡由 BUILD 承接执行，SEC/QA 复签待注（不伪造签）。裁决前置：B 轨三破口
+> 已逐一对照代码实况复读（ConvEngine 会话三入口 / LlamaLlmPort 全文 / LlamaBridge
+> 零同步面 / PetService tap 面分流），缺陷链与登记段吻合。
+
+**裁决一（DEF-2 · 重入门）**：会话引擎在役面收「忙态门」两道：
+
+| 道 | 位置 | 语义 |
+|---|---|---|
+| 路由收讫门 | `handleRouterEvent.RequestSessionStart` | `_state != IDLE` → **显式拒绝日志，不开新会话**。生产 tap 面忙态本就 publish `RequestAbort`（PetService:319-325 先行分流）——收讫门不改生产语义，只禁「探针/新调用方越过 tap 分流直发」的破坏性重入。`RequestAbort` 恒放行（打断语义永远合法） |
+| 引擎入口门 | `startListening`/`startWithText` | 原 `SPEAKING` **静默 return** → 显式拒绝日志（对齐 `runSession` 的 FAIL 口径注记）；LISTENING/THINKING/REPLAY 等非 IDLE 一律拒绝 → **取消「cancel 旧会话+重入重启」的破坏性语义**（18:34:41 异常链的唯一来源） |
+
+**裁决二（DEF-3a · 取消树）**：三处生命周期接血：
+
+1. `runSessionLocked` 内 `synthJob = scope.launch` → `scope.launch(parentJob)` **挂 session 树**（孤儿→级联：sessionJob.cancel 达 synth 循环挂起点——delay/player.stop；native 合成中不可中断属既有边界，abort() 的 player.stop 兜声）。
+2. 会话入口 cancel 旧会话时前置 **`llm?.abort()`**（孤儿 LLM 生产者在下一 token 检查点退出，整轮孤儿解码→串行队列清空窗口≤一句生成时长）。
+3. `runSessionLocked` 的 catch **重抛 `CancellationException`**（原吞取消→伪 ERROR 态→finally 在已取消上下文跑 kvTrim 必抛——18:34 的「KV 清理失败」对，取消面改为「状态由 caller/abort 面接管」，非取消异常行为不变）。
+
+**裁决三（DEF-3b · 串行化契约实装）**：`LlamaLlmPort` 内建**进程唯一单线程 dispatcher**（`Executors.newSingleThreadExecutor`）——`ensureLoaded / warmUp / kvTrimToPrefix / chat.collect 生产者 / chatStream 生产者` 五路 bridge 原生调用全过该上下文。原 `Dispatchers.IO` 池**违背头注释契约**（「llama.cpp 绑定单一专属原生线程」——LlamaBridge 零同步裸 JNI，多线程并发 prefill/generate/kvTrim 可达 native 并发=KV 污染/SIGSEGV 隐患，18:34:41 现场已发生过 A 孤儿生产者 × B prefill 重叠）。实装后：并发请求自动排在专属线程，与头注释承诺一致（G-01-003 主线程守卫不受影响——单线程仍非主线程）。
+
+**执行面**：ConvEngine（收讫门/入口门/取消树/重抛）+ LlamaLlmPort（串行化）；**零入口语义外移**——`sayText`/`replayChatAudio`/`runSession` 合流 NOT_RUN 项无涉。
+
+**验证面（机械可测）**：
+- V-A 重入门（DEF-2 LISTENING 变体，复现→治理）：真机 `am start --ez pettap` 冷启→进入 LISTENING 窗口内第二次 `am start --ez pettap` → 期望「[Router] 收讫 RequestSessionStart」+「拒绝」日志；**禁止值**：`会话异常 JobCancellationException` / `KV 清理失败` / 双 prefill 重叠。
+- V-B 回归（会话正常面）：petsay 文本会话全链（THINKING→SPEAKING→IDLE，`KV trim ok`，LlamaPort 计时线正常）；convtest/pettap 探针既有双印不回退。
+- V-C 串行化（静态+运行面）：LlamaPort 日志 prefill/生成计时正常即证单线程无死锁；THINKING/SPEAKING 中断变体（DEF-3 设备面）**维持 NOT_RUN 待真机**（需有声会话窗口）。
+
+**执行登记（2026-10-23 当轮闭环，证据 `r11-def2-va.log` / `r11-def23-fixed.log`）**
+
+| 验证 | 实测 | 结果 |
+|---|---|---|
+| V-A 重入门 | 19:17:37.170 收讫①（会话在途）→ .886 收讫② → **「忙态拒绝（state=IDLE 排队=true，在途会话受保护）」**→ 单次采集/单根会话/`KV trim ok`；禁止值三项全消条 | **PASS**（首轮 19:15:26 同判据，两轮一致） |
+| V-B 回归 | 19:16 petsay 全链：收讫 RequestTextSession → turnLang=zh → prefill 382ms / 生成 515ms（Q17 基线 520ms 级无回退）→ KV trim ok 正常收尾 | **PASS** |
+| V-C 串行化 | 运行面 PASS（五路时序健康无死锁）；THINKING/SPEAKING 中断变体 | NOT_RUN（真机待约，需有声会话窗口） |
+
+**裁决一判据收严记录（执行中实测发现）**：单看 `_state != IDLE` 存在竞速缺口——
+「已 launch 未上锁」的排队会话 state 仍在 IDLE（19:11:53 首测 0.63s 穿透实录），
+入口判据收严为 **`sessionInFlight() = state != IDLE || sessionJob?.isActive`**（排队态计入忙），
+第二轮复测即拦（19:15:26.627 / 19:17:37.886 两轮拒绝行就位）。isBusy() 的 UI 语义保持原状。
+
+**断言计数（§3 语法制）**：实测断言 4 项全 PASS（V-A 门拦×2 轮 / V-B 会话链 / V-C 运行面），
+NOT_RUN 1 项（V-C 中断变体）。单测 24/24 保持。
+
+**状态：DEF-2/DEF-3 修复面执行完成（真机两轮实测）+ V-C 设备中断变体 NOT_RUN 待真机；commit 未推送。**
+
+**冻结面影响：无**（收讫门=ADR-018 控制面语义的防御性落实，决策段零触碰；串行化=内部线程契约成真，外部接口面零变化）。

@@ -265,6 +265,15 @@ class ConversationEngine(
     /** 当前是否正在对话（供点击做推一下说话/打断切换） */
     fun isBusy(): Boolean = _state.value != PetState.IDLE
 
+    /**
+     * 忙态判据（BEGIN-D-ROUTE-03b 裁决一收严）：state 非 IDLE **或 sessionJob 仍在途**。
+     * 单看 state 存在竞速窗口——「已 launch 未上锁」的排队会话 state 仍在 IDLE
+     *（2026-10-23 19:11:53 实测 0.63s 穿透），排队会话同样受取消树/串行锁影响，
+     * 属破坏性重入面 → 一并计入忙态（isBusy 的 UI 语义保持原判不变）。
+     */
+    private fun sessionInFlight(): Boolean =
+        _state.value != PetState.IDLE || sessionJob?.isActive == true
+
     // ── D-ROUTE-03：路由控制面订阅（生产唯一通道）──────────────────────────
     // UI/桌宠不再直调 startListening/sayText/abort——publish 请求事件、本引擎
     // 独占订阅处理（ADR-018 §通道唯一化）。探针面（Debug 豁免区）直调保留。
@@ -286,9 +295,25 @@ class ConversationEngine(
                 // 收讫印章：AppRouter 是无 replay 的 SharedFlow——publish 侧日志
                 // 只证「发过」，本条才证「收到并被消费」（pettap 探针第二判据）
                 AppLog.i(TAG, "[Router] 收讫 RequestSessionStart")
-                startListening()
+                // D-ROUTE-03b 裁决一（路由收讫门）：忙态拒绝不开新会话。
+                // 生产 tap 面忙态经 PetService 分流已是 RequestAbort（引擎防御第二道
+                // 只覆盖探针/新调用方越过 tap 分流的直发面）；RequestAbort 恒放行。
+                if (sessionInFlight()) {
+                    AppLog.w(
+                        TAG,
+                        "[Router] RequestSessionStart 忙态拒绝" +
+                            "（state=${_state.value} 排队=${sessionJob?.isActive == true}，在途会话受保护）",
+                    )
+                } else {
+                    startListening()
+                }
             }
             is RouterEvent.RequestTextSession -> {
+                // sayText 忙态返回 false 被此处忽略面（受理回执语义在 ChatPage 前判）
+                // → 忙态显式日志补可视化（B 轨登记的语义对齐面）
+                if (sessionInFlight()) {
+                    AppLog.w(TAG, "[Router] RequestTextSession 忙态拒绝（state=${_state.value}，受理面应已给 retry 提示）")
+                }
                 AppLog.i(TAG, "[Router] 收讫 RequestTextSession（len=${ev.text.length}）")
                 sayText(ev.text)
             }
@@ -345,9 +370,7 @@ class ConversationEngine(
         return true
     }
 
-    /** 开始一轮对话：持续录音直到用户停止说话。 */
-    /**
-     * 开始一轮对话。
+    /** 开始一轮对话。
      *
      * **互斥是必须的，不是优化**：实测 SIGSEGV 崩溃的直接原因。
      * 原实现只 `cancel()` 旧协程就立刻起新的，而 cancel 是协作式的 ——
@@ -361,7 +384,20 @@ class ConversationEngine(
      * 现在用 [sessionMutex] 串行化：必须等上一轮**完全结束**才允许下一轮。
      */
     fun startListening(sink: SessionSink? = null, ephemeral: Boolean = false) {
-        if (_state.value == PetState.SPEAKING) return   // 播放中不重复触发
+        // D-ROUTE-03b 裁决一：非 IDLE 一律显式拒绝（原仅 SPEAKING 静默 return——
+        // LISTENING/THINKING 穿透即cancel旧会话重入 = 18:34:41 异常链唯一来源；
+        // 生产 tap 面忙态经 PetService 分流已是 RequestAbort，此处收探针/直调面）
+        if (sessionInFlight()) {
+            AppLog.w(
+                TAG,
+                "startListening 拒绝：会话在途（state=${_state.value} 排队=${sessionJob?.isActive == true}）" +
+                    "——无破坏性重入（fail 口径，无静默回落）",
+            )
+            return
+        }
+        // D-ROUTE-03b 裁决二-2：cancel 前置置中止位——被取消旧会话的孤儿 LLM
+        // 生产者（游离生产面）在下一 token 检查点退出，不再跑完一整轮解码
+        llm?.abort()
         sessionJob?.cancel()
         sessionJob = scope.launch {
             // 与上一轮互斥：等它真正退出（含 mic.stop / ASR 收尾）
@@ -375,7 +411,12 @@ class ConversationEngine(
      * 走的是与点击对话**完全相同**的引擎与会话逻辑。
      */
     fun startWithText(text: String) {
-        if (_state.value == PetState.SPEAKING) return
+        // D-ROUTE-03b 裁决一：同 startListening 口径（原仅 SPEAKING 静默 return）
+        if (sessionInFlight()) {
+            AppLog.w(TAG, "startWithText 拒绝：会话在途（state=${_state.value}）——无破坏性重入")
+            return
+        }
+        llm?.abort()
         sessionJob?.cancel()
         sessionJob = scope.launch {
             sessionMutex.withLock { runSessionLocked(InjectedSource.InjectedText(text)) }
@@ -635,7 +676,15 @@ class ConversationEngine(
             // turn 内恒定（句内混字符不再翻转）。r9 判据线：Kokoro zh=47 / en=0。
             val turnSid: Int? = ttsEntry?.sidFor?.get(turnLang)
 
-            val synthJob = scope.launch {
+            // D-ROUTE-03b 裁决二-1：synthJob 挂 session 树（原 scope.launch=游离
+            // 树外——sessionJob.cancel 达不到，取消后整句合成/播放孤儿续跑）；
+            // 变更点：launch 显式以当前会话协程的 Job 为父（取 currentCoroutineContext），
+            // 任务/分发器继承 scope 不变；native 句级合成中不可中断属既有边界
+            //（打断声面由 abort() 的 player.stop 兜底，句间挂起点即时生效）。
+            val parentJob = requireNotNull(
+                kotlinx.coroutines.currentCoroutineContext().get(kotlinx.coroutines.Job),
+            ) { "runSessionLocked 必须运行在会话协程内（缺失父 Job）" }
+            val synthJob = scope.launch(parentJob) {
                 for (sentence in sentences) {
                     if (sentence.isBlank()) continue
                     sinkNow?.onSentence(sentence)
@@ -719,6 +768,13 @@ class ConversationEngine(
             // ephemeral 探针 / catch/onDone(false) 路径一律不更新。
             if (!ephemeral) AppEngines.lastDialogLanguage = turnLang
             setState(PetState.IDLE)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // D-ROUTE-03b 裁决二-3：取消必须重抛（原吞取消→协程伪正常收束→
+            // setState(ERROR) 假态 + finally 在已取消上下文跑 kvTrim 必抛——
+            // 18:34:41「会话异常 JobCancellationException + KV 清理失败」）。
+            // 状态由 caller/start 者或 abort 面接管，本路径不再碰状态。
+            AppLog.i(TAG, "会话被取消（打断/拒绝重入收尾）——状态由 caller 接管")
+            throw e
         } catch (e: Throwable) {
             AppLog.e(TAG, "会话异常 ${e::class.java.simpleName}: ${e.message}")
             sinkNow?.onDone(false)

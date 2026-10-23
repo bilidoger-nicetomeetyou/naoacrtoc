@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -96,11 +97,25 @@ class LlamaLlmPort(
     private val bridge = LlamaBridge()
     private var loaded = false
 
+    /**
+     * D-ROUTE-03b 裁决三（DEF-3 串行化契约实装）：
+     * 头注释「llama.cpp 绑定**单一专属原生线程**，同一时刻只允许一个推理请求在途」
+     * 原实现并未达成——原 Dispatchers.IO 池多线程裸 JNI（LlamaBridge 零同步），
+     * 并发调用 prefill/generate/kvTrim 可达 native 并发（KV 污染/SIGSEGV 隐患；
+     * 2026-10-23 18:34:41 一加5T 现场已发生 A 孤儿生产者 × B prefill 重叠）。
+     * 现以**进程唯一单线程执行器**承载全部bridge 原生调用五路：
+     * ensureLoaded / warmUp / kvTrimToPrefix / chat·collect 生产者 / chatStream 生产者
+     * ——并发协程请求自动在本线程排队，契约承诺成真（仍非主线程，G-01-003 不受影响）。
+     */
+    private val serialExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val serialDisp: kotlinx.coroutines.CoroutineDispatcher =
+        serialExecutor.asCoroutineDispatcher()
+
     /** 协作式中止标志（ADR-008）：token 回调后检查 */
     @Volatile
     private var abortFlag = false
 
-    suspend fun ensureLoaded() = withContext(Dispatchers.IO) {
+    suspend fun ensureLoaded() = withContext(serialDisp) {
         if (loaded && bridge.isLoaded) return@withContext
         val gguf = ggufOverride?.takeIf { it.isFile } ?: modelDir.resolve(ggufName)
         check(gguf.isFile) { "GGUF 不存在: $gguf" }
@@ -119,7 +134,7 @@ class LlamaLlmPort(
      * 前台服务启动时就跑一次预热（此时用户还没说话，不占用交互延迟预算），
      * 第一轮也能吃到缓存。
      */
-    suspend fun warmUp(builder: PromptBuilder) = withContext(Dispatchers.IO) {
+    suspend fun warmUp(builder: PromptBuilder) = withContext(serialDisp) {
         if (!loaded) return@withContext
         val t0 = System.currentTimeMillis()
         val ok = bridge.prefill(builder.build(WARMUP_PROBE, emptyList()))
@@ -149,7 +164,7 @@ class LlamaLlmPort(
      * 故这里切 IO（与 chat/warmUp 同模式），失败抛出，
      * 由 ConversationEngine 的 runCatching 包住，不阻塞状态收尾。
      */
-    suspend fun kvTrimToPrefix() = withContext(Dispatchers.IO) {
+    suspend fun kvTrimToPrefix() = withContext(serialDisp) {
         check(loaded) { "LLM 未加载" }
         val rc = bridge.kvTrimToPrefix(personaKvKeep.toLong())
         check(rc == 0) { "kvTrim 失败 rc=$rc" }
@@ -166,7 +181,7 @@ class LlamaLlmPort(
                 // ADR-011 / F-11-3：回调里禁止 await/runBlocking。
                 val ch = Channel<String>(Channel.BUFFERED)
                 val result = CompletableDeferred<String>()
-                val producer = CoroutineScope(Dispatchers.IO).launch {
+                val producer = CoroutineScope(serialDisp).launch {
                     try {
                         abortFlag = false
                         // prefill 与 generate 必须在同一次「线程连续」中完成，
@@ -233,13 +248,13 @@ class LlamaLlmPort(
     /** 流式版本：token 实时流出，供管道做句级切分 */
     fun chatStream(userText: String, history: List<Turn>, prompt: String): Flow<String> = flow {
         ensureLoaded()
-        withContext(Dispatchers.IO) {
+        withContext(serialDisp) {
             abortFlag = false
             check(bridge.prefill(clampPrompt(prompt))) { "prefill 失败" }
             // LlamaBridge 的 token 回调是非挂起的，不能在回调里 emit。
             // 用 Channel 解耦：回调只投递，flow 侧消费。
             val ch = Channel<String>(Channel.BUFFERED)
-            val job = CoroutineScope(Dispatchers.IO).launch {
+            val job = CoroutineScope(serialDisp).launch {
                 bridge.generate(maxTokens = MAX_TOKENS, temperature = 0.7f) { piece ->
                     if (!abortFlag) {
                         val view = if (thinkStripper != null) thinkStripper!!.feed(piece) else piece
@@ -273,6 +288,8 @@ class LlamaLlmPort(
         bridge.unload()
         bridge.releaseCallback()
         loaded = false
+        // 串行执行器收尾（契约线程生命周期=port；release 现零调用者，防御卫生面）
+        serialExecutor.shutdown()
     }
 
     companion object {
