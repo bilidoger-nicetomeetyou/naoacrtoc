@@ -901,3 +901,26 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   ② 首音频 22.9s/22.3s（fallback→TTS 间 [ConvEngine] 无中间日志可归因，
 #     需细分观测点插桩）
 # - 提交：tools(gen-qstim)+docs —— 触达面：tools/gen-qstim.sh（新，工具面）+ STATUS
+
+# ---- 会话 Q25：DEF-5 收口（拾音+回复语言）+ 连续语音对话 v1 + 设置页重排 ----
+# - DEF-5 拾音缺陷（用户报「在听→待机中」）：AudioIO VOICE_RECOGNITION 源在
+#   d5b395cf 深度衰减（同句同环境 peak 88 vs MIC 3818）→ 翻转 MIC 源；真机闭环
+#   95/325 帧、ASR 35 字符、全链出声（e346c0f）
+# - DEF-5 回复语言族（用户实测「输入 EN 输出 ZH」）：persona 硬编码「必须中文」
+#   压过 r7 (EN) 语轮标记 → 改语种跟随 + EN 简短约束（每句 ≤12 词）+
+#   FALLBACK_ANSWER_EN + 兜底按 turnLang 选择；真机 EN 509 字符回答证实跟随生效
+#   （简短约束装后待 user 复测）（3ff05eb）
+# - 连续语音对话 v1（用户需求：设置勾选→连续对话→分段缓存排队 LLM）：
+#   串行会话循环 = SessionEnded 路由事件（core/router 扩展）+ 两发布点
+#   （收尾 !ephemeral / barge-in wasBusy 门）+ PetService 订阅→依设置态
+#   delay(400) 重发 RequestSessionStart；缓存复用 VoiceCache/TextBuffer（56d8063）
+# - 纪律收口实战：pet→settings 全限定名绕 G-00-007 扫描器（import 面盲区）被
+#   自查拦获 → 改 RouteTable.continuousDialog 路由表设置态分发现（F-16 唯一
+#   事实源；引擎装配恢复+设置页写；pet 只读路由表）——check-new PASS 实测
+# - 设置页整页重排（用户需求：排版合理）：页头/分组色/分组更名/FieldRow 重构
+#   （label 内嵌+hint supportingText，消除框中框+Spacer 错轴）/开关行右置/
+#   保存按钮；uiautomator 三屏留证（settings-dump*.xml）（659ae37）
+# - 提交：④连发 fix(audio)/fix(prompt)/feat(连续对话)/feat(ui)（触达面声明逐笔
+#   + check-isolation check HEAD PASS×4）+ docs(STATUS/05 卡本行)
+# - 待用户陪跑面：连续对话端到端回听循环（[连续对话] 收束→自动回听）、EN 简短
+#   约束复测、设置页目视
