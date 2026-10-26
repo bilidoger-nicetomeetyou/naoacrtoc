@@ -43,7 +43,7 @@ class MicCapture {
             AppLog.e(TAG, "getMinBufferSize 失败: $minBuf")
             return false
         }
-        val rec = try {
+        var rec = try {
             // DEF-5（2026-10-26 一加5T d5b395cf 实测）：该 ROM 上 VOICE_RECOGNITION 源
             // 深度衰减（同句同环境 SrcTest 对照：peak=88 vs MIC peak=3818）；生产监听
             // 0/395 语音帧 →「在听→没有回答→待机中」根因（桌宠与聊天页同源同症）。
@@ -62,9 +62,47 @@ class MicCapture {
             return false
         }
 
+        // ── DEF-6 开场零帧自愈（2026-10-26 连续对话回听链实测）──
+        //
+        // OnePlus d5b395cf：上一轮 TTS AudioTrack release 后立刻重开 AudioRecord
+        // （SessionEnded→自动回听延迟仅 400ms），该 ROM 的 AudioFlinger 会把
+        // input patch 接到退役输出轨 → 读帧计数正常、**内容为数字零帧**
+        // （EnergyVad 数学定罪：底噪 rms≈214 必判语音，0/398 帧 ⟹ 帧幅≈0）。
+        // 手动轮（冷启动无播放史）同源同参数正常——差异只在「紧邻播放后重开」。
+        //
+        // 自愈：开场同步读 1 帧（20ms），rms 峰值 < 10（环境底噪≈214 不会误命中，
+        // 用户开口更不会）→ 判定数字静音 → 停止/释放/重建/再启一次（擦补丁残留）。
+        // 重建后仍零帧 → 照常继续（VAD/8s 空窗兜底原行为不变，不二次重试）。
+        rec.startRecording()
+        val probe = ShortArray(frameSize)
+        val nProbe = rec.read(probe, 0, frameSize)
+        var peak = if (nProbe > 0) probe.maxAbs() else -1
+        if (nProbe > 0 && peak in 0..9) {
+            AppLog.w(TAG, "开场零帧（peak=$peak）→ 重建 AudioRecord（DEF-6 ROM input patch 自愈）")
+            runCatching { rec.stop(); rec.release() }
+            rec = try {
+                AudioRecord(
+                    MediaRecorder.AudioSource.MIC,
+                    SAMPLE_RATE, CHANNEL_IN, ENCODING, minBuf * 2,
+                )
+            } catch (e: Throwable) {
+                AppLog.e(TAG, "重建 AudioRecord 失败: ${e.message}")
+                return false
+            }
+            if (rec.state != AudioRecord.STATE_INITIALIZED) {
+                AppLog.e(TAG, "重建 AudioRecord 初始化失败")
+                rec.release()
+                return false
+            }
+            rec.startRecording()
+            val n2 = rec.read(probe, 0, frameSize)
+            peak = if (n2 > 0) probe.maxAbs() else -1
+            AppLog.i(TAG, "重建后探测: n=$n2 peak=$peak")
+        }
         record = rec
         running.set(true)
-        rec.startRecording()
+        // 探测帧不丢音：正常路径下（含重建后）首帧照常进链——零行为差
+        if (nProbe > 0 || peak > 0) onFrame(probe.copyOf())
 
         Thread({
             val buf = ShortArray(frameSize)
@@ -99,6 +137,16 @@ class MicCapture {
         const val SAMPLE_RATE = 16_000
         const val CHANNEL_IN = AudioFormat.CHANNEL_IN_MONO
         const val ENCODING = AudioFormat.ENCODING_PCM_16BIT
+
+        /** 帧峰值观测（DEF-6 自愈判据共用；绝对值 max） */
+        private fun ShortArray.maxAbs(): Int {
+            var m = 0
+            for (v in this) {
+                val a = kotlin.math.abs(v.toInt())
+                if (a > m) m = a
+            }
+            return m
+        }
     }
 }
 
