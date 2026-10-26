@@ -856,3 +856,13 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - 符合性欠账如实登记（ADR-021）：①会话编排直调引擎面（链式图要求相位经路由）
 #   ②UI 直读 Prefs/ModelPaths ③探针直连生产模块（豁免区须清册）④G-00-007 扫描器未建
 # - 状态：纪律行为法已生效（DRAFT 待双签不阻塞——冻结条款已 ACTIVE）；欠账逐批清偿
+
+# ---- Q22 补注 · G-00-007 扫描器落地（2026-10-26） ----
+# - tools/check-isolation.sh 三模式：snapshot（存量跨模块耦合对清单）/ check-new
+#   （新增对报警，对照 tools/isolation-baseline.txt）/ check（任务级 diff 触达面
+#   ⊆ 任务卡声明集，F-15 条款三）
+# - 存量基线 33 对入册 tools/isolation-baseline.txt；core＝纯叶子层佐证：
+#   core/src 仅 1 处 com.naoacrtoc import 且为 AppLog 豁免面（全域豁免）
+# - 自测 5/5 PASS：check-new 自对照 PASS；注入负例（剪除真实对）FAIL 捕获 exit1；
+#   check 正例 PASS／负例（DebugIntents 越界）exit1／无效 base exit2
+# - 任务级首检 NOT_RUN 保持（随下一开卡执行并入实测记录）

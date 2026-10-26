@@ -31,7 +31,7 @@
 | G-00-004 | 无系统语音引擎 | `grep -rE "TextToSpeech\|SpeechRecognizer" app/ core/` == 0 | **PASS** |
 | G-00-005 | 无 HF 依赖 | `grep -r "huggingface.co" tools/ *.kts` == 0 | **PASS** |
 | G-00-006 | APK 构建 | `./gradlew :app:assembleDebug` 成功 | **PASS** |
-| G-00-007 | 模块隔离触达面（F-15/F-16 第一/第二纪律） | 任务卡「触达模块清单」声明的路径集 ⊇ git diff 触达路径集（越界计数 == 0）；机械扫描器 `tools/check-isolation.sh`（首审落地） | **NOT_RUN**（ADR-021 首审欠账 #4：扫描器未建） |
+| G-00-007 | 模块隔离触达面（F-15/F-16 第一/第二纪律） | 任务卡「触达模块清单」声明的路径集 ⊇ git diff 触达路径集（越界计数 == 0）；机械扫描器 `tools/check-isolation.sh`（snapshot/check-new/check 三模式；**存量基线 33 对已捕获** `tools/isolation-baseline.txt`；core＝纯叶子层佐证：core/src 仅 1 处 `com.naoacrtoc` import 且属 AppLog 豁免面） | **工具落地 ✅ 自测 5/5 PASS**（自身对照 PASS；注入负例（剪除真实对）FAIL 捕获 exit1；check 正例 PASS／负例越界 exit1／无效 base exit2）——**任务级首检 NOT_RUN**（随下一开卡执行并记入实测） |
 
 ### G-01 推理内核（PROJECT-001）
 
@@ -149,7 +149,7 @@ adb -s $D logcat -d | grep -E "KvProbe|InjectConv|LlamaPort"
 | 项 | 数值 |
 |---|---|
 | 已定义门禁 | 33（G-00:6、G-01:4、G-02:6、G-03:7、G-04:5、G-05:5） |
-| 已定义门禁 | 38（G-00:7、G-01:4、G-02:6、G-03:7、G-04:5、G-05:5、G-06:4）——ADR-021 增 G-00-007（模块隔离，NOT_RUN 待扫描器） |
+| 已定义门禁 | 38（G-00:7、G-01:4、G-02:6、G-03:7、G-04:5、G-05:5、G-06:4）——ADR-021 增 G-00-007（模块隔离——扫描器已落地＋存量基线 33 对，任务级首检随下一开卡） |
 | 已执行 | 25 |
 | PASS | 24 |
 | FAIL | 0 |
