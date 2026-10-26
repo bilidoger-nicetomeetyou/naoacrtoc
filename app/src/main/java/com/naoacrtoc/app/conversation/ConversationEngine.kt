@@ -48,6 +48,13 @@ data class ChatEntry(
     val audio: ShortArray?,
     val sr: Int,
     val ts: Long,
+    /**
+     * DEF-8④：持久化 WAV 文件名（`files/chat-audio/` 内）。
+     * 重启恢复条目 audio=null 但此键非空 → 聊天页照显 ▶，
+     * 点击时 [ChatAudioStore.load] lazy 解码**回放缓存字节**（不重跑 TTS——
+     * 用户要求「点播放时就播放对应的，不重复转换」）。
+     */
+    val audioFile: String? = null,
 )
 
 /**
@@ -94,6 +101,9 @@ class ConversationEngine(
     private val onAnswer: (String) -> Unit,
 ) {
     private val _state = MutableStateFlow(PetState.IDLE)
+
+    /** DEF-8④ 轮音频持久化（用户「点播放放对应的、不重复转换」；AppEngines 清扫面同根同实例逻辑） */
+    private val audioStore = ChatAudioStore(context)
     val state: StateFlow<PetState> = _state.asStateFlow()
 
     private val mic = MicCapture()
@@ -356,18 +366,36 @@ class ConversationEngine(
     /**
      * 回放某条聊天音频（气泡 ▶ 点击）。
      * 忙时拒绝避免与在途会话抢锁；回放期间置 SPEAKING（桌宠同步张嘴），完回 IDLE。
+     *
+     * DEF-8④ 双源解析：当轮内存面（entry.audio）优先；重启恢复条目
+     * （audio=null 仅 [ChatEntry.audioFile]）→ lazy 读盘解码——
+     * **播放的是持久化的缓存字节，不重新合成**（用户明确语义）。
      */
     fun replayChatAudio(index: Int): Boolean {
         val entry = chatLog.getOrNull(index) ?: return false
-        val audio = entry.audio ?: return false
         if (_state.value != PetState.IDLE) return false
         scope.launch {
             sessionMutex.withLock {
-                AppLog.i(TAG, "聊天回放 #${index} ${audio.size}样本@${entry.sr}（${"%.1f".format(audio.size / entry.sr.toFloat())}s）")
+                if (_state.value != PetState.IDLE) return@withLock   // 点击→等待间状态漂移复查
+                val data: Pair<ShortArray, Int>? = entry.audio?.let { it to entry.sr }
+                    ?: entry.audioFile?.let { audioStore.load(it) }
+                if (data == null) {
+                    AppLog.w(
+                        TAG,
+                        "聊天回放 #$index 音频源缺失（audio=${entry.audio?.size} " +
+                            "audioFile=${entry.audioFile}）",
+                    )
+                    return@withLock
+                }
+                AppLog.i(
+                    TAG,
+                    "聊天回放 #$index ${data.first.size}样本@${data.second}" +
+                        "（${"%.1f".format(data.first.size / data.second.toFloat())}s）",
+                )
                 setState(PetState.SPEAKING)
                 player.requestFocus(context)
-                player.play(audio, entry.sr)
-                kotlinx.coroutines.delay(audio.size * 1000L / entry.sr)
+                player.play(data.first, data.second)
+                kotlinx.coroutines.delay(data.first.size * 1000L / data.second)
                 player.stop()
                 setState(PetState.IDLE)
             }
@@ -830,11 +858,20 @@ class ConversationEngine(
             }
             // —— 聊天页同步（R-UI-7）：文字与音频一并入 chatLog（ephemeral 探针整段跳过，勾选②）——
             if (!ephemeral) {
+                // DEF-8④（用户「对话时播放的声音保存，点播放时就播放对应的，
+                // 不重复转换」）：轮音频**立即落 WAV**（回复 ≈60KB / 收音窗 ≈640KB，
+                // 顺序写毫秒级）；JSON 只记文件名键——重启恢复条目 audio=null 但
+                // audioFile 非空 → ▶ 照显，点击 lazy 解码播放**缓存字节**、不重跑 TTS。
+                val userAudioFile = userPcm?.takeIf { it.isNotEmpty() }
+                    ?.let { audioStore.save(it, 16000, "user", System.currentTimeMillis()) }
+                val assistantAudioFile = assistantAudio?.first?.takeIf { it.isNotEmpty() }
+                    ?.let { audioStore.save(it, assistantAudio.second, "model", System.currentTimeMillis()) }
                 chatLog.addLast(
                     ChatEntry(
                         Turn.Role.USER, text,
                         userPcm?.takeIf { it.isNotEmpty() }, 16000,
                         System.currentTimeMillis(),
+                        userAudioFile,
                     ),
                 )
                 chatLog.addLast(
@@ -842,9 +879,11 @@ class ConversationEngine(
                         Turn.Role.ASSISTANT, finalAnswer,
                         assistantAudio?.first, assistantAudio?.second ?: 16000,
                         System.currentTimeMillis(),
+                        assistantAudioFile,
                     ),
                 )
-                // 上限 50 淘汰语义内置 BoundedHistory（D-ROUTE-02）
+                // 上限 50 淘汰语义内置 BoundedHistory（D-ROUTE-02）；孤儿文件由
+                // AppEngines.persist 侧 prune 面清扫（淘汰时/落盘时）
             }
 
             val answerSink = sinkNow

@@ -326,8 +326,10 @@ private fun BubbleRow(e: ChatEntry, idx: Int, timeFmt: SimpleDateFormat) {
                         style = MaterialTheme.typography.bodyLarge,
                         color = if (user) colors.onBubbleUser else MaterialTheme.colorScheme.onSurface,
                     )
-                    // ▶ 语音条：仅当该轮带音频（用户录音原声 / 宠物整句合成）
-                    e.audio?.let { audio ->
+                    // ▶ 语音条：当轮内存音频（audio）或持久化音频（audioFile——DEF-8④
+                    // 重启恢复条目）任一存在即显示；恢复条目时长未知 → 标签「语音」
+                    // （点击时 lazy 解码，时长由引擎「聊天回放」日志留证）
+                    if (e.audio != null || e.audioFile != null) {
                         Row(
                             Modifier
                                 .heightIn(min = 40.dp)
@@ -348,7 +350,8 @@ private fun BubbleRow(e: ChatEntry, idx: Int, timeFmt: SimpleDateFormat) {
                             )
                             Spacer(Modifier.size(4.dp))
                             Text(
-                                "语音 %.1fs".format(audio.size / e.sr.toFloat()),
+                                e.audio?.let { audio -> "语音 %.1fs".format(audio.size / e.sr.toFloat()) }
+                                    ?: "语音",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (user) colors.onBubbleUser else MaterialTheme.colorScheme.primary,
                             )

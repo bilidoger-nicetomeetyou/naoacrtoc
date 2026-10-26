@@ -2,6 +2,7 @@ package com.naoacrtoc.app.engine
 
 import android.content.Context
 import android.util.Log
+import com.naoacrtoc.app.conversation.ChatAudioStore
 import com.naoacrtoc.app.conversation.ChatEntry
 import com.naoacrtoc.app.conversation.ConversationEngine
 import com.naoacrtoc.app.speech.ModelInstaller
@@ -171,6 +172,8 @@ object AppEngines {
     fun clearHistory(appContext: Context) {
         engine?.restoreHistory(emptyList())
         runCatching { File(appContext.filesDir, HISTORY_FILE).delete() }
+        // DEF-8④：音频持久化目录同清（prune 传空保留集 = 全目录清空）
+        runCatching { com.naoacrtoc.app.conversation.ChatAudioStore(appContext).prune(emptySet()) }
         Log.i(TAG, "聊天记录已清空")
     }
 
@@ -178,19 +181,26 @@ object AppEngines {
         val snap = engine?.chatSnapshot().orEmpty()
         runCatching {
             val arr = org.json.JSONArray()
+            val keepAudio = HashSet<String>()
             snap.forEach { e ->
-                arr.put(
-                    org.json.JSONObject()
-                        .put("r", e.role.name)
-                        .put("t", e.text)
-                        .put("ts", e.ts),
-                )
+                val o = org.json.JSONObject()
+                    .put("r", e.role.name)
+                    .put("t", e.text)
+                    .put("ts", e.ts)
+                // DEF-8④：持久化 WAV 键（audioFace 本体不进 JSON——50 条 ×±320KB）
+                if (e.audioFile != null) {
+                    o.put("af", e.audioFile)
+                    keepAudio.add(e.audioFile)
+                }
+                arr.put(o)
             }
             val f = File(appContext.filesDir, HISTORY_FILE)
             val tmp = File(appContext.filesDir, "$HISTORY_FILE.tmp")
             tmp.writeText(arr.toString())
             f.delete()
             if (!tmp.renameTo(f)) tmp.delete()
+            // DEF-8④ 孤儿清扫：chatLog 50 上限淘汰面在 WAV 目录留下的残留
+            ChatAudioStore(appContext).prune(keepAudio)
         }.onFailure { Log.w(TAG, "记录落盘失败: ${it.message}") }
     }
 
@@ -200,12 +210,15 @@ object AppEngines {
         val a = org.json.JSONArray(f.readText())
         (0 until a.length()).map { i ->
             val o = a.getJSONObject(i)
+            // DEF-8④：audio 一律 null + audioFile 键恢复——▶ 可见、点击 lazy
+            // 解码（常驻内存不变；部分旧文件被清→回放时缺源面在 replay 引擎有日志）
             ChatEntry(
                 role = Turn.Role.valueOf(o.getString("r")),
                 text = o.getString("t"),
                 audio = null,
                 sr = 0,
                 ts = o.optLong("ts", 0L),
+                audioFile = o.optString("af", "").takeIf { it.isNotEmpty() },
             )
         }
     }.getOrDefault(emptyList())
