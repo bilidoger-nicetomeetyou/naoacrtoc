@@ -24,9 +24,12 @@ import kotlinx.coroutines.launch
  * Debug-only 边界不变：release 下 [BuildConfig.DEBUG] 恒 false → dispatch 直接返回，
  * MainActivity 的调用点与全表被 R8 死分支剥离，release 不暴露任何探针。
  *
- * scope 差异照搬原状（先例见各条目）：
- *  - selftest 用**进程级** scope（activity 销毁存活——2026-10-21 一加5T 实测 JobCancellation 题）；
- *  - 其余探针用 activity 的 lifecycleScope；
+ * scope 照先例逐批迁移至进程级（DEF-4 缺陷族——activity 销毁取消诊断件）：
+ *  - selftest（2026-10-21 一加5T 实测先例）、ttsbench/ttsquality（DEF-4 2026-10-23 实测）、
+ *    Context-only 探针 9 处 + convtest/convinject（DEF-4 批量① 2026-10-26）→ probeScope；
+ *  - **批次②（待单开卡）**：Activity 签名探针 9 处（VadTiming/VadCal/VadProbe/MicRecord/
+ *    AcousticLoopback/SrcTest/MicProbe/PetLoop/petstress）仍 lifecycleScope——进程化前
+ *    须先做签名重构（Activity→Context），否则失去取消保护而体用 activity；
  *  - petstorm 是非协程直调（PetStormProbe 自管）。
  *
  * 探针独占（probeExclusive，petloop/llmbench/vadab/pipelineprobe/convtest/convinject 影响
@@ -42,6 +45,13 @@ object DebugIntents {
         val present: (Intent) -> Boolean = { it.getBooleanExtra(key, false) },
         val start: (MainActivity, Intent) -> Unit,
     )
+
+    /**
+     * 探针统一进程级 scope（DEF-4 批量①——同 selftest 2026-10-21 实测先例：
+     * activity 随桌宠启动销毁时 lifecycleScope 会把诊断件中途取消）。
+     * 批次②：Activity 签名探针改动见类头注（仍 lifecycleScope）。
+     */
+    private val probeScope = CoroutineScope(Dispatchers.Default)
 
     private val ENTRIES = listOf(
         // 仅 Debug 构建：门禁 G-02 的机器可测入口
@@ -73,7 +83,7 @@ object DebugIntents {
         // 仅 Debug 构建：性能探针（真机）
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez perf true
         Entry("perf") { a, _ ->
-            a.lifecycleScope.launch { com.naoacrtoc.app.speech.PerfProbe.run(a.applicationContext) }
+            probeScope.launch { com.naoacrtoc.app.speech.PerfProbe.run(a.applicationContext) }
         },
 
         // 仅 Debug 构建：TTS 引擎横向对比
@@ -98,13 +108,13 @@ object DebugIntents {
         // 仅 Debug 构建：流式 vs 阻塞 首字延迟对比
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez streamprobe true
         Entry("streamprobe") { a, _ ->
-            a.lifecycleScope.launch { com.naoacrtoc.app.speech.StreamTtsProbe.run(a.applicationContext) }
+            probeScope.launch { com.naoacrtoc.app.speech.StreamTtsProbe.run(a.applicationContext) }
         },
 
         // 仅 Debug 构建：句级流水线收益探针
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez pipelineprobe true
         Entry("pipelineprobe") { a, _ ->
-            a.lifecycleScope.launch { com.naoacrtoc.app.speech.PipelineProbe.run(a.applicationContext) }
+            probeScope.launch { com.naoacrtoc.app.speech.PipelineProbe.run(a.applicationContext) }
         },
 
         // 仅 Debug 构建：端到端实时对话（需要真实麦克风输入）
@@ -113,7 +123,7 @@ object DebugIntents {
         // 探针独占跳过了 MainActivity 侧预载，这里显式补齐（startPreload 幂等）；
         // 会话 ephemeral=true（勾选②）+ ConvTest sink：生产回调抑制，不污染落盘/桌宠状态。
         Entry("convtest") { a, _ ->
-            a.lifecycleScope.launch {
+            probeScope.launch {
                 val ctx = a.applicationContext
                 com.naoacrtoc.app.engine.AppEngines.startPreload(ctx)
                 // 就绪轮询（预载失败/超时快速丢弃，无静默回落）
@@ -206,7 +216,7 @@ object DebugIntents {
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez convinject true --es q
         Entry("convinject") { a, i ->
             val q = i.getStringExtra("q") ?: "你好，你叫什么名字"
-            a.lifecycleScope.launch {
+            probeScope.launch {
                 com.naoacrtoc.app.conversation.InjectedConversation(a.applicationContext).run(q)
             }
         },
@@ -214,31 +224,31 @@ object DebugIntents {
         // 仅 Debug 构建：prefill 性能探针（分辨冷启动 vs 批处理失效）
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez prefillprobe true
         Entry("prefillprobe") { a, _ ->
-            a.lifecycleScope.launch { com.naoacrtoc.app.speech.PrefillProbe.run(a.applicationContext) }
+            probeScope.launch { com.naoacrtoc.app.speech.PrefillProbe.run(a.applicationContext) }
         },
 
         // 仅 Debug 构建：prefill 线程扩展性扫描
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez prefillthreads true
         Entry("prefillthreads") { a, _ ->
-            a.lifecycleScope.launch { com.naoacrtoc.app.speech.PrefillThreads.run(a.applicationContext) }
+            probeScope.launch { com.naoacrtoc.app.speech.PrefillThreads.run(a.applicationContext) }
         },
 
         // 仅 Debug 构建：多轮对话 KV 前缀缓存验证
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez kvprobe true
         Entry("kvprobe") { a, _ ->
-            a.lifecycleScope.launch { com.naoacrtoc.app.speech.KvProbe.run(a.applicationContext) }
+            probeScope.launch { com.naoacrtoc.app.speech.KvProbe.run(a.applicationContext) }
         },
 
         // 仅 Debug 构建：r7 控制点实测（方案 b system 尾部语言约束的 prefill 与复用代价）
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez langprobe true
         Entry("langprobe") { a, _ ->
-            a.lifecycleScope.launch { com.naoacrtoc.app.speech.LangProbe.run(a.applicationContext) }
+            probeScope.launch { com.naoacrtoc.app.speech.LangProbe.run(a.applicationContext) }
         },
 
         // 仅 Debug 构建：LLM 候选基准（候选 GGUF 先 adb push 到 files/llmbench/）
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez llmbench true
         Entry("llmbench") { a, _ ->
-            a.lifecycleScope.launch { com.naoacrtoc.app.llm.LlmBench.run(a.applicationContext) }
+            probeScope.launch { com.naoacrtoc.app.llm.LlmBench.run(a.applicationContext) }
         },
 
         // 仅 Debug 构建：悬浮窗生命周期压力测试（复现「点几下 → 黑屏」）
@@ -251,7 +261,7 @@ object DebugIntents {
         // 仅 Debug 构建：小模型退化测试（首个 token 即 EOS → 空回答）
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez degenerate true
         Entry("degenerate") { a, _ ->
-            a.lifecycleScope.launch { com.naoacrtoc.app.speech.DegenerateProbe.run(a.applicationContext) }
+            probeScope.launch { com.naoacrtoc.app.speech.DegenerateProbe.run(a.applicationContext) }
         },
 
         // 仅 Debug 构建：声学回环测试（手机自播自录，判定 ASR 对真实录音是否可用）
