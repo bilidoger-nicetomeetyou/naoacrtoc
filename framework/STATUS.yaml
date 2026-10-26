@@ -959,3 +959,16 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - 待办：①差集用户复测；TTS 快档（TtsBench kokoroInt8/首句预热）另卡；
 #   开关本会话末手动关断（re-touch 由用户）。
 # - 提交：fix(tts) + feat(prompt)（触达面逐笔声明 + check-new PASS×2）＋ docs 本行
+
+# ---- 会话 Q29：聊天音频持久化（用户「播放的声音保存、点播放不重复转换」） ----
+# - 「播放按钮没有了」定罪：既有 restore 语义 audio=null（音频从未落盘）——
+#   重启后 ▶ 全消失，非 DEF-8 回归。用户追加了**持久化**新语义要求。
+# - 实现（fix(chat)）：ChatAudioStore 新件 PCM→WAV 无损落盘（files/chat-audio/
+#   <seq>-<role>-<ts>.wav）+ ChatEntry.audioFile 键（JSON 不进 PCM）+ 轮末
+#   立即落盘 + replayChatAudio 双源（内存面/lazy 读盘）+ clearHistory 同清 +
+#   ChatPage ▶ 条件 audio||audioFile。
+# - 四关真机自查：①注入轮 WAV 70254B+af 键 ②会话内 ▶=内存面回放 ③重启后
+#   历史回填 50 条+▶可见 ④重启后 ▶=缓存字节回放**零新增合成日志**（不重复
+#   转换铁证）。
+# - 旧记录仅文本可恢复（旧版从未落音频）；新对话起 ▶ 持久。
+# - 提交：fix(chat)（触达三前缀声明 + check-new PASS）＋ docs 本行
