@@ -710,9 +710,12 @@ class ConversationEngine(
             // 此时 TTS 协程已退出，没有任何东西会消费新句子 ——
             // 表现是「有回答文本、有兜底、就是没声音」。
             val finalAnswer = if (answer.isBlank()) {
-                AppLog.w(TAG, "LLM 返回空，使用兜底回答并朗读")
-                sentences.trySend(LlamaLlmPort.FALLBACK_ANSWER)
-                LlamaLlmPort.FALLBACK_ANSWER
+                // 兜底语种跟随 turnLang（DEF-5 回复语言跟随族）
+                val fallback = if (turnLang == "en") LlamaLlmPort.FALLBACK_ANSWER_EN
+                else LlamaLlmPort.FALLBACK_ANSWER
+                AppLog.w(TAG, "LLM 返回空，使用兜底回答并朗读（turnLang=$turnLang）")
+                sentences.trySend(fallback)
+                fallback
             } else answer
 
             sentences.close()

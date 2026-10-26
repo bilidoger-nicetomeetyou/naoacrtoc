@@ -320,5 +320,11 @@ class LlamaLlmPort(
          * 宁可给一句无关紧要的话，也不要让用户对着沉默的宠物。
          */
         const val FALLBACK_ANSWER = "我刚才走神啦，再问我一次好吗？"
+
+        /**
+         * EN 轮兜底句（DEF-5 回复语言跟随族）：语言标记判定为 en 时启用，
+         * 与 [FALLBACK_ANSWER] 同义（走神+邀请重问），保持零行为差异面除语种。
+         */
+        const val FALLBACK_ANSWER_EN = "I just spaced out — ask me again, okay?"
     }
 }
