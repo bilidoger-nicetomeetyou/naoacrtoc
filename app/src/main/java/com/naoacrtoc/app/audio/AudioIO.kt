@@ -44,8 +44,12 @@ class MicCapture {
             return false
         }
         val rec = try {
+            // DEF-5（2026-10-26 一加5T d5b395cf 实测）：该 ROM 上 VOICE_RECOGNITION 源
+            // 深度衰减（同句同环境 SrcTest 对照：peak=88 vs MIC peak=3818）；生产监听
+            // 0/395 语音帧 →「在听→没有回答→待机中」根因（桌宠与聊天页同源同症）。
+            // 改用 MIC 源——与 VadCal/MicProbe/SrcTest 校准基准同源，阈值 300 校准面成立。
             AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                MediaRecorder.AudioSource.MIC,
                 SAMPLE_RATE, CHANNEL_IN, ENCODING, minBuf * 2,
             )
         } catch (e: SecurityException) {
