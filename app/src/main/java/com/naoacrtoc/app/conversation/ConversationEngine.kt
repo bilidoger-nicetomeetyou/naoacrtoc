@@ -529,16 +529,33 @@ class ConversationEngine(
                 // 首次检出语音的时刻：采集线程写、监视协程读，需原子可见
                 val firstSpeechAt = java.util.concurrent.atomic.AtomicLong(0)
                 val speechCount = java.util.concurrent.atomic.AtomicInteger(0)
+                // DEF-6 观测面：全窗帧峰值（录音诊断行——数字零帧 ROM input patch
+                // 残留的直接可见量；底噪≈214/说话>1000，零帧≈0 一眼分辨）
+                val peakMeter = java.util.concurrent.atomic.AtomicInteger(0)
+                // DEF-7 零丢音（2026-10-26 用户需求「不漏掉所有对它说的话」）：
+                // VAD 触到的帧 index（段切送 ASR 用——recordBuf 全量仍保留不丢）。
+                val frameIdx = java.util.concurrent.atomic.AtomicInteger(0)
+                val firstFrameIdx = java.util.concurrent.atomic.AtomicInteger(-1)
+                val lastFrameIdx = java.util.concurrent.atomic.AtomicInteger(-1)
                 val finished = kotlinx.coroutines.suspendCancellableCoroutine { cont ->
                     cont.invokeOnCancellation { mic.stop() }
                     val ok = mic.start { frame ->
                         // ArrayList 非线程安全：采集线程写、监视协程读.isNotEmpty()。
                         // 用 ConcurrentLinkedQueue 消除这个竞态。
                         recordBuf.add(frame)              // 无条件保留（含前后静音）
+                        val fi = frameIdx.getAndIncrement()   // DEF-7：帧序号（段切用）
+                        var pm = 0
+                        for (v in frame) {
+                            val a = kotlin.math.abs(v.toInt())
+                            if (a > pm) pm = a
+                        }
+                        peakMeter.updateAndGet { if (pm > it) pm else it }
                         if (vad.isSpeech(frame)) {
                             if (sawSpeechFlag.compareAndSet(false, true)) {
                                 firstSpeechAt.set(System.currentTimeMillis())
+                                firstFrameIdx.set(fi)     // DEF-7：段切起点
                             }
+                            lastFrameIdx.set(fi)          // DEF-7：段切终点（刷新式）
                             speechCount.incrementAndGet()
                         }
                     }
@@ -581,14 +598,11 @@ class ConversationEngine(
                                 cont.resume(true) {}
                                 return@launch
                             }
-                            // 8 秒仍无任何语音：提前放弃（Silero 判环境无语音）。
-                            // 原来只能干等 20s 硬上限；误触时用户盯着说话中状态 20s，
-                            // 实测很迷惑。tap→立刻说的正常姿势不受影响。
-                            if (!spoke && elapsed >= 8_000) {
-                                AppLog.w(TAG, "8s 未检出任何语音，提前结束录音")
-                                cont.resume(false) {}
-                                return@launch
-                            }
+                            // DEF-7（2026-10-26 零丢音深化）：原 8s 无语音提前放弃——
+                            // 与「不漏掉所有对它说的话」相抵触：低声/长句/慢开口会被
+                            // 8s 截断丢弃。改为只有 20s 硬上限一个放弃点（且 recordBuf
+                            // 非空仍送 ASR——见收窗末端判据合一）；VAD 漏检轮不再有
+                            // 「半路 lost window」形态。空窗循环由 SessionEnded 面续听。
                             if (elapsed >= 20_000) {          // 硬上限 20s
                                 cont.resume(spoke) {}
                                 return@launch
@@ -609,23 +623,48 @@ class ConversationEngine(
                     TAG,
                     "录音诊断: 时长=${"%.2f".format(recordBuf.totalSamples / 16000.0)}s " +
                         "首音延迟=${firstSpeechAt.get().let { if (it == 0L) -1 else it - startedMsForLog }}ms " +
-                        "语音帧=$speechFrames/总帧=${recordBuf.size}",
+                        "语音帧=$speechFrames/总帧=${recordBuf.size} 峰值=${peakMeter.get()}",
                 )
-                if (!finished || recordBuf.isEmpty() || !sawSpeech) {
+                if (recordBuf.isEmpty()) {
                     AppLog.w(
                         TAG,
-                        "未采集到有效语音（sawSpeech=$sawSpeech 语音帧=$speechFrames 总帧=${recordBuf.size}）",
+                        "收窗放弃（recordBuf 空 finished=$finished peak=${peakMeter.get()}）",
                     )
                     setState(PetState.IDLE)
+                    // F-16 连续对话 v2/v3：空窗/异常收窗同样发布收束（续听循环由
+                    // PetService 读路由表设置态裁决；探针轮不发布）。
+                    if (!ephemeral) {
+                        AppRouter.publish(RouterEvent.SessionEnded(null))
+                    }
                     return
-            }
+                }
+                // DEF-7（2026-10-26 零丢音深化）判据合一：旧版「!sawSpeech → 直接
+                // 丢弃 recordBuf」丢整窗（低声长句/基底污染段全被扔掉）；v3 初版
+                // 误把 finished=false（=20s 无语音收窗）也当放弃——自动验证实抓。
+                // 现定义唯一收窗放弃条件 = recordBuf 为空（mic 启动失败级故障）；
+                // 「无语音收窗（finished=false recordBuf 非空）」照走 ASR——
+                // 「有没有听到话」唯一判据 = 识别结果空否（下方 text.isEmpty 终门）。
+                // VAD 的两个剩余职责：段切与「说完」计时。
 
-            // 阶段 2：ASR
-            val frames = recordBuf.toList()
+            // 阶段 2：ASR（DEF-7 段切：recordBuf 全量保留，送识别的是裁窗段）
+            val allFrames = recordBuf.toList()
+            val fIdx = firstFrameIdx.get()
+            val lIdx = lastFrameIdx.get()
+            // VAD 触过语音 → [首轮-20帧(400ms), 末轮+40帧(800ms)] 上下文裁窗送 ASR：
+            // 免整窗 9s+ 静音把 zipformer 解码带漂（[你们还附落了] 类错串实测定罪）；
+            // 未触语音（全窗静音/低声）→ 整窗直送（ASR 空结果=最终门的既有兜底）。
+            val segStart = if (fIdx >= 0) (fIdx - 20).coerceAtLeast(0) else 0
+            val segEnd = if (lIdx >= 0) (lIdx + 41).coerceAtMost(allFrames.size) else allFrames.size
+            val frames = allFrames.subList(segStart, segEnd)
             val pcm = ShortArray(frames.sumOf { it.size })
             var off = 0
             for (f in frames) { f.copyInto(pcm, off); off += f.size }
             recordBuf.clear()
+            AppLog.i(
+                TAG,
+                "段切送ASR: 帧[$segStart..$segEnd) 共${frames.size}/${allFrames.size} " +
+                    "(送${"%.2f".format(pcm.size / 16000.0)}s)",
+            )
 
             asrEngine.accept(pcm)
             text = asrEngine.finish().trim()
@@ -650,6 +689,11 @@ class ConversationEngine(
                         "peak=$peak rms=${"%.1f".format(rms)} 语音帧=$speechFrames",
                 )
                 setState(PetState.IDLE)
+                // DEF-7 零丢音：「录到了但没识别出」不再静默断链——同发布收束，
+                // 开关开=继续回听（低声/口音识别失败轮不终止对话循环）。
+                if (!ephemeral) {
+                    AppRouter.publish(RouterEvent.SessionEnded(null))
+                }
                 return
             }
             }
