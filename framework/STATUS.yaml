@@ -940,3 +940,22 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - 开关实测自证：pause 重启 checked 持久 ✓；本会话末手动关断（防无人空转，
 #   re-touch 由用户）
 # - 提交：fix(audio) + fix(listen)（触达面声明逐笔 + check-new PASS×2）＋ docs 本行
+
+# ---- 会话 Q28：DEF-8 三并缺陷（TTS 断流/排队/压缩）第一波收口 ----
+# - 定罪时间线（18:09-18:10 噪音轮）：识别[喂](20s 环境音) → 生成 7 字符 →
+#   句1 合成 4.2s + 播 0.74s + 句2 合成 7.8s（Kokoro RTF≈5.7，首句冷启动 RTF≈9.5）
+#   = 12.8s 断流——「播放开始可以，多播放几个就播放不了」的听感真身。
+# - ②修（fix(tts) 45f1282）：合成/播放解耦流水线 sentences→synthJob→pcmQueue→
+#   playJob，句 N 播放并行预取句 N+1；pcmQueue 容量 8+DROP_OLDEST＝
+#   「排队时间过长就抛弃」（③ 半面）；turnAudio 按播放序。
+#   顺修 CancellationException 被 Throwable 吞成 null 的 abort 静默丢句。
+# - ①打点面（同笔）：「答案全文(n字): ...」「TTS句n: [文本] 合成=Xms 音频=Yms」
+#   三方对照插柱——「声音里有文本没有的词」差集待用户复测定罪。
+# - ③另一半（feat(prompt) 08a53fd）：maxHistoryTurns 截断之上 persona 尾挂恒
+#   占位行（不写条数保 KV 前缀复用 92/102）；「历史压缩: 保留 4 轮省略 N 条」观测。
+#   LLM 语义压缩另卡拍板（prefill 12s 阻塞成本）。
+# - 机测（petsay 注入轮 20:29-20:30）：答案全文/TTS句n/合成-播放并行实证
+#   （句2 合成 5661ms 与句1 播放重叠）；pettap 空窗循环 4 轮自洽（DEF-7 回归 ✓）。
+# - 待办：①差集用户复测；TTS 快档（TtsBench kokoroInt8/首句预热）另卡；
+#   开关本会话末手动关断（re-touch 由用户）。
+# - 提交：fix(tts) + feat(prompt)（触达面逐笔声明 + check-new PASS×2）＋ docs 本行
