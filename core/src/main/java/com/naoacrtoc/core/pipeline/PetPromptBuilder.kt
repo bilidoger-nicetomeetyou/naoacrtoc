@@ -29,7 +29,13 @@ class PetPromptBuilder(
 
     private val activeNoThink = noThink && style == "qwen"
 
-    private fun systemBody(): String = if (activeNoThink) persona + " /no_think" else persona
+    private fun systemBody(): String =
+        // DEF-8③ 历史压缩 v1（2026-10-26 用户诉求「缓存很多→多个压缩一起输入」）：
+        // 超出 maxHistoryTurns 的更早轮不再静默消失——persona 尾部挂**固定恒**占位，
+        // 小模型被问到被截话题时应声明「记不清了」而非幻觉。恒字符串每次 KV 前缀
+        // 逐字节一致（不写具体条数——写数字会随轮数滑动变动，破坏前缀复用；
+        // 实测复用 92/102 token 是 prefill 延迟基础）。
+        (if (activeNoThink) persona + " /no_think" else persona) + DROPPED_HISTORY_NOTE
 
     override fun build(userText: String, history: List<Turn>): String =
         buildWithLang(userText, history, marker = null)
@@ -48,6 +54,11 @@ class PetPromptBuilder(
     }
 
     private fun buildWithLang(userText: String, history: List<Turn>, marker: String?): String {
+        // DEF-8③ 观测面：截断轮数显式打点（与 persona 尾占位行一一呼应）
+        val recentCount = history.takeLast(maxHistoryTurns * 2).size
+        if (history.size > recentCount) {
+            AppLog.i("PetPrompt", "历史压缩: 保留最近 ${maxHistoryTurns} 轮，省略 ${history.size - recentCount} 条（占位行已挂 system 尾）")
+        }
         val sb = StringBuilder()
         when (style) {
             "gemma4" -> {
@@ -103,6 +114,9 @@ class PetPromptBuilder(
         }
 
     companion object {
+        /** DEF-8③ 历史截断占位（persona 尾部固定挂载；恒字符串保 KV 前缀复用） */
+        const val DROPPED_HISTORY_NOTE = "\n（更早的对话记录已省略）"
+
         /**
          * 用户输入钳制长度（R-LLM-01b）。
          *
