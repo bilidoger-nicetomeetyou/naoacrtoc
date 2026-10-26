@@ -924,3 +924,19 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   + check-isolation check HEAD PASS×4）+ docs(STATUS/05 卡本行)
 # - 待用户陪跑面：连续对话端到端回听循环（[连续对话] 收束→自动回听）、EN 简短
 #   约束复测、设置页目视
+
+# ---- 会话 Q27：DEF-6/DEF-7 监听链收口（用户报告两轮实测定罪） ----
+# - DEF-6（回听静音）：AudioFlinger 在 AudioTrack release 后 ≈400ms 内重开
+#   AudioRecord → input patch 错接退役输出轨 → 数字零帧（EnergyVad 底噪判据
+#   数学定罪）。修复＝MicCapture 开场零帧自愈（重建一次）+ 帧峰值观测列
+#   （用户实测 17:43 起 peak 24879 恢复、EN 问答全链通）——commit fix(audio)
+# - DEF-7（零丢音深化，用户需求「不漏掉所有对它说的话」）：VAD 基底污染开口
+#   前段全判静音（首音 7.56s 真身）/「!sawSpeech→丢整窗」/空窗与空识别不发收束
+#   →循环断/整窗 9s 静音解码漂 unlawful。四处收口：8s 放弃删除（20s 一个收窗）
+#   /recordBuf 非空必送 ASR（判据合一到 text.isEmpty 终门）/段切送 ASR
+#   （首-400ms 末+800ms 裁窗）/空识别同 publish 续听——commit fix(listen)
+# - 无人自动探针双轮机测：无语音 20s 收窗→段切[0..1001) 全窗→ASR 空结果→
+#   publish→回听收讫；语音轮段切[87..185) 98/249 上下文命中（18:09-18:10）
+# - 开关实测自证：pause 重启 checked 持久 ✓；本会话末手动关断（防无人空转，
+#   re-touch 由用户）
+# - 提交：fix(audio) + fix(listen)（触达面声明逐笔 + check-new PASS×2）＋ docs 本行
