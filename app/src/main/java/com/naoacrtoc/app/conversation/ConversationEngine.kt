@@ -725,7 +725,7 @@ class ConversationEngine(
             // turn 内恒定（句内混字符不再翻转）。r9 判据线：Kokoro zh=47 / en=0。
             val turnSid: Int? = ttsEntry?.sidFor?.get(turnLang)
 
-            // D-ROUTE-03b 裁决二-1：synthJob 挂 session 树（原 scope.launch=游离
+            // D-ROUTE-03b 裁决二-1：synthJob/playJob 挂 session 树（原 scope.launch=游离
             // 树外——sessionJob.cancel 达不到，取消后整句合成/播放孤儿续跑）；
             // 变更点：launch 显式以当前会话协程的 Job 为父（取 currentCoroutineContext），
             // 任务/分发器继承 scope 不变；native 句级合成中不可中断属既有边界
@@ -733,11 +733,54 @@ class ConversationEngine(
             val parentJob = requireNotNull(
                 kotlinx.coroutines.currentCoroutineContext().get(kotlinx.coroutines.Job),
             ) { "runSessionLocked 必须运行在会话协程内（缺失父 Job）" }
+
+            // DEF-8②③（2026-10-26 用户实测「答 7 字只播 2/5 字、多播放几个就播放不了」
+            // 时间线定罪）：18:10 噪音轮 = 句1 合成 4.2s + 播 0.74s + 句2 合成 7.8s
+            // （Kokoro RTF≈5.7 超实时 5.7 倍）＝12.8s 断流。旧版单协程「合成→播完→
+            // 才合成下一句」，句间 gap＝整段合成时长。
+            // 改造：合成/播放解耦流水线——
+            //   sentences ─(synthJob 逐句合成)─> pcmQueue ─(playJob 按序播放)─> 扬声器
+            // 句 N 播放期间并行预取句 N+1；pcmQueue 容量 8 + DROP_OLDEST：积压超限
+            // 淘汰最旧句（用户诉求「排队时间过长的就抛弃」）。
+            // turnAudio 按播放序收集 ＝ 语音回放顺序不变。
+            val pcmQueue = kotlinx.coroutines.channels.Channel<Triple<String, ShortArray, Int>>(
+                capacity = 8,
+                onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
+            )
             val synthJob = scope.launch(parentJob) {
+                var n = 0
                 for (sentence in sentences) {
                     if (sentence.isBlank()) continue
+                    n++
+                    // onSentence 在合成开始前：PetLoop 006a 测量窗（onSentence→首块
+                    // onTtsChunk = 合成窗）语义保持
                     sinkNow?.onSentence(sentence)
-                    synthesizeAndPlay(ttsEngine, rawTts, sentence, sinkNow, turnSid)?.let { turnAudio.add(it) }
+                    val t0 = System.nanoTime()
+                    val piece = synthesizeOnly(ttsEngine, rawTts, sentence, turnSid)
+                    val synthMs = (System.nanoTime() - t0) / 1_000_000
+                    if (piece == null) continue
+                    AppLog.i(
+                        TAG,
+                        "TTS句$n: [$sentence] 合成=${synthMs}ms " +
+                            "音频=${piece.first.size * 1000L / piece.second}ms",
+                    )
+                    pcmQueue.trySend(Triple(sentence, piece.first, piece.second))
+                }
+                pcmQueue.close()
+            }
+            val playJob = scope.launch(parentJob) {
+                for ((_, pcm, sr) in pcmQueue) {
+                    setState(PetState.SPEAKING)
+                    player.requestFocus(context)
+                    try {
+                        sinkNow?.onTtsChunk(pcm, sr)   // 门禁 tap：先于播放
+                        player.play(pcm, sr)
+                        kotlinx.coroutines.delay(pcm.size * 1000L / sr)
+                    } finally {
+                        player.stop()
+                        player.releaseFocus(context)
+                    }
+                    turnAudio.add(pcm to sr)
                 }
             }
 
@@ -767,8 +810,14 @@ class ConversationEngine(
                 fallback
             } else answer
 
+            // DEF-8① 三方对照打点：answer 全文 ↔ 各「TTS句n」日志 ↔ 聊天页显示。
+            // 「声音里有很多文本没有的词」差集一眼定罪（splitter 丢句 / TTS 念词 /
+            // 引擎伪影 / 兜底意外入队）。
+            AppLog.i(TAG, "答案全文(${finalAnswer.length}字): $finalAnswer")
+
+            // DEF-8：synthJob 消费完 sentences 后关闭播放队列（EOS），双协程齐退出。
             sentences.close()
-            synthJob.join()
+            kotlinx.coroutines.joinAll(synthJob, playJob)
 
             // —— 聊天页同步（R-UI-7）：文字与音频一并入 chatLog ——
             val assistantAudio = run {
@@ -863,16 +912,24 @@ class ConversationEngine(
      *   - STREAM 停滞率在生产姿势（后台+悬浮窗）接近 100%。
      *  代价 = 每句等合成完成再播（首音频延迟 +0.5~1s），可靠性换取。
      */
-    private suspend fun synthesizeAndPlay(
+    /**
+     * 句合成-only（DEF-8② 流水线化拆分：只合成，不播放）。
+     *
+     * 播放面（requestFocus / onTtsChunk / play / delay / stop / releaseFocus）
+     * 已移至 playJob——见 [runSessionLocked] 内流水线注释。
+     *
+     * @param engine TTS 引擎（Kokoro 档走 engine.synthesize）
+     * @param raw 流式通道（引擎实现 SpeechRouter.StreamingCapableTts 能力面，VITS 档）
+     * @param sentence 本句文本
+     * @param turnSid r7 per-turn 音色（裁决二-5），null=引擎内建 resolveSid 兜底
+     * @return (pcm, sampleRate)；空音频合成失败返回 null
+     */
+    private suspend fun synthesizeOnly(
         engine: TtsEngine,
         raw: com.k2fsa.sherpa.onnx.OfflineTts?,
         sentence: String,
-        sink: SessionSink?,
         turnSid: Int? = null,
     ): Pair<ShortArray, Int>? = withContext(Dispatchers.IO) {
-        setState(PetState.SPEAKING)
-        // 播放前申请音频焦点
-        player.requestFocus(context)
         try {
             // D-ROUTE-01：raw 流式通道 = 引擎实现 SpeechRouter.StreamingCapableTts 的能力面
             // （rawTts 非 null ⟺ 可流式）；原「engine is SherpaVitsTtsEngine」instanceof 特判拆除。
@@ -899,10 +956,6 @@ class ConversationEngine(
                     return@withContext null
                 }
                 AppLog.i(TAG, "TTS 合成完成: ${merged.size}样本 @$outSr")
-                sink?.onTtsChunk(merged, outSr)   // 门禁 tap：先于播放（首音频时间戳可得）
-                player.play(merged, outSr)
-                kotlinx.coroutines.delay(merged.size * 1000L / outSr)
-                player.stop()
                 merged to outSr
             } else {
                 // r7 per-turn sid（裁决二-5）：turnLang 驱动整轮固定音色——sid 由路由表
@@ -913,17 +966,14 @@ class ConversationEngine(
                 val rawSr = sampleRateOf(engine)
                 val outSr = if (rawSr <= 16000) 16000 else rawSr
                 val up = com.naoacrtoc.core.util.PcmResample.linearShort(pcm, rawSr, outSr)
-                sink?.onTtsChunk(up, outSr)   // 门禁 tap（Kokoro 档位）：先于播放
-                player.play(up, outSr)
-                kotlinx.coroutines.delay(up.size * 1000L / outSr)
-                player.stop()
                 up to outSr
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // 取消必须传播：原版被下一行 Throwable 吞成 null——abort 时静默丢句
+            throw e
         } catch (e: Throwable) {
             AppLog.e(TAG, "TTS 失败: ${e.message}")
             null
-        } finally {
-            player.releaseFocus(context)
         }
     }
 
