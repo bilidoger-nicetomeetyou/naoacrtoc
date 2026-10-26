@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.naoacrtoc.app.BuildConfig
 import com.naoacrtoc.app.settings.Prefs
+import com.naoacrtoc.core.router.RouteTable
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -55,7 +57,8 @@ import kotlinx.coroutines.isActive
 /**
  * 设置页（Compose M3 重写）。
  *
- * 分组：权限状态 / 模型加载 / 模型加载参数 / 声音引擎（VITS 参数）/ 关于。
+ * 分组（2026-10-26 重排）：权限状态 / 对话 / 模型 / 推理参数 / 语音合成（TTS）/
+ * 聊天记录 / 关于；页头「设置」+ 副标（单页单 headline）。
  * 状态行 2s 轮询（悬浮窗/麦克风/当前模型/Download/Models 便捷列表）；
  * 参数输入框的值走 rememberSaveable 且**不**被轮询覆写。
  * ADR-015 零授权主线：浏览文件选择模型（SAF DocumentsUI + EXTRA_INITIAL_URI 直达 Download/Models）。
@@ -111,14 +114,25 @@ fun SettingsScreen() {
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .padding(horizontal = 16.dp)
+            .padding(top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // ── 页头（单页单 h1；副标给全局语义） ──
+        Column(Modifier.padding(horizontal = 4.dp)) {
+            Text("设置", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                "完全离线 · 参数改动在下次会话生效",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
         // ── 权限状态 ──
         SettingGroup("权限状态") {
             SettingRow(
                 title = "悬浮窗权限",
-                sub = "点击去系统设置授权（桌面宠物必需）",
+                sub = "桌面宠物必需，点击去系统设置授权",
                 status = if (overlayOk) "已授予" else "未授予",
                 statusOk = overlayOk,
                 onClick = {
@@ -135,7 +149,7 @@ fun SettingsScreen() {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             SettingRow(
                 title = "麦克风权限",
-                sub = "语音输入权限",
+                sub = "语音输入必需，若未授予点击申请",
                 status = if (micOk) "已授予" else "未授予",
                 statusOk = micOk,
                 onClick = {
@@ -144,8 +158,49 @@ fun SettingsScreen() {
             )
         }
 
-        // ── 模型加载 ──
-        SettingGroup("模型加载") {
+        // ── 对话（连续语音对话：2026-10-26 F-16 设置面）──
+        SettingGroup("对话") {
+            var continuousOn by rememberSaveable {
+                mutableStateOf(Prefs.continuousDialog(ctx))
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "连续对话模式",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Text(
+                        "回答后自动继续监听；点桌宠=打断一次；关闭开关退出",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(
+                    checked = continuousOn,
+                    onCheckedChange = { on ->
+                        continuousOn = on
+                        Prefs.setContinuousDialog(ctx, on)
+                        // F-16：路由表=唯一拓扑事实源——同步分发给消费方（pet 只读此面）
+                        RouteTable.continuousDialog = on
+                        Toast.makeText(
+                            ctx,
+                            if (on) "连续对话已开启：每轮回答后自动继续听" else "连续对话已关闭",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    },
+                )
+            }
+        }
+
+        // ── 模型 ──
+        SettingGroup("模型") {
             SettingRow(title = "当前模型", sub = modelLabel ?: "内置随包（Qwen3-0.6B-Q4_K_M）")
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             SettingRow(
@@ -160,14 +215,14 @@ fun SettingsScreen() {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             SettingRow(
                 title = "浏览文件选择模型…",
-                sub = "系统文件管理器（零授权，任意 .gguf 均可选）",
+                sub = "系统文件管理器 · 零授权（任意 .gguf 均可选）",
                 onClick = { pickModel.launch(arrayOf("*/*")) },
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             if (models.isEmpty()) {
                 SettingRow(
                     title = "Download/Models 便捷列表",
-                    sub = "（无授权或目录为空；零授权请直接点上方「浏览文件选择模型…」）",
+                    sub = "空（或无授权）；零授权请用上方「浏览文件选择模型…」",
                 )
             } else {
                 for (f in models) {
@@ -187,25 +242,59 @@ fun SettingsScreen() {
             }
         }
 
-        // ── 模型加载参数 ──
-        SettingGroup("模型加载参数") {
-            FieldRow("nCtx（上下文长度 256..8192，默认 1024）", nctxV, KeyboardType.Number) { nctxV = it }
-            FieldRow("线程数（1..8，默认 4）", thrV, KeyboardType.Number) { thrV = it }
+        // ── 推理参数 ──
+        SettingGroup("推理参数") {
+            FieldRow(
+                label = "nCtx · 上下文长度",
+                hint = "256–8192 · 默认 1024",
+                value = nctxV,
+                keyboardType = KeyboardType.Number,
+            ) { nctxV = it }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            FieldRow(
+                label = "线程数",
+                hint = "1–8 · 默认 4",
+                value = thrV,
+                keyboardType = KeyboardType.Number,
+            ) { thrV = it }
         }
 
-        // ── 声音引擎（VITS 参数）──
-        SettingGroup("声音引擎（VITS 参数）") {
-            FieldRow("speakerId（0..173）", sidV, KeyboardType.Number) { sidV = it }
-            FieldRow("语速（0.5-2.0）", speedV, KeyboardType.Decimal) { speedV = it }
-            FieldRow("noiseScale（越小越稳）", nseV, KeyboardType.Decimal) { nseV = it }
-            FieldRow("noiseScaleW", nseWV, KeyboardType.Decimal) { nseWV = it }
+        // ── 语音合成（TTS）──
+        SettingGroup("语音合成（TTS）") {
+            FieldRow(
+                label = "音色 speakerId",
+                hint = "0–173 · 需与所选引擎配套",
+                value = sidV,
+                keyboardType = KeyboardType.Number,
+            ) { sidV = it }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            FieldRow(
+                label = "语速",
+                hint = "0.5–2.0 · 默认 1.0",
+                value = speedV,
+                keyboardType = KeyboardType.Decimal,
+            ) { speedV = it }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            FieldRow(
+                label = "噪声尺度 noiseScale",
+                hint = "0.05–1.0 · 越小越稳（默认 0.3）",
+                value = nseV,
+                keyboardType = KeyboardType.Decimal,
+            ) { nseV = it }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            FieldRow(
+                label = "噪声平滑 noiseScaleW",
+                hint = "0.05–1.0 · 默认 0.3",
+                value = nseWV,
+                keyboardType = KeyboardType.Decimal,
+            ) { nseWV = it }
         }
 
         // ── 聊天记录 ──
         SettingGroup("聊天记录") {
             SettingRow(
                 title = "清空聊天记录",
-                sub = "清空不可恢复（按钮小、无确认；手抖自负）",
+                sub = "不可恢复，点击即清（无二次确认）",
                 onClick = {
                     com.naoacrtoc.app.engine.AppEngines.clearHistory(ctx)
                     Toast.makeText(ctx, "已清空聊天记录", Toast.LENGTH_SHORT).show()
@@ -232,7 +321,7 @@ fun SettingsScreen() {
                 .fillMaxWidth()
                 .heightIn(min = 48.dp),
         ) {
-            Text("保存全部参数（下次会话生效）", style = MaterialTheme.typography.labelLarge)
+            Text("保存参数（下次会话生效）", style = MaterialTheme.typography.labelLarge)
         }
 
         // ── 关于 ──
@@ -254,9 +343,9 @@ private fun SettingGroup(title: String, content: @Composable androidx.compose.fo
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 4.dp),
         )
         OutlinedCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(vertical = 4.dp), content = content)
@@ -312,25 +401,42 @@ private fun SettingRow(
     }
 }
 
-/** 参数输入行：label 作说明文案，OutlinedTextField 走 M3 默认 token 色 */
+/**
+ * 参数输入行（2026-10-26 设置页重排）：label 内嵌到输入框（M3 label 语义）、
+ * hint 走 supportingText——消除旧「框外说明文案 + Spacer(width) 错轴」的框中框形态。
+ */
 @Composable
-private fun FieldRow(label: String, value: String, keyboardType: KeyboardType, onValue: (String) -> Unit) {
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(4.dp))
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValue,
-            singleLine = true,
-            shape = MaterialTheme.shapes.small,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-            colors = OutlinedTextFieldDefaults.colors(),
-            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp),
-        )
+private fun FieldRow(
+    label: String,
+    hint: String? = null,
+    value: String,
+    keyboardType: KeyboardType,
+    onValue: (String) -> Unit,
+) {
+    val support: (@Composable () -> Unit)? = if (hint.isNullOrBlank()) null else {
+        {
+            Text(
+                hint,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValue,
+        singleLine = true,
+        label = { Text(label) },
+        supportingText = support,
+        shape = MaterialTheme.shapes.small,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+        colors = OutlinedTextFieldDefaults.colors(),
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .fillMaxWidth()
+            .heightIn(min = 48.dp),
+    )
 }
 
 // ================= 工具 =================
