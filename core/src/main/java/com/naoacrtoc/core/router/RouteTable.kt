@@ -32,6 +32,17 @@ object RouteTable {
 
     private fun log(msg: String) { logSink?.line(msg) }
 
+    // ── 设置态分发现（2026-10-26 连续语音对话——F-16「路由表=唯一拓扑事实源」）──
+    //
+    // 连续语音对话开关不属于任何单模块私有：app/settings 是持久源（Prefs），
+    // 消费方 app/pet 只读**路由表**这一份事实；写点两处——
+    //   1) 引擎装配（ConversationEngine.init，app/conversation→app/settings 存量
+    //      豁免面）恢复持久值（进程冷启动 π< 引擎就绪 < 任何 SessionEnded，时序闭环）；
+    //   2) 设置页开关翻转（app/ui→core.router 合法）即时同步。
+    // 禁止消费方绕过本位直读 app/settings（F-15：模块间零直连；G-00-007 守断言）。
+    @Volatile
+    var continuousDialog: Boolean = false
+
     /** 注册条目：识别名 + 就绪判据（缺失清单） + 工厂 */
     class RouteEntry<T>(
         val engineId: String,

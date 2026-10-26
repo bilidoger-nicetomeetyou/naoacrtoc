@@ -27,6 +27,7 @@ import com.naoacrtoc.app.conversation.ConversationEngine
 import com.naoacrtoc.app.R
 import com.naoacrtoc.core.pipeline.PetState
 import com.naoacrtoc.core.router.AppRouter
+import com.naoacrtoc.core.router.RouteTable
 import com.naoacrtoc.core.router.RouterEvent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -91,6 +92,19 @@ class PetService : LifecycleService() {
         // 挂 onCreate 订阅一次（onStartCommand 反复到达也不重复收集）
         convScope.launch {
             com.naoacrtoc.app.engine.AppEngines.pipeline.collect { onPipelineState(it) }
+        }
+        // F-16 连续语音对话循环（设置态经路由表分发）：会话收束事件 → 开关位
+        // （RouteTable.continuousDialog，引擎装配恢复/设置页翻转双写）→ 400ms 后
+        // 重发 RequestSessionStart（相位跳变经路由；关闭=零行为变化）。tap 打断走
+        // 既有 RequestAbort 通道；convScope 在 onDestroy 统一 cancel。
+        convScope.launch {
+            AppRouter.events.collect { ev ->
+                if (ev is RouterEvent.SessionEnded && RouteTable.continuousDialog) {
+                    kotlinx.coroutines.delay(400)
+                    AppRouter.publish(RouterEvent.RequestSessionStart)
+                    Log.i(TAG, "[连续对话] 收束 → 自动回听（路由表设置态开启）")
+                }
+            }
         }
         // Debug 重放通道（ADR 挂账清理）：动态注册 receiver，`am broadcast -a
         // com.naoacrtoc.action.REPLAY` 直达（结束 -a/-n 混用歧义）。服务存活

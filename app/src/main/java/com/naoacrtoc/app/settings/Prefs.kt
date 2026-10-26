@@ -88,6 +88,11 @@ object Prefs {
     fun noiseScaleW(ctx: Context): Float = get(ctx).getFloat(K_NOISE_SCALE_W, 0.3f)
     fun setNoiseScaleW(ctx: Context, v: Float) = edit(ctx) { it.putFloat(K_NOISE_SCALE_W, v) }
 
+    // ── 连续语音对话（2026-10-26 F-16 设置面：勾选→会话收束自动回听）──
+    fun continuousDialog(ctx: Context): Boolean = get(ctx).getBoolean("continuous_dialog", false)
+    fun setContinuousDialog(ctx: Context, v: Boolean) =
+        edit(ctx) { it.putBoolean("continuous_dialog", v) }
+
     private fun get(ctx: Context) = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     private inline fun edit(ctx: Context, block: (android.content.SharedPreferences.Editor) -> Unit) {

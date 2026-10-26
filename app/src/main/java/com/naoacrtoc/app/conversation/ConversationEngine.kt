@@ -20,6 +20,7 @@ import com.naoacrtoc.core.pipeline.detectInputLanguage
 import com.naoacrtoc.core.pipeline.PetState
 import com.naoacrtoc.core.pipeline.Turn
 import com.naoacrtoc.core.router.AppRouter
+import com.naoacrtoc.core.router.RouteTable
 import com.naoacrtoc.core.router.RouterEvent
 import com.naoacrtoc.core.router.VoiceCache
 import com.naoacrtoc.core.speech.EnergyVad
@@ -243,6 +244,10 @@ class ConversationEngine(
                 nameHint = Prefs.modelSourceName(context),
             ).also { it.ensureLoaded() }
             sel.second?.invoke()
+
+            // F-16 设置态分发（RouteTable=唯一拓扑事实源）：装配期恢复持久开关
+            // ——任何 SessionEnded 只会在引擎就绪后发布，恢复必先于消费读（时序闭环）
+            RouteTable.continuousDialog = Prefs.continuousDialog(context)
 
             AppLog.i(TAG, "全部引擎就绪")
             true
@@ -771,6 +776,11 @@ class ConversationEngine(
             // ephemeral 探针 / catch/onDone(false) 路径一律不更新。
             if (!ephemeral) AppEngines.lastDialogLanguage = turnLang
             setState(PetState.IDLE)
+            if (!ephemeral) {
+                // F-16 连续对话循环（连续语音对话设置）：生产轮收束发布，
+                // PetService 订阅后依勾选重发 RequestSessionStart（跳变经路由）
+                AppRouter.publish(RouterEvent.SessionEnded(turnLang))
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             // D-ROUTE-03b 裁决二-3：取消必须重抛（原吞取消→协程伪正常收束→
             // setState(ERROR) 假态 + finally 在已取消上下文跑 kvTrim 必抛——
@@ -896,19 +906,29 @@ class ConversationEngine(
     // D-ROUTE-01：采样率查询走能力声明（引擎如实承诺），原两引擎 instanceof 特判拆除
     private fun sampleRateOf(engine: TtsEngine): Int = engine.nativeSampleRate
 
-    /** 打断（barge-in） */
-    fun abort() {
+    /**
+     * 打断（barge-in）。
+     * fromRelease=true 仅由 release() 调用（teardown 不发 SessionEnded——
+     * 连续对话回听不应在引擎释放路径触发）。
+     * wasBusy 门：空闲时直调 abort（防御路径）不产生回听事件。
+     */
+    fun abort(fromRelease: Boolean = false) {
+        val wasBusy = _state.value != PetState.IDLE
         llm?.abort()
         player.stop()
         sessionJob?.cancel()
         // 立刻停采集，不能等协程取消生效（协程可能卡在 read 里）
         mic.stop()
         setState(PetState.IDLE)
+        if (!fromRelease && wasBusy) {
+            // F-16 连续对话循环：用户插话=想说话 → 打断后同样视为一轮收束
+            AppRouter.publish(RouterEvent.SessionEnded(AppEngines.lastDialogLanguage))
+        }
     }
 
     fun release() {
         routerJob?.cancel(); routerJob = null
-        abort()
+        abort(fromRelease = true)
         asr?.close(); asr = null
         tts?.close(); tts = null
         llm?.release(); llm = null

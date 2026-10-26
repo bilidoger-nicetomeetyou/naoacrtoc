@@ -78,4 +78,12 @@ sealed class RouterEvent(val ts: Long = System.currentTimeMillis()) {
 
     /** 请求打断（barge-in：player/mic/session 全停→IDLE） */
     data object RequestAbort : RouterEvent()
+
+    /**
+     * 会话收束事件（F-16 连续对话循环订阅面——2026-10-26 连续语音对话设置）：
+     * 生产轮正常收尾 / barge-in 后发布；ephemeral 探针轮不发布。
+     * 消费方（PetService）依设置勾选择时重发 [RequestSessionStart]
+     * （跳变经路由，不新增模块直连；v1 串行循环即分段排队语义）。
+     */
+    data class SessionEnded(val turnLang: String?) : RouterEvent()
 }
