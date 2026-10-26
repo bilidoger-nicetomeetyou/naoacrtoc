@@ -86,6 +86,22 @@
 生产非流式路径实测核验：Kokoro rawSr=24000 → `outSr` 判据保持 24000 原生直通
 （16k 判据仅对 ≤16k 引擎触发）→ **全链无隐性降采样**——排除了「播放面偷质」的低垂修复点。
 
+### 运行时复证（2026-10-26 设备 d5b395cf，一加5T / 835 / Android 10）
+
+批量①销毁存活复证（kvprobe / ttsquality 双成员，BACK 销毁 mid-flight，全 buffer
+JobCancellation=0）附带的两条**独立运行时佐证**——转换器证据链与真机运行时一致：
+
+1. **fp16 封档 #5 运行时同面**：`OfflineTts_newFromFile` 对
+   `kokoro-multi-lang-v1_1-fp16/model.onnx` 报 Type Error——
+   `albert_layer_groups.0/albert_layers.0/attention/Cast` 输出 `tensor(float16)` vs
+   期望 `tensor(float)`，与本 ADR §转换面证据链的 albert attention Cast 边界**完全同一位置**。
+2. **Melo int8 出局复证**：`vits-melo-tts-zh_en/model.int8.onnx` 运行时
+   `Protobuf parsing failed`＝上游 LFS 133B 指针残缺的直接运行时表现（§各方转换为空互证）。
+3. **int8 基线复测**：CER **0.13**（0.00/0.00/0.33/0.00/0.30，5 句空 0）∈ 在役基线
+   0.12±0.01 ASR 回环噪声带；「可用」判据维持。
+> 注：kvprobe（DEF-4 批量①成员）亦同时完成销毁存活复证（4 轮 prefill 全跑完，
+> dumpsys 证实 BACK 后 Activity 已销毁而探针完整收束）——批量①真机闭环。
+
 ## 签署
 
 - 起草：BUILD（用户直授，2026-10-23）。

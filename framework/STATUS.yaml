@@ -866,3 +866,18 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - 自测 5/5 PASS：check-new 自对照 PASS；注入负例（剪除真实对）FAIL 捕获 exit1；
 #   check 正例 PASS／负例（DebugIntents 越界）exit1／无效 base exit2
 # - 任务级首检 NOT_RUN 保持（随下一开卡执行并入实测记录）
+
+# ---- 会话 Q23：设备回归（d5b395cf 复活）——DEF-4 批量①真机复证 + ADR-020 运行时复证 ----
+# - 装机：app-debug.apk（15:04 批量①净版，adb install -r Success，数据保留）
+# - 冷启动 30s 引擎全就绪（zipformer zh-en / Kokoro int8 路由链 / gemma-4-E2B Q4_0）
+# - DEF-4 批量①销毁存活×2（探针发射→BACK 销毁→dumpsys 证实 Activity 消失而探针完整收束）：
+#   ① kvprobe 15:20:35 发射 / 15:20:38 销毁 / 4 轮 prefill 全完成 15:20:46（判读行收尾）
+#   ② ttsquality 15:21:56 发射 / 15:22:06 销毁 / 套件全完成 15:23:14（质量对比结束行收尾）
+#   全 buffer JobCancellation=0——probeScope 进程级收口真机闭环（2026-10-21/10-23 缺陷机制不再）
+# - ADR-020 运行时独立佐证×2：fp16 在 albert attention Cast 边界同面报 Type Error（封档#5）；
+#   Melo int8 Protobuf parsing failed（LFS 133B 指针残缺运行时表现）
+#   int8 基线复测 CER=0.13（5 句空 0）∈ 0.12±0.01 噪声带，「可用」维持
+# - convtest/convinject 端到端设备阻塞项（另项）：convinject 现需预置
+#   files/models/inject/q-<hash>.wav（VITS 自举退役，激励经 fetch-inject.sh 产链）——设备
+#   inject/ 目录为空，待激励生产批次；convtest 需真实麦克风
+# - 提交：docs(adr) [ADR-020]；触达面仅文书
