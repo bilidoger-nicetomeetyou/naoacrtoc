@@ -881,3 +881,23 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   files/models/inject/q-<hash>.wav（VITS 自举退役，激励经 fetch-inject.sh 产链）——设备
 #   inject/ 目录为空，待激励生产批次；convtest 需真实麦克风
 # - 提交：docs(adr) [ADR-020]；触达面仅文书
+
+# ---- 会话 Q24：convinject 端到端设备闭环 + 激励产链工具化（gen-qstim.sh） ----
+# - 阻塞解除：VITS 自举退役（ADR-019）后 convincingject 需预置 files/models/inject/
+#   q-<hash>.wav（hash = Kotlin String.hashCode().toUInt().toString(16)，
+#   实测自校 q="你好，你叫什么名字" → bf7d36cc 与设备 FAIL 日志同串同式）
+# - 新工具 tools/gen-qstim.sh：配方与 fetch-inject.sh gen_py 严格同源
+#   （sherpa 1.13.8 / kokoro int8 assets / sid=47 / speed=1.0 / 峰值归一 0.95 /
+#   24k→16k），支持 --push 三方 sha 校验入库；*.wav 禁入 Git 同协议——
+#   注意：多线程合成序列漂移（重生成 sha 变化属预期，校验以当次为准）
+# - 设备复证（d5b395cf / 进程 5869 / probeScope 线程）：
+#   ①基准轮 15:27:49 发射 → 15:28:16 完整链路完成（27.1s，音频 5.51s）
+#   ②销毁轮 15:28:39 发射 / 15:28:43 BACK 销毁 / 15:29:05 完整链路完成（26.0s）
+#   —— ASR 401ms 听取[你好你叫什么名字] → LLM → TTS 全链；全 buffer
+#   JobCancellation=0。DEF-4 批量①销毁存活三成员闭环（kvprobe/ttsquality/convinject）
+# - QA 观察项（另卡，不阻塞本收口）：
+#   ① LLM 空返回 → 兜底回答（两连发均复现，确定性面）；kvprobe 自有 port 四轮
+#     ok=true 正常 —— 需在 AppEngines 链定位（疑 session-Turn KV/采样面）
+#   ② 首音频 22.9s/22.3s（fallback→TTS 间 [ConvEngine] 无中间日志可归因，
+#     需细分观测点插桩）
+# - 提交：tools(gen-qstim)+docs —— 触达面：tools/gen-qstim.sh（新，工具面）+ STATUS
