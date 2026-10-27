@@ -972,3 +972,28 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   转换铁证）。
 # - 旧记录仅文本可恢复（旧版从未落音频）；新对话起 ▶ 持久。
 # - 提交：fix(chat)（触达三前缀声明 + check-new PASS）＋ docs 本行
+
+# ---- 会话 Q30：▶ 回放无声定罪收口（DEF-9，用户「点播放还是没有声音」） ----
+# - 判据五件套：① playbackHead 探针=帧全量消费 ② 440Hz 纯音 HAL 功率 0.9s
+#   -12dB→-47dB（音量层被系统灌 ~-35dB 鸭化，media get=28 实际 11 档）③
+#   请求瞬间落账 LOSS_TRANSIENT(-3)（无竞争者）④ TONE 线程 patch=DEVICE_NONE
+#   波（带焦点版全部线程；免焦点版全 0x2）⑤ 落盘数据/参数/音量逐面排除。
+# - 对策（fix(audio)）：requestFocus 长期 no-op（Rom 焦点鸭化反应规避；
+#   成本=不再向其他媒体让位，F-02 零丢音优先；备用 USAGE_ASSISTANT）。
+#   同心留证：play frames/sr + stop playbackHead 打点。
+# - 耳测五关：A 哔16k ✓ B 哔24k ✓ #41 ✓ petsay 会话 ✓ 真声追问 ✓（21:54-58）
+# - 提交：fix(audio)（触达 app/audio 单文件 + check-new PASS）＋ docs 本行
+
+# ---- 会话 Q31：对话几轮后公式化同一句（DEF-10，用户「缓存录音压缩」报告） ----
+# - 定罪：整串 prompt 钳 300 字符 takeLast 截尾——persona+模板第 2 轮起超限
+#   → system 头被砍、历史剩残片 → 0.5B 公式答。25 轮落盘（23:05-23:33）复现。
+# - 对策（fix(prompt)）：组装层预算折断（system+本轮永不截断；历史新→旧
+#   预算装入、60 字/条钳制、总 1200 字）；末防线 MAX_INPUT_CHARS 300→1200
+#   同口径。组装面打点（总/system/历史/用户四计数）。
+# - 留证：petsay 247 字符+复用 102/114 ✓；用户实弹三连轮 328/420/528 字符
+#  （旧代码必砍头）；KvProbe 复用曲线 3878→1674/1610/1553ms ✓；用户裁决
+#   「像样且各不相同」✓。
+# - 遗留（另外开卡）：restore→prompt 历史断链（重启 0/0 条）/ KvProbe 老
+#   无 no_think（探针答案 think 风暴）/ ASR 碎片化（喂/啊 单字识别——
+#   昨晚数据里 25 轮用户侧全为单字插语）。
+# - 提交：fix(prompt)（触达 core/pipeline+app/llm + check-new PASS）＋ docs 本行
