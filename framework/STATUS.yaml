@@ -1080,3 +1080,18 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   replay}) 每句出声必经路由发布+同型日志印章——未来主诉一句话归因。
 # - F-15 守恒：事件型为 Router.kt 编注许可的显式扩展；无新耦合对。
 # - 提交：fix(router)+fix(conversation) 双 commit ＋ docs 本行 + DEF-16 卡全文
+
+# ---- 会话 Q37：删除 LLM 空时兜底句——空轮=静默（DEF-17，用户指令） ----
+# - 病面：DEF-12 兜底句「我刚才走神啦…」是 DEF-16 审计收官后唯一「非 LLM
+#   出声」暗道（origin=system）——用户「乱说/自言自语」体感的合法漏洞面；
+#   「零自说」最终收敛=模型空转宁可沉默（DEF-14 同判）。
+# - 刀：空轮（LlamaLlmPort 重试 3 次后仍空）→ sentences.close+joinAll 防漏
+#   → chatLog 记 USER（零丢输入）+ history 记 USER（下轮看得到你问过什么）
+#   → 零 TTS/零 assistant entry → SessionEnded 续听；lastDialogLanguage 不
+#   回写（r7 裁决仅成功回答回写）；finally kvTrim 自然收尾。
+# - 常量退役：FALLBACK_ANSWER/_EN+CLARIFY_ANSWER/_EN 四处全删、零引用残留
+#   ；走神/没听清/ask me again 历史句在 TtsSpoken origin+history 断链中改
+#   语义子串存在（防御面）。
+# - 注记：DEF-11 断链收编进 systemClarify 子串判定；0.5B 空轮本身不修（P3
+#   1.7B 拍板指针），但空轮不再发声——「不说话」优先级完全兑现。
+# - 提交：fix(conversation)+fix(llm) 双文件 + docs 本行 + DEF-17 卡全文

@@ -2230,3 +2230,44 @@ DEF-14 已判的上游两伤（假词轮/错词轮），无「非 LLM 出声」�
 预置语发声面 0 · 事件化双面（logcat+路由流）。
 **状态：P1 审计+事件化收口（装机 pid 待实测验证事件流）；DEF-15 ASR 质量
 卡待开。**
+
+### DEF-17 · 删除 LLM 空时兜底句——空轮=静默（2026-10-27 用户指令开卡）
+
+> 授权链：用户指令「删除LLM空时兜底句」——DEF-16 审计中唯一「非 LLM 出声」
+> 的暗道（origin=system 兜底句）彻底退役。
+
+**病面（审计收官后的最后暗道）**：DEF-12 旧策略「LLM 空轮→走神句『我刚才
+走神啦，再问我一次好吗？』兜底朗读」——兜底句**不是 LLM 生成**（origin=
+system），是用户「乱说/自言自语」体感的唯一合法性漏洞面。「零自说」语义
+最终收敛（DEF-14 同判：澄清句也是开口）=**模型空转宁可沉默**。
+
+**刀（空轮静默路径，ConversationEngine）**
+
+| 处理 | 语义 |
+|---|---|
+| LLM collect 后 `answer.isBlank()` 判定 | 重试链（LlamaLlmPort attempt 3 次）之后仍空才触发 |
+| sentences.close + joinAll | 已 launch 的 synthJob/playJob 悬挂防漏 |
+| chatLog 记 USER 轮（含 userPcm 落 WAV） | **零丢输入**——你刚问过的话照记 |
+| history.addLast(USER) | 你刚问的内容进 prompt 记忆——下轮 LLM 看得到 |
+| 零 TTS / 零 assistant entry / onAnswer 不调 | **绝对沉默** |
+| SessionDone(answerLen=0) | 观测面 D-ROUTE-02 收尾一致性 |
+| SessionEnded(turnLang) | F-16 续听链；lastDialogLanguage 不回写（r7 裁决仅成功回答回写） |
+| finally kvTrim 自然收尾 | 既有路径一致 |
+
+**常量退役（LlamaLlmPort）**：FALLBACK_ANSWER/_EN 与 CLARIFY_ANSWER/_EN
+四处常量全删（无任何代码引用残留）——历史句（走神/没听清/听不清/ask me
+again/spaced out）在 DEF-16 TtsSpoken origin 归因与 DEF-14 history 断链
+中改以**语义子串**存在（防御面——正常 LLM 长句不命中）。
+
+**注记**：DEF-11 「兜底稿不入 prompt history」断链——自本卡起兜底句整体
+退役，断链的 `equals` 面收编进 `systemClarify` 子串判定（DEF-14 第二弧）；
+0.5B 空轮本身不被此刀修复（那是 P3 1.7B 拍板指针面），但**空轮不再发声**
+——「不说话」优先级完全兑现。
+
+**触达面**：app/conversation（空轮静默路径+origin 子串化+断链子串化）
++app/llm（常量退役——注释面）。
+**冻结面影响：无**（F-15 守恒——空轮路径 publish 复用既有 SessionDone/
+SessionEnded 事件型；无新耦合对）。
+验证计数：兜底句暗道 1 处删尽 · 常量 4 处退役 0 引用残留 · chatLog user
+轮零丢断言 · isolation PASS。
+**状态：P1 刀落装机（pid 待实测验证空轮静默）。**
