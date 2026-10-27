@@ -212,6 +212,12 @@ object DebugIntents {
             }
         },
 
+        // 仅 Debug 构建：Silero VAD 增益扫描（DEF-13c 一次件，真人 WAV × 增益档曲线）
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez vadgainprobe true
+        Entry("vadgainprobe") { a, _ ->
+            probeScope.launch { com.naoacrtoc.app.speech.VadGainProbe.run(a.applicationContext) }
+        },
+
         // 仅 Debug 构建：端到端链路（注入音频自举，无需真人说话）
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez convinject true --es q
         Entry("convinject") { a, i ->
