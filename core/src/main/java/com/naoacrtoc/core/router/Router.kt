@@ -86,4 +86,13 @@ sealed class RouterEvent(val ts: Long = System.currentTimeMillis()) {
      * （跳变经路由，不新增模块直连；v1 串行循环即分段排队语义）。
      */
     data class SessionEnded(val turnLang: String?) : RouterEvent()
+
+    /**
+     * TTS 出声路由事件（DEF-16 审计动作，2026-10-27 用户指令「查出所有发声
+     * 路由链是否来自 LLM」）：全发声面审计定案——生产出声路径的文本来源只有
+     * LLM token 流 / LLM 空时的系统兜底句 / 用户显式回放；此后**每一句出声
+     * 都发布本事件**=「乱说/自言自语」主诉的**权威归因面**（事件流倒查=一句话
+     * 定位来源）。origin ∈ {"llm","system","replay"}。
+     */
+    data class TtsSpoken(val text: String, val origin: String) : RouterEvent()
 }

@@ -394,6 +394,8 @@ class ConversationEngine(
                 )
                 setState(PetState.SPEAKING)
                 player.requestFocus(context)
+                // DEF-16 发声路由事件化：回放轮 origin=replay（用户显式点击）
+                AppRouter.publish(RouterEvent.TtsSpoken("(回放 #$index)", "replay"))
                 player.play(data.first, data.second)
                 kotlinx.coroutines.delay(data.first.size * 1000L / data.second)
                 player.stop()
@@ -848,9 +850,19 @@ class ConversationEngine(
                 pcmQueue.close()
             }
             val playJob = scope.launch(parentJob) {
-                for ((_, pcm, sr) in pcmQueue) {
+                for ((sentence, pcm, sr) in pcmQueue) {
                     setState(PetState.SPEAKING)
                     player.requestFocus(context)
+                    // DEF-16 发声路由事件化：每句出声带权威归因（llm/system）——
+                    // 「乱说/自言自语」主诉的事件流倒查面（RouterEvent 流可
+                    // 审计每一句的文本来源，不再依赖零散打点对齐）。
+                    val ttsOrigin = when (sentence) {
+                        LlamaLlmPort.FALLBACK_ANSWER, LlamaLlmPort.FALLBACK_ANSWER_EN,
+                        LlamaLlmPort.CLARIFY_ANSWER, LlamaLlmPort.CLARIFY_ANSWER_EN -> "system"
+                        else -> "llm"
+                    }
+                    AppLog.i(TAG, "[TtsSpoken] origin=$ttsOrigin [$sentence]")
+                    AppRouter.publish(RouterEvent.TtsSpoken(sentence, ttsOrigin))
                     try {
                         sinkNow?.onTtsChunk(pcm, sr)   // 门禁 tap：先于播放
                         player.play(pcm, sr)
