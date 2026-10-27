@@ -313,29 +313,10 @@ class LlamaLlmPort(
         /** 首轮生成温度 */
         const val FIRST_PASS_TEMP = 0.7f
 
-        /**
-         * 空结果兜底：模型反复退化时直接返回这句，保证宠物**永远有话可说**。
-         * 宁可给一句无关紧要的话，也不要让用户对着沉默的宠物。
-         */
-        const val FALLBACK_ANSWER = "我刚才走神啦，再问我一次好吗？"
-
-        /**
-         * 单字假轮澄清句（DEF-14，2026-10-27）：ASR 低置信把短发声畸形解码成
-         * ≤2 字假轮（「哈/咳/新页」——触帧≈0 轨短发声，0 帧拦截刀管不了）进链，
-         * 0.5B 对单字只会 echo 式复读（「咳，我听清了」「哈，我听到你了」——
-         * 反射源是它自己解错的词，用户听感=「它乱说」）。单字轮跳 LLM 固定澄清。
-         */
-        const val CLARIFY_ANSWER = "没听清，再说一遍好吗？"
-
-        /**
-         * EN 轮澄清句（DEF-14）：与 [CLARIFY_ANSWER] 同义，语种跟随判定。
-         */
-        const val CLARIFY_ANSWER_EN = "I didn't catch that — say it again?"
-
-        /**
-         * EN 轮兜底句（DEF-5 回复语言跟随族）：语言标记判定为 en 时启用，
-         * 与 [FALLBACK_ANSWER] 同义（走神+邀请重问），保持零行为差异面除语种。
-         */
-        const val FALLBACK_ANSWER_EN = "I just spaced out — ask me again, okay?"
+        // DEF-17（2026-10-27 用户指令「删除 LLM 空时兜底句」）：FALLBACK_ANSWER
+        // /_EN 与 CLARIFY_ANSWER/_EN 全部退役——LLM 空轮=静默（ConversationEngine
+        // 空 sentences.close+SessionEnded 续听），不再有任何「非 LLM 生成」的
+        // 固定句可走 TTS；走神/没听清/ask me again 等历史句只在 DEF-16 TtsSpoken
+        // origin 归因与 DEF-14 history 断链中以语义子串存在（防御面）。
     }
 }

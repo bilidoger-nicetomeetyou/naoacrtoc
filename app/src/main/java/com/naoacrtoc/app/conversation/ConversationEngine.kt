@@ -856,11 +856,14 @@ class ConversationEngine(
                     // DEF-16 发声路由事件化：每句出声带权威归因（llm/system）——
                     // 「乱说/自言自语」主诉的事件流倒查面（RouterEvent 流可
                     // 审计每一句的文本来源，不再依赖零散打点对齐）。
-                    val ttsOrigin = when (sentence) {
-                        LlamaLlmPort.FALLBACK_ANSWER, LlamaLlmPort.FALLBACK_ANSWER_EN,
-                        LlamaLlmPort.CLARIFY_ANSWER, LlamaLlmPort.CLARIFY_ANSWER_EN -> "system"
-                        else -> "llm"
-                    }
+                    // DEF-17：系统句以语义子串归因（兜底/澄清句族已全部退役——
+                    // 此处保留子串判定作历史数据/LLM 变体的防御面，正常 LLM 流
+                    // 的长句不会命中）。
+                    val ttsOrigin = if (sentence.length <= 32 && (
+                        "走神" in sentence || "没听清" in sentence ||
+                            "听不清" in sentence || "ask me again" in sentence
+                        )
+                    ) "system" else "llm"
                     AppLog.i(TAG, "[TtsSpoken] origin=$ttsOrigin [$sentence]")
                     AppRouter.publish(RouterEvent.TtsSpoken(sentence, ttsOrigin))
                     try {
@@ -915,23 +918,43 @@ class ConversationEngine(
                 }
                 splitter.finish()?.let { sentences.trySend(it) }
 
-            // 兜底必须在**关闭通道之前**入队，否则永远不会被朗读。
-            //
-            // 实测缺陷：兜底逻辑原本写在 synthJob.join() 之后，
-            // 此时 TTS 协程已退出，没有任何东西会消费新句子 ——
-            // 表现是「有回答文本、有兜底、就是没声音」。
-            val finalAnswer = if (answer.isBlank()) {
-                // DEF-12 裁决（2026-10-27 用户实弹，撤销 DEF-11 逃生）：空历史自由
-                // 续写让 0.5B 从「垃圾上下文」跳到「贫瘠上下文」，产出=随机语
-                // （形态 D，用户亲耳「发疯时随机句子」）。空结果一律**固定兜底句**
-                //（行为零随机面，语种跟随 turnLang，DEF-5）、走神稿不进 history
-                //（下方 DEF-11 断链保留——自强化死循环的碎裂点仍成立）。
-                val fallback = if (turnLang == "en") LlamaLlmPort.FALLBACK_ANSWER_EN
-                else LlamaLlmPort.FALLBACK_ANSWER
-                AppLog.w(TAG, "LLM 返回空，使用兜底回答并朗读（turnLang=$turnLang）")
-                sentences.trySend(fallback)
-                fallback
-            } else answer
+            // DEF-17（2026-10-27 用户指令「删除 LLM 空时兜底句」）：空轮=静默。
+            // 旧策略（DEF-12）：空 → 走神句「我刚才走神啦…」兜底朗读——是用户
+            // 在 DEF-16 审计里判「乱说」时 origin=system 的唯一非 LLM 出声暗道；
+            // 「零自说」语义最终收敛（DEF-14 同判：澄清句也是开口）=模型空转
+            // 宁可沉默。空轮处理：chatLog 记 user（零丢输入）+ history 记 user
+            //（下轮 LLM 看得到你刚问过什么）+ 零 TTS + SessionEnded 续听；
+            // lastDialogLanguage 不回写（r7 裁决：仅成功回答回写）。
+            if (answer.isBlank()) {
+                AppLog.w(TAG, "LLM 空轮（重试 3 次仍空）→ 静默不回应（续听）")
+                sentences.close()
+                kotlinx.coroutines.joinAll(synthJob, playJob)
+                if (!ephemeral) {
+                    val userAudioFile = userPcm?.takeIf { it.isNotEmpty() }
+                        ?.let { audioStore.save(it, 16000, "user", System.currentTimeMillis()) }
+                    chatLog.addLast(
+                        ChatEntry(
+                            Turn.Role.USER, text,
+                            userPcm?.takeIf { it.isNotEmpty() }, 16000,
+                            System.currentTimeMillis(),
+                            userAudioFile,
+                        ),
+                    )
+                    history.addLast(Turn(Turn.Role.USER, text))
+                    AppRouter.publish(
+                        RouterEvent.SessionDone(
+                            asrMs = -1, answerLen = 0, audioBytes = 0, sentences = 0,
+                        ),
+                    )
+                    sinkNow?.onDone(true)
+                }
+                setState(PetState.IDLE)
+                if (!ephemeral) {
+                    AppRouter.publish(RouterEvent.SessionEnded(turnLang))
+                }
+                return
+            }
+            val finalAnswer = answer
 
             // DEF-8① 三方对照打点：answer 全文 ↔ 各「TTS句n」日志 ↔ 聊天页显示。
             // 「声音里有很多文本没有的词」差集一眼定罪（splitter 丢句 / TTS 念词 /
@@ -1001,8 +1024,7 @@ class ConversationEngine(
                         finalAnswer.contains("听不清") ||
                         finalAnswer.contains("走神") ||
                         finalAnswer.contains("ask me again") ||
-                        finalAnswer == LlamaLlmPort.FALLBACK_ANSWER ||
-                        finalAnswer == LlamaLlmPort.FALLBACK_ANSWER_EN
+                        finalAnswer.contains("spaced out")
                     )
                 if (!systemClarify) {
                     history.addLast(Turn(Turn.Role.ASSISTANT, finalAnswer))
