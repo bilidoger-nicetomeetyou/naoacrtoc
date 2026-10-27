@@ -83,22 +83,16 @@ class SileroVad(
                 window[windowFill++] = s / 32768f
                 if (windowFill == SILERO_WINDOW) {
                     windowFill = 0
-                    // DEF-13c 概率侦察（2026-10-27 用户实报「我说的一句话,聊天记录没有」）：
-                    // NS/AEC 挂链后 VAD 依旧 0 帧——用户真声概率落灰区（预计 0.5-0.75）
-                    // 被 threshold 0.75 卡死。每 16 窗打 p50/p95/max 一次摸值低频打点，
-                    // 据实拍板阈值（固定增益刀先被 VadGainProbe 否决——非单调不可用）。
-                    val prob = sv.compute(window.copyOf())
-                    probAccum.add(prob)
-                    if (probAccum.size >= 16) {
-                        val sorted = probAccum.sorted()
-                        AppLog.i(
-                            "SileroVad",
-                            "概率: p50=${"%.2f".format(sorted[sorted.size / 2])} " +
-                                "p95=${"%.2f".format(sorted[(sorted.size * 95 / 100).coerceAtMost(sorted.size - 1)])} " +
-                                "max=${"%.2f".format(sorted.last())}",
-                        )
-                        probAccum.clear()
-                    }
+                    // DEF-13c 概率侦察打点已退役（2026-10-27，观测使命完成）：
+                    // 摸底数据已定案（threshold 0.75→0.55）——静音窗 p50 0.02-0.06、
+                    // 用户话音 max 0.55-0.68 灰区、近场 p50=0.99 p95=1.00（窗口谱
+                    // 全文见 03-defect-cards.md DEF-13c）。退役理由：
+                    // ① sv.compute（无状态）与 sv.acceptWaveform（状态机）双 API
+                    //   吃同一窗，hidden-state 有互相干扰嫌疑（卡里登记「仅相对
+                    //   参考」）——精度面不纯；
+                    // ② 每窗双模型推演=无效算力翻倍；
+                    // ③ DEF-13c-D 远场卡已注销（用户拍板凑近 30cm 用），无人再靠
+                    //   打点拍板。恢复官方分段器单路径，需要时 git restore。
                     sv.acceptWaveform(window.copyOf())
                     // 立即丢弃已完成的段，防内存累积（见类注释）
                     if (!sv.empty()) {
@@ -114,8 +108,6 @@ class SileroVad(
             false
         }
     }
-
-    private val probAccum = ArrayList<Float>(32)
 
     override fun reset() {
         windowFill = 0
