@@ -749,10 +749,18 @@ class ConversationEngine(
             // （19:37 对照轮：用户真出声时 VAD 触发 137 帧——VAD 灵敏度实测
             // 足够，0 帧可判「真无声」）。静音轮不进对话链=桌宠保持沉默直到
             // 真有人声。探针注入轮豁免（injected==null 才判定——注入无 VAD 帧）。
-            if (injected == null && recordedSpeechFrames == 0) {
+            //
+            // DEF-15 判据扩（2026-10-27 用户「答非所问/语音识别差」实弹）：
+            // 21:54:20 实测语音帧=8/1001（=0.16s 底噪）却解出「不能与」→ 它
+            // 答了「你好呀，我能和你聊聊天吗？」——0 帧门放过了 8 帧噪声轮。
+            // 3 字以上正常语句至少 0.4s 语音，0.16s 不可能是有意义内容；故门
+            // 抬到 [MIN_SPEECH_FRAMES]=16 帧（0.32s）：更短=底噪/咳嗽/桌面震动，
+            // 一律按噪声丢弃（零出声、续听）。0 帧是特例，无需另判。
+            if (injected == null && recordedSpeechFrames < MIN_SPEECH_FRAMES) {
                 AppLog.w(
                     TAG,
-                    "ASR 幻觉轮拦截: VAD 语音帧=0（全程无人声）却识别出 [$text]（静默幻觉，不进对话链，续听）",
+                    "ASR 幻觉轮拦截: VAD 语音帧=$recordedSpeechFrames < $MIN_SPEECH_FRAMES" +
+                        "（有效人声不足 0.32s）却识别出 [$text]（噪声幻觉，不进对话链，续听）",
                 )
                 setState(PetState.IDLE)
                 if (!ephemeral) {
@@ -1236,6 +1244,13 @@ class ConversationEngine(
 
     companion object {
         private const val TAG = "ConvEngine"
+
+        /**
+         * DEF-15 噪声轮门（2026-10-27）：VAD 语音帧下限。16 帧 × 20ms = 0.32s。
+         * 3 字以上正常语句≥0.4s；低于此值=底噪/咳嗽/震动，ASR 即便出字也按
+         * 噪声丢弃（实测 8 帧底噪解出「不能与」并触发过一次自说）。
+         */
+        private const val MIN_SPEECH_FRAMES = 16
 
         /**
          * DEF-13b 判据件：两段文本的最长公共子串长度（OG 动态规划，

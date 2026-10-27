@@ -55,7 +55,12 @@ class SherpaAsrEngine(
             val cfg = OfflineRecognizerConfig(
                 featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
                 modelConfig = modCfg,
-                decodingMethod = "greedy_search",
+                // DEF-15（2026-10-27 用户「语音识别差」）：greedy 单路径对短句/
+                // 口音容错低（近场 1.3s 真声确定性解成「对应的咖啡」）。sherpa
+                // 官方对 transducer 推荐多路径 beam；maxActivePaths=4 为精度/
+                // 延迟平衡点（实测延迟记入 DEF-15 卡）。
+                decodingMethod = "modified_beam_search",
+                maxActivePaths = 4,
             )
             recognizer = OfflineRecognizer(null, cfg).also {
                 stream = it.createStream()
