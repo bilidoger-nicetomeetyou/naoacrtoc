@@ -105,6 +105,14 @@ object DebugIntents {
             }
         },
 
+        // 仅 Debug 构建：ASR 档实测（DEF-20——延迟 RTF + auto/en 语种档对比）
+        // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez asrbench true
+        Entry("asrbench") { a, _ ->
+            CoroutineScope(Dispatchers.Default).launch {
+                com.naoacrtoc.app.speech.AsrBench.run(a.applicationContext)
+            }
+        },
+
         // 仅 Debug 构建：流式 vs 阻塞 首字延迟对比
         // adb shell am start -n com.naoacrtoc.app/.MainActivity --ez streamprobe true
         Entry("streamprobe") { a, _ ->

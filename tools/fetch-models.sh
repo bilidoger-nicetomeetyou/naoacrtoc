@@ -63,6 +63,30 @@ asr)
   # （AGENTS §4 禁 #5 精神）；如需远端补拉，另批验证 GitHub Release 可达性后加段。
   echo "[asr] multi 由打包侧本地资产提供；zh 主档已退役（D-ASR-01），本组无下载动作。"
   ;;
+asr-sv)
+  # DEF-20（2026-10-27 用户「主要识别英文要高」）：SenseVoice-Small int8 双语句。
+  #
+  # 源：ModelScope `iic/SenseVoiceSmall-onnx`（FunASR 官方导出件，241MB）
+  # ——**不用** HuggingFace（F-02/ADR-005 禁）；也不下 GitHub 的 1.05GB 成品包
+  # （含 fp32 900MB，本机单流限速 ~60KB/s）。
+  #
+  # 原版导出件缺 sherpa-onnx 必需的 14 个元数据键（缺一则 native 层 exit(-1)），
+  # 由 tools/convert-sensevoice.py 本地注入（含 am.mvn 的 CMVN 两向量）。
+  SV_SRC="models/asr/sensevoice-src"
+  SV_OUT="models/asr/sensevoice"
+  ms_get iic/SenseVoiceSmall-onnx model_quant.onnx "$SV_SRC/model_quant.onnx"
+  ms_get iic/SenseVoiceSmall-onnx tokens.json    "$SV_SRC/tokens.json"
+  ms_get iic/SenseVoiceSmall-onnx am.mvn         "$SV_SRC/am.mvn"
+  # 体积校验（防「假成功」：ModelScope 出错时返回 JSON 错误体，curl 退出码仍为 0）
+  check_size() { [ "$(stat -c%s "$1" 2>/dev/null || echo 0)" = "$2" ] \
+      || { echo "[FAIL] 体积不符 $1（期望 $2，实得 $(stat -c%s "$1" 2>/dev/null || echo 0)）"; return 1; }; }
+  check_size "$SV_SRC/model_quant.onnx" 241216270 \
+    && check_size "$SV_SRC/tokens.json" 352064 \
+    && check_size "$SV_SRC/am.mvn" 11203 \
+    || { echo "[FAIL] asr-sv 源文件校验失败，转换中止"; exit 1; }
+  python3 tools/convert-sensevoice.py "$SV_SRC" "$SV_OUT" || exit 1
+  echo "[OK]   $SV_OUT（model.int8.onnx + tokens.txt）"
+  ;;
 # LLM：现役 Qwen3-0.6B-Q4_K_M（约 397MB；D-QTTS-r5 二批选型，打包源 = archive）
 llm)
   ms_get unsloth/Qwen3-0.6B-GGUF Qwen3-0.6B-Q4_K_M.gguf \
