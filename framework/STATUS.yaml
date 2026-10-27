@@ -1120,3 +1120,33 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   单点扩项；裸填充词输出；TTS 合成 19.4s 老账。
 # - 提交：fix(conversation+core) 判据件+双刀 + test(core) 门禁单测 + docs
 #   本行 + DEF-18 卡全文
+
+# ---- 会话 Q39：一句话对话双主诉——ASR 质量（DEF-15）+ 出声音质（DEF-19） ----
+# - 用户主诉：「我进行了一句话对话,有问题」→ 症状锁定「答非所问（它听错了）,
+#   语音识别差」+「发出的声音也没有达到16位」→ 澄清「听感像低质量」。
+# - 地面真值缺失：用户「记不清原话」→ ASR 不以单句对错评分；改用复播一致性、
+#   噪声轮判据、解码延迟三项机械门。
+# - 复播实证（同链生产 ASR）：同一 WAV 两次均解出「对应的咖啡」（greedy 6097ms
+#   /beam 4880ms）——**确定性错解**，非环境抖动、非解码路径（bea 后不变）。
+# - 音频实测：用户段 2.64s/16k/mono/峰值 17730(-5.3dBFS)；频谱 0-300Hz 63%、
+#   6-8kHz 1.0%（低频重、高频少=闷）；段切覆盖 72 语音帧全程（segStart=首帧
+#   -400ms、segEnd=末帧+800ms）→ 排除「截断丢话」。
+# - 噪声轮实证：21:54:20 语音帧 8/1001（0.16s）解出「不能与」并触发一次自说
+#   → 0 帧幻觉门放过 8 帧噪声轮。
+# - 刀一（Engine）：噪声门 `recordedSpeechFrames < MIN_SPEECH_FRAMES(16=0.32s)`
+#   ——更短=底噪/咳嗽/震动，按噪声丢弃（零出声、续听）。
+# - 刀二（speech）：`decodingMethod=modified_beam_search`+`maxActivePaths=4`；
+#   实测 PETLOOP ASR 6097→4880ms（未劣化，复播同解）。
+# - TTS 双量表（ADR-020 门）：KOKORO-int8(v1_1) 平均 CER=0.16（唯一可用中文
+#   档）；MELO-zh_en fp32 补 lexicon 后仍 0.11s 空音频（RTF 10.02，出局）；
+#   SUPERTONIC sr=44100 RTF=1.04（快 5 倍）但中文 CER=1.28（ASR 听成英文=
+#   乱码，出局）；KOKORO-v1_1-fp16 转换件装载失败（Invalid OfflineTtsConfig）。
+# - 回复落盘 WAV 实测：24k/16bit/mono/峰值 -0.4dBFS/RMS -16dBFS、能量至 12kHz
+#   → 文件本身满 16bit，非位深/电平问题；「听感低质量」归因候选=int8 量化
+#   噪声 / 音色 sid=47 / 24k→48k 混音重采样 / lexicon 多音字。
+# - 待拍板：①ASR 升级 SenseVoice-Small int8（sherpa-onnx 成品包 GitHub 直连
+#   可达 1.05GB，含 fp32+int8；须修订 D-ASR-01 + ADR）；②TTS 音色 A/B
+#   （sid∈{47,3,30,58}）或接受现状；③固定句真值采集（用户读定句→ASR 有真值
+#   可评分，零成本）。
+# - 提交：fix(conversation+speech) 刀一/刀二 + chore(speech) 探针 lexicon +
+#   docs 本行 + DEF-15/DEF-19 卡全文
