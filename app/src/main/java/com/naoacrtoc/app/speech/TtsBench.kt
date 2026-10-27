@@ -204,6 +204,9 @@ object TtsBench {
             model = OfflineTtsModelConfig(
                 vits = com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig(
                     model = f(dir, modelFile),
+                    // DEF-19（2026-10-27）：官方 MeloTTS 装载必须带 lexicon——
+                    // 漏传时中文输出空/0.1s 假音频（本轮实测 CER=1.00 空听）。
+                    lexicon = f(dir, "lexicon.txt"),
                     tokens = f(dir, "tokens.txt"),
                     dictDir = f(dir, "dict"),
                 ),

@@ -80,6 +80,8 @@ object TtsQuality {
                     model = OfflineTtsModelConfig(
                         vits = OfflineTtsVitsModelConfig(
                             model = File(dir, model).absolutePath,
+                            // DEF-19：MeloTTS 必须带 lexicon（漏传→中文空音频）
+                            lexicon = File(dir, "lexicon.txt").absolutePath,
                             tokens = File(dir, "tokens.txt").absolutePath,
                             dictDir = File(dir, "dict").absolutePath,
                         ),
