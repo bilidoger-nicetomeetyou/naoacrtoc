@@ -851,6 +851,22 @@ class ConversationEngine(
             }
             val playJob = scope.launch(parentJob) {
                 for ((sentence, pcm, sr) in pcmQueue) {
+                    // DEF-18 模板句播放门（2026-10-27 前两轮工作失败研究）：
+                    // 0.5B 对短/乱输入的产出空间已封闭成模板集（「嗯，有什么
+                    // 想聊的吗？」「你这么说，我明白了。」「你这样说话，我
+                    // 理解了。」）——persona 劝告只能换词汇皮，结构不变（echo+
+                    // 填充尾）。确定性后处理才是钉子：短句（≤24 字）命中模板
+                    // 短语 → **不播不收集零出声**（合成浪费可接受）；chatLog
+                    // 文本照记（审计面=LLM 返回物证），history 侧断链见下方
+                    // systemClarify 子串扩展。TTS 已合成但不出声、不发
+                    // TtsSpoken（出声面归零——`grep TtsSpoken` 无该轮）。
+                    if (com.naoacrtoc.core.pipeline.CannedTemplateGate.isCanned(sentence)) {
+                        AppLog.w(
+                            TAG,
+                            "[TemplateGate] 模板句拦截（不播）: [$sentence]",
+                        )
+                        continue
+                    }
                     setState(PetState.SPEAKING)
                     player.requestFocus(context)
                     // DEF-16 发声路由事件化：每句出声带权威归因（llm/system）——
@@ -895,11 +911,19 @@ class ConversationEngine(
                 // chatLog 不记假文本（text=ASR 编的假词，记了=记录里又多一个
                 // 「不是他说的词」——DEF-13c 主诉原样复发）；user WAV 照落盘
                 // （DEF-7 零丢音语义：原件在，假词不服记录）。0.5B 单字轮输出
-                // 不可依赖已实证——跳 LLM。真短答（≥60 帧≥1.2s 音）不受误伤。
-                if (injected == null && text.trim().length <= 2 && recordedSpeechFrames < 60) {
+                // 不可依赖已实证——跳 LLM。
+                //
+                // DEF-18 判据扩（2026-10-27「深入研究之前工作的失败」）：首版
+                // 判据带 `recordedSpeechFrames < 60`，实测 21:26-39 七轮里
+                // 「哦/啊/嗯（2.84s 帧=82）」等**真语气词**帧≥60 全部放行 →
+                // 0.5B 对语气词只剩模板句（「嗯，有什么想聊的吗？」「你这样
+                // 说话，我理解了。」）——用户语义「不要一直说」＝语气词轮
+                // **也不该回应**。故删帧数门槛：全部 ≤2 字轮一律静默（帧数只
+                // 留在日志面做诊断）。injected（探针显式注入）不受此门约束。
+                if (injected == null && text.trim().length <= 2) {
                     AppLog.w(
                         TAG,
-                        "单字假轮静默门: [$text]（语音帧=$recordedSpeechFrames 短段）→ 丢弃不回应（续听）",
+                        "单字假轮静默门: [$text]（语音帧=$recordedSpeechFrames）→ 丢弃不回应（续听）",
                     )
                     // 已 launch 的 synthJob/playJob 悬挂防漏：关闭句通道让消费
                     // 协程的 for 循环体正常退出（空通道 close → loop 尽 → pcmQueue
@@ -1024,7 +1048,11 @@ class ConversationEngine(
                         finalAnswer.contains("听不清") ||
                         finalAnswer.contains("走神") ||
                         finalAnswer.contains("ask me again") ||
-                        finalAnswer.contains("spaced out")
+                        finalAnswer.contains("spaced out") ||
+                        // DEF-18 断链扩展：0.5B 模板迁移后的换皮句（播放门
+                        // CannedTemplateGate 同判据——不出声者也不进 prompt
+                        // 记忆，否则 history 又烧成模板集→下轮继续模板，自强化）。
+                        com.naoacrtoc.core.pipeline.CannedTemplateGate.isCanned(finalAnswer)
                     )
                 if (!systemClarify) {
                     history.addLast(Turn(Turn.Role.ASSISTANT, finalAnswer))
