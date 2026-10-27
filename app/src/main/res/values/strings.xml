@@ -2,6 +2,7 @@
     <string name="app_name">naoacrtoc 宠物</string>
 
     <string name="pet_idle">🐱 待机中</string>
+    <string name="pet_continuous">🎧 连续对话中</string>
     <string name="pet_listening">👂 在听…</string>
     <string name="pet_thinking">🤔 思考中…</string>
     <string name="pet_speaking">💬 说话中…</string>

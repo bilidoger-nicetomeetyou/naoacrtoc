@@ -57,6 +57,16 @@ class PetService : LifecycleService() {
     /** 是否已前台化。防止重复 startForeground 抛异常（ADR 见 onStartCommand） */
     private var isForeground = false
 
+    /**
+     * DEF-22：连续对话循环是否已武装（冷启动接续只做一次）。
+     *
+     * 为什么必须只做一次：回合间的续听走 `SessionEnded` 消费方的 1.5s 回声
+     * 冷却窗（DEF-13b）；若在每次 IDLE 都补发 `RequestSessionStart`，会绕开
+     * 冷却窗把桌宠自己的 TTS 余音录回来（机自声回环）。
+     */
+    @Volatile
+    private var continuousArmed = false
+
     /** 主界面在前台时隐藏宠物浮层（聊天页按钮可点，避免浮层吃点击——UTF 布局实证）；退后台恢复 */
     private var bubbleHidden = false
 
@@ -91,7 +101,18 @@ class PetService : LifecycleService() {
         // 引擎状态 → 桌宠表现：AppEngines.pipeline（预载 LOADING/运行态/IDLE 同源）
         // 挂 onCreate 订阅一次（onStartCommand 反复到达也不重复收集）
         convScope.launch {
-            com.naoacrtoc.app.engine.AppEngines.pipeline.collect { onPipelineState(it) }
+            com.naoacrtoc.app.engine.AppEngines.pipeline.collect { st ->
+                onPipelineState(st)
+                // DEF-22（用户实报「连续对话开启 桌宠应该在监听，现在显示待机中」）：
+                // 冷启动接续——持久开关为开时，引擎就绪后的**第一个** IDLE 即武装
+                // 回听循环（用户不必先点一下桌宠）。只做一次：回合间 IDLE 归
+                // SessionEnded 消费方的 1.5s 冷却窗管，这里再发会绕开回声冷却。
+                if (st == PetState.IDLE && RouteTable.continuousDialog && !continuousArmed) {
+                    continuousArmed = true
+                    AppRouter.publish(RouterEvent.RequestSessionStart)
+                    Log.i(TAG, "[连续对话] 冷启动接续：引擎就绪 → 进入监听")
+                }
+            }
         }
         // F-16 连续语音对话循环（设置态经路由表分发）：会话收束事件 → 开关位
         // （RouteTable.continuousDialog，引擎装配恢复/设置页翻转双写）→ 400ms 后
@@ -99,15 +120,44 @@ class PetService : LifecycleService() {
         // 既有 RequestAbort 通道；convScope 在 onDestroy 统一 cancel。
         convScope.launch {
             AppRouter.events.collect { ev ->
-                if (ev is RouterEvent.SessionEnded && RouteTable.continuousDialog) {
-                    // DEF-13b（2026-10-27「确保不要把他自己说的输入到 LLM」）：
-                    // 回听冷却 400ms→1500ms——原 400ms 在播放刚结束时开新窗，
-                    // 扬声器余音/房间混响（~1s 级）可被新窗前段录进 → ASR 把
-                    // 自己台词识别回来 → 机自声回环。1500ms 给足衰减窗；
-                    // 真实抢话（用户立即接话）损失 <1.3s 感知，可接受面。
-                    kotlinx.coroutines.delay(1500)
-                    AppRouter.publish(RouterEvent.RequestSessionStart)
-                    Log.i(TAG, "[连续对话] 收束 → 自动回听（路由表设置态开启）")
+                when (ev) {
+                    is RouterEvent.SessionEnded -> {
+                        if (RouteTable.continuousDialog) {
+                            // DEF-13b（2026-10-27「确保不要把他自己说的输入到 LLM」）：
+                            // 回听冷却 400ms→1500ms——原 400ms 在播放刚结束时开新窗，
+                            // 扬声器余音/房间混响（~1s 级）可被新窗前段录进 → ASR 把
+                            // 自己台词识别回来 → 机自声回环。1500ms 给足衰减窗；
+                            // 真实抢话（用户立即接话）损失 <1.3s 感知，可接受面。
+                            kotlinx.coroutines.delay(1500)
+                            // DEF-22：冷却窗内用户可能已关开关——关了就不得再续听
+                            // （否则「关闭开关退出」失效，桌宠会在 1.5s 后偷偷起轮）。
+                            if (!RouteTable.continuousDialog) {
+                                Log.i(TAG, "[连续对话] 冷却窗内已关闭 → 不再续听")
+                                return@collect
+                            }
+                            AppRouter.publish(RouterEvent.RequestSessionStart)
+                            Log.i(TAG, "[连续对话] 收束 → 自动回听（路由表设置态开启）")
+                        }
+                    }
+
+                    is RouterEvent.ContinuousModeChanged -> {
+                        continuousArmed = continuousArmed || ev.on
+                        if (ev.on) {
+                            Log.i(TAG, "[连续对话] 设置页开启 → 立即进入监听")
+                            startContinuousListening()
+                        } else {
+                            Log.i(TAG, "[连续对话] 设置页关闭 → 退出监听循环")
+                            // 在途轮（含 20s 录音窗）立即收束；SessionEnded 分支会
+                            // 复查开关位=已关 → 不再续听。
+                            if (_state.value != PetState.IDLE) {
+                                AppRouter.publish(RouterEvent.RequestAbort)
+                            }
+                            // 开关位已由设置页翻转：重绘一次标签，待机态立刻回「待机中」
+                            onPipelineState(_state.value)
+                        }
+                    }
+
+                    else -> Unit
                 }
             }
         }
@@ -250,6 +300,12 @@ class PetService : LifecycleService() {
             wm.addView(view, PetWindowParams.pet(this))
             petView = view
             windowsCreated++
+            // DEF-22（用户实报「连续对话开启 桌宠应该在监听，现在显示待机中」）：
+            // 新窗口的初始文案是 `create()` 里的 pet_idle 默认值，而
+            // AppEngines.pipeline 是 StateFlow（同值不重发）——主界面退后台
+            // 重建浮层时若正处在监听/说话态，气泡会**一直**停在「待机中」，
+            // 直到下一次状态变化。故建窗即回放当前状态（含连续模式的标签映射）。
+            onPipelineState(_state.value)
             Log.i(TAG, "悬浮窗已添加（累计 $windowsCreated）")
             true
         } catch (e: Throwable) {
@@ -498,7 +554,31 @@ class PetService : LifecycleService() {
      */
     fun onPipelineState(next: PetState) {
         _state.value = next
-        petRender?.showState(getString(stateLabel(next)))
+        // DEF-22（用户实报「连续对话开启 桌宠应该在监听，现在显示待机中」）：
+        // 连续模式下 IDLE 不是「待机」——回听循环已武装（回合间只是 1.5s 回声
+        // 冷却窗），桌宠应显示连续对话态；关掉开关立刻回「待机中」。
+        val label = if (next == PetState.IDLE && RouteTable.continuousDialog) {
+            R.string.pet_continuous
+        } else {
+            stateLabel(next)
+        }
+        petRender?.showState(getString(label))
+    }
+
+    /**
+     * DEF-22：开关开启时的起轮入口。
+     *
+     * 复用点击路径 [startConversationOrToggle]（含「引擎未就绪 → 等预载完成再
+     * publish」的兜底：`AppRouter.events` 是无 replay 的 SharedFlow，引擎未订阅
+     * 时直发会丢事件）。与点击的差别只有一处：忙碌时不打断（开启开关不该
+     * 掐掉用户正在进行的对话）。
+     */
+    private fun startContinuousListening() {
+        if (_state.value != PetState.IDLE) {
+            Log.i(TAG, "[连续对话] 当前非待机（${_state.value}）→ 不另起一轮，等本轮收束后续听")
+            return
+        }
+        startConversationOrToggle()
     }
 
     private fun stateLabel(s: PetState): Int = when (s) {

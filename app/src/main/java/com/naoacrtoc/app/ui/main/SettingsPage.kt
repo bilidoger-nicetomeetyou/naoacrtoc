@@ -181,7 +181,7 @@ fun SettingsScreen() {
                         style = MaterialTheme.typography.bodyLarge,
                     )
                     Text(
-                        "回答后自动继续监听；点桌宠=打断一次；关闭开关退出",
+                        "开启即进入监听；回答后自动继续听；点桌宠=打断一次；关闭开关退出",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -194,9 +194,15 @@ fun SettingsScreen() {
                         Prefs.setContinuousDialog(ctx, on)
                         // F-16：路由表=唯一拓扑事实源——同步分发给消费方（pet 只读此面）
                         RouteTable.continuousDialog = on
+                        // DEF-22（用户实报「连续对话开启 桌宠应该在监听，现在显示待机中」）：
+                        // 翻转即经路由通知消费方——开=立即起轮进入监听（不必先点一下
+                        // 桌宠）；关=打断在途轮并撤出循环。UI 不直调 pet 模块（F-15）。
+                        com.naoacrtoc.core.router.AppRouter.publish(
+                            com.naoacrtoc.core.router.RouterEvent.ContinuousModeChanged(on),
+                        )
                         Toast.makeText(
                             ctx,
-                            if (on) "连续对话已开启：每轮回答后自动继续听" else "连续对话已关闭",
+                            if (on) "连续对话已开启：正在进入监听" else "连续对话已关闭",
                             Toast.LENGTH_SHORT,
                         ).show()
                     },

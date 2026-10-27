@@ -80,6 +80,20 @@ sealed class RouterEvent(val ts: Long = System.currentTimeMillis()) {
     data object RequestAbort : RouterEvent()
 
     /**
+     * 连续对话开关翻转（DEF-22：设置页 → 桌宠消费方，跳变经路由）。
+     *
+     * 背景（用户实报 2026-10-27）：「设置里连续对话开启，桌宠应该在监听，
+     * 现在显示待机中」——原实现只在 `SessionEnded` 后按开关位续听，**开启
+     * 动作本身不起轮**：用户刚打开开关时没有任何会话，循环未武装 → 桌宠
+     * 永远停在 IDLE（待机）。本事件让「开启」成为真正的相位跳变显式请求。
+     *
+     * 语义：`on=true` → 消费方立即起一轮监听（引擎未就绪则等预载）；
+     * `on=false` → 消费方打断在途轮并撤出循环（已排队的续听一并失效）。
+     * 开关的**事实源仍是 [RouteTable.continuousDialog]**（本事件只承载跳变）。
+     */
+    data class ContinuousModeChanged(val on: Boolean) : RouterEvent()
+
+    /**
      * 会话收束事件（F-16 连续对话循环订阅面——2026-10-26 连续语音对话设置）：
      * 生产轮正常收尾 / barge-in 后发布；ephemeral 探针轮不发布。
      * 消费方（PetService）依设置勾选择时重发 [RequestSessionStart]
