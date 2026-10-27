@@ -2503,8 +2503,15 @@ chatLog 可见但 `grep TtsSpoken` 无 entry）。**
 低电平轮（-35.8/-23.5/-12.6dBFS）经查为**无人声轮**，由 DEF-15 的
 `MIN_SPEECH_FRAMES=16`（0.32s）噪声门拦截，不属增益缺陷。
 
+**默认档终裁（用户 2026-10-27）**：**en + 手动切 zh 开关**。
+理由=实测差一整句（auto「in the咖fe.」vs en「Here in the cafe.」）。
+落地：`Prefs.asrLanguage` 默认 `en`；设置页「语音识别 › 中文语音识别」开关
+（关=en 默认，开=zh；下次对话生效——引擎进程级装载一次，不逐句重载）。
+装后生产实测：`ASR 就绪 … lang=en` → `识别: [Here in the cafe.]` →
+`TtsSpoken origin=llm [Ah, you're here.]`。
+
 **残留（登记不收口）**
-- `auto` 档在退化音质英文上明显弱于 `en`（实测差一条完整句子）——默认档待用户终裁；
+- `auto` 仍可由设置切出，但退化音质英文上明显弱于 `en`（不作为默认）；
 - 无人声轮仍会解出单词（Sleeping./It./The.），靠对话层噪声门拦，非模型面；
 - 旧 `asr/multi` 回滚面：主机 `models/asr/multi` 归档 + 引擎 transducer 分支保留。
 

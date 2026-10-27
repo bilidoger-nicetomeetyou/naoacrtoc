@@ -1169,9 +1169,12 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - 真机实测：默认线程 RTF 0.54 → numThreads=4 后 0.17(en)/0.22(auto)；
 #   生产链 ASR 912ms（旧档 PETLOOP 4880ms，快 5.3 倍）；端到端
 #   识别[in the咖fe.] → TtsSpoken[Oh, you're in the coffee!]。
-# - 语言档实测：auto「in the咖fe.」vs en「Here in the cafe.」——默认档待终裁。
+# - 语言档实测：auto「in the咖fe.」vs en「Here in the cafe.」——用户终裁
+#   「en + 手动切 zh」：Prefs 默认 en + 设置页开关；装后生产实测 lang=en
+#   识别[Here in the cafe.] → TtsSpoken[Ah, you're here.]。
 # - 拾音增益（用户批准排查）：真声 -5.3dBFS 正常，不改增益；低电平轮为无人声轮，
 #   由 MIN_SPEECH_FRAMES=16 噪声门拦。
 # - 设备清理（每模块一个）：删 TTS 候选 fp16/Supertonic/Melo + 旧 asr/multi；
 #   现存 asr/sensevoice + tts/kokoro 各一份。
-# - 提交：feat(speech) SenseVoice 档 + feat(tools) 转换/拉取 + docs 本行 + DEF-20 卡
+# - 提交：feat(speech) SenseVoice 档 + feat(tools) 转换/拉取 + feat(speech) 默认 en
+#   + docs 本行 + DEF-20 卡
