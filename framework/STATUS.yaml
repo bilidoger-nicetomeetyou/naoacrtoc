@@ -1069,3 +1069,14 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   0.5B 元请求复读（P3 1.7B 拍板指针）；TTS 合成 17.6s 老账。
 # - 提交：fix(conversation) 静默门 + fix(prompt) persona 扩修 + docs 本行 +
 #   DEF-14 卡全文
+
+# ---- 会话 Q36：全发声面路由链审计（DEF-16，用户指令「查出所有发声路由链
+#      是否来自 LLM」） ----
+# - 审计收官：6 路出声点全枚举（生产 TTS 播放/回放/5 个探针件/路由装配面）
+#   ——生产发声路径文本来源全量=LLM token 流或 LLM 空时的系统兜底句；探针
+#   全部 Debug-only 显式；回放=用户显式▶；零 AudioTrack 直写/零预置语/零
+#   自检发声——**「非 LLM 出声」暗道不存在**（乱说归因仍收敛 DEF-14 上游）。
+# - 修复=发声路由事件化：RouterEvent.TtsSpoken(text, origin∈{llm,system,
+#   replay}) 每句出声必经路由发布+同型日志印章——未来主诉一句话归因。
+# - F-15 守恒：事件型为 Router.kt 编注许可的显式扩展；无新耦合对。
+# - 提交：fix(router)+fix(conversation) 双 commit ＋ docs 本行 + DEF-16 卡全文

@@ -2186,3 +2186,47 @@ check-isolation 全笔 PASS。
 验证计数：chatLog 八轮重放定案 · 静默门实例 1 例 · 路由流水节点 3 窗全序 ·
 三方同文闭环 1 轮。
 **状态：P1 静默门+persona+断链三刀装机待用户复测；DEF-15 ASR 质量卡待开。**
+
+### DEF-16 · 全发声面路由链审计——「每一句出声的归因面」（2026-10-27 用户指令开卡）
+
+> 授权链：用户指令「查找出所有到发声音路由链是否来自LLM来分析问题,开卡在
+> 执行修复」——全发声路径审计+逐条 LLM 归因+事件化留证。
+
+**审计全景（全发声面枚举，代码级判实）**
+
+| # | 出声点 | 触发源 | 文本/音频来源 | 归因 |
+|---|---|---|---|---|
+| 1 | ConvEngine:856 playJob（生产 TTS 播放） | sentences 通道消费 | **LLM token 流**（902/904 splitter）或 LLM 空时兜底句（920 FALLBACK） | llm / system |
+| 2 | ConvEngine:1084/1108 synthesizeOnly | 同上（合成面） | 同上 | llm / system |
+| 3 | ConvEngine:397 replayChatAudio | **用户显式▶键** | 历史 LLM 轮音频落盘 | replay |
+| 4 | SpeechSelfTest/PerfProbe/PipelineProbe/VadProbe/AcousticLoopback/PetLoop | `am start --ez xxx` 探针 | 合成固定句 | probe（Debug-only） |
+| 5 | PetService debugReplayReceiver | Debug 广播 | probe wav | probe（Debug-only） |
+| 6 | SpeechRouter 装配面 | —— | 纯文件判据路由、**零自检发声** | 无发声 |
+
+**正面排除断案**：AudioTrack 直写=**零**（无绕过 player 面的路径）；PetService
+生产面零发声（`pet_speaking`=UI 状态文案非语音）；ChatPage 仅回放调用；UI/
+桌宠/设置/文件存储——**无任何预置闲聊/欢迎语/状态问候发声面**。TTS 喂文本
+入口全量：sentences.trySend ×3（LLM token 收集流/splitter 尾句/兜底句）+
+pcmQueue 传递面——**全部 LLM 面或 LLM 空时的系统句**。
+
+**终判**：生产发声路由链**零漏网**——每句出声的文本来源必为 LLM 返回（或
+LLM 空时系统兜底句，已 DEF-11 断链）。「乱说/自言自语」的全部可能性收敛到
+DEF-14 已判的上游两伤（假词轮/错词轮），无「非 LLM 出声」暗道。
+
+**修复（发声路由事件化=权威归因面）**
+
+- `RouterEvent.TtsSpoken(text, origin)` 新事件型（origin∈{llm,system,replay}）——
+  每句出声必经路由发布（星型拓扑守恒：Engine→AppRouter→订阅面）；
+- playJob 播放前发布+同型日志印章 `[TtsSpoken] origin=… [文本]`（logcat/事件
+  流双留）；
+- 回放面同型发布（origin=replay）；探针面不发布（Debug 显式非生产轮）。
+- **主诉闭环收益**：今后任何一句「它说了 X」——`grep TtsSpoken`→事件流一行
+  直接归因（llm/system/replay），不再依赖零散打点对齐。
+
+**触达面**：core/router（事件型扩展）+app/conversation（两 publish 点）。
+**冻结面影响：无**（F-15 守恒——新增事件型为显式扩展=Router.kt 编注许可
+「路由表新增事件=显式扩展」；无新耦合对，isolation PASS）。
+验证计数：发声面枚举 6 路 · TTS 入口全量 4 处 · AudioTrack 直写 0 ·
+预置语发声面 0 · 事件化双面（logcat+路由流）。
+**状态：P1 审计+事件化收口（装机 pid 待实测验证事件流）；DEF-15 ASR 质量
+卡待开。**
