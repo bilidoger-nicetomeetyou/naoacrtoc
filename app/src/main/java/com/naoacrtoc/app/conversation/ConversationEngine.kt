@@ -830,7 +830,11 @@ class ConversationEngine(
             // 此时 TTS 协程已退出，没有任何东西会消费新句子 ——
             // 表现是「有回答文本、有兜底、就是没声音」。
             val finalAnswer = if (answer.isBlank()) {
-                // 兜底语种跟随 turnLang（DEF-5 回复语言跟随族）
+                // DEF-12 裁决（2026-10-27 用户实弹，撤销 DEF-11 逃生）：空历史自由
+                // 续写让 0.5B 从「垃圾上下文」跳到「贫瘠上下文」，产出=随机语
+                // （形态 D，用户亲耳「发疯时随机句子」）。空结果一律**固定兜底句**
+                //（行为零随机面，语种跟随 turnLang，DEF-5）、走神稿不进 history
+                //（下方 DEF-11 断链保留——自强化死循环的碎裂点仍成立）。
                 val fallback = if (turnLang == "en") LlamaLlmPort.FALLBACK_ANSWER_EN
                 else LlamaLlmPort.FALLBACK_ANSWER
                 AppLog.w(TAG, "LLM 返回空，使用兜底回答并朗读（turnLang=$turnLang）")
@@ -890,7 +894,16 @@ class ConversationEngine(
             if (answerSink != null) answerSink.onAnswer(finalAnswer) else onAnswer(finalAnswer)
             if (!ephemeral) {
                 history.addLast(Turn(Turn.Role.USER, text))
-                history.addLast(Turn(Turn.Role.ASSISTANT, finalAnswer))
+                // DEF-11 断链点（2026-10-27 判定）：走神兜底稿**不进 prompt 记忆**
+                // （chatLog 照记，聊天页显示不受影响）。实证：兜底稿入 history →
+                // 历史逐渐烧成「走神稿+ASR 碎片」→ 每轮生成首采样即 EOS → 兜底
+                // 再入 history 自强化死循环（18:56 起连发走神句，重启才暂时恢复）。
+                // 用户轮保留（零丢输入——下轮模型仍看得到用户问过什么）。
+                if (finalAnswer != LlamaLlmPort.FALLBACK_ANSWER &&
+                    finalAnswer != LlamaLlmPort.FALLBACK_ANSWER_EN
+                ) {
+                    history.addLast(Turn(Turn.Role.ASSISTANT, finalAnswer))
+                }
                 // 上限 8 轮淘汰语义内置 BoundedHistory（D-ROUTE-02）
             }
 
