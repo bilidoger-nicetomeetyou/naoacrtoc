@@ -54,10 +54,29 @@ class PetPromptBuilder(
     }
 
     private fun buildWithLang(userText: String, history: List<Turn>, marker: String?): String {
-        // DEF-8③ 观测面：截断轮数显式打点（与 persona 尾占位行一一呼应）
-        val recentCount = history.takeLast(maxHistoryTurns * 2).size
-        if (history.size > recentCount) {
-            AppLog.i("PetPrompt", "历史压缩: 保留最近 ${maxHistoryTurns} 轮，省略 ${history.size - recentCount} 条（占位行已挂 system 尾）")
+        // DEF-10 预算折断（2026-10-27 判定，替代贫穷的「整串切尾」防线）：
+        // 旧防线 MAX_INPUT_CHARS=300 对**整条 prompt** 做截尾——system 段被砍、
+        // 历史变残片 → 0.5B 模型从第 2 轮起只输出公式答（用户实测
+        // 「对话几轮我就说什么他都回同一句话」，23:05-23:33 落盘 25 轮复现）。
+        // 修复口径：
+        //  A. system 段 + 本轮用户词**永远完整**，任何情况下不进截断；
+        //  B. 历史**由新到旧**按预算装入，装不下即停（旧条目更不可能装下）；
+        //  C. 每条历史钳 60 字符（「…」尾注），大文本轮也不会炸预算。
+        val systemLen = systemBody().length
+        val storedUser = clampText(userText)
+        val userLen = storedUser.length + (marker?.length ?: 0)
+        var budget = PROMPT_BUDGET_CHARS - systemLen - userLen - TEMPLATE_OVERHEAD_CHARS
+        val rec = history.takeLast(maxHistoryTurns * 2)
+        val kept = ArrayList<Turn>(rec.size)
+        for (t in rec.reversed()) {
+            val w = clampHist(t.text).length + TEMPLATE_OVERHEAD_CHARS
+            if (w > budget) break
+            budget -= w
+            kept.add(t)
+        }
+        kept.reverse()
+        if (rec.size > kept.size) {
+            AppLog.i("PetPrompt", "prompt 预算折断: 历史 ${rec.size} 条装 ${kept.size} 条（超出 ${PROMPT_BUDGET_CHARS} 预算即停）")
         }
         val sb = StringBuilder()
         when (style) {
@@ -68,11 +87,10 @@ class PetPromptBuilder(
                 sb.append("<bos><|turn>system\n")
                 sb.append(systemBody())
                 sb.append("<turn|>\n")
-                val recent = history.takeLast(maxHistoryTurns * 2)
-                for (t in recent) {
+                for (t in kept) {
                     val role = if (t.role == Turn.Role.USER) "user" else "model"
                     sb.append("<|turn>").append(role).append('\n')
-                        .append(clampText(t.text))
+                        .append(clampHist(t.text))
                         .append("<turn|>\n")
                 }
                 sb.append("<|turn>user\n")
@@ -86,13 +104,12 @@ class PetPromptBuilder(
                     .append(systemBody())
                     .append("<|im_end|>\n")
 
-                val recent = history.takeLast(maxHistoryTurns * 2)
-                for (t in recent) {
+                for (t in kept) {
                     when (t.role) {
                         Turn.Role.USER ->
-                            sb.append("<|im_start|>user\n").append(t.text).append("<|im_end|>\n")
+                            sb.append("<|im_start|>user\n").append(clampHist(t.text)).append("<|im_end|>\n")
                         Turn.Role.ASSISTANT ->
-                            sb.append("<|im_start|>assistant\n").append(t.text).append("<|im_end|>\n")
+                            sb.append("<|im_start|>assistant\n").append(clampHist(t.text)).append("<|im_end|>\n")
                     }
                 }
 
@@ -102,8 +119,17 @@ class PetPromptBuilder(
                 sb.append("<|im_start|>assistant\n")
             }
         }
+        AppLog.i("PetPrompt", "组装: 总=${sb.length}字符 system=$systemLen 历史=${kept.size}/${history.size}条 用户=$userLen")
         return sb.toString()
     }
+
+    /** 历史轮钳制（预算成员；与用户段 clampText 分立，超长尾注「…」） */
+    private fun clampHist(s: String): String =
+        if (s.length > HISTORY_TURN_CLAMP_CHARS) {
+            s.take(HISTORY_TURN_CLAMP_CHARS) + "…"
+        } else {
+            s
+        }
 
     private fun clampText(s: String): String =
         if (s.length > USER_CLAMP_CHARS) {
@@ -114,6 +140,20 @@ class PetPromptBuilder(
         }
 
     companion object {
+        /**
+         * DEF-10 整串预算（2026-10-27 判定）：prompt 总字符上限。
+         * n_ctx=2048 token；CJK ≈ 1 字符/token，1200 字符 ≈ 1200 token，
+         * 留 ≥800 token 生成 + KV 前缀复用 keep 段余量（native 侧永不触发
+         * 超限 abort——旧值 300 会把 system 头从第 2 轮起整段砍掉）。
+         */
+        const val PROMPT_BUDGET_CHARS = 1200
+
+        /** 历史条目字符钳制（预算成员，超长尾注「…」） */
+        const val HISTORY_TURN_CLAMP_CHARS = 60
+
+        /** 模板壳每轮开销估算（ChatML/gemma 头尾+换行，取保守高值保预算不超） */
+        const val TEMPLATE_OVERHEAD_CHARS = 26
+
         /** DEF-8③ 历史截断占位（persona 尾部固定挂载；恒字符串保 KV 前缀复用） */
         const val DROPPED_HISTORY_NOTE = "\n（更早的对话记录已省略）"
 

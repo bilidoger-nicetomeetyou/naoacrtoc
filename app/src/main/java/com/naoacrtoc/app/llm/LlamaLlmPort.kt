@@ -294,23 +294,21 @@ class LlamaLlmPort(
 
     companion object {
         private const val TAG = "LlamaPort"
-        const val MAX_TOKENS = 128
-        /** 预热用的占位问题：只为把 system prompt 的 KV 填好 */
+        const val MAX_TOKENS = 128        /** 预热用的占位问题：只为把 system prompt 的 KV 填好 */
         const val WARMUP_PROBE = "你好"
 
         /**
-         * 单条 prompt 的字符上限。
+         * 整条 prompt 的字符上限（最后一道防御，正常生产不触发）。
          *
-         * 实测崩溃：DegenerateProbe 用 700 字长串做用例，
-         * `nativePrefill → llama_decode → ggml_abort` 直接 SIGABRT。
-         * 超长 prompt 叠加 KV 前缀复用后的 keep 段会超出 n_ctx(2048)，
-         * llama.cpp 在 native 层直接 abort —— Java 侧拦不住。
-         *
-         * 边界防御：真实对话中用户也可能长篇大论。
-         * 正常口语单轮远小于此值（实测常见 5~30 字），
-         * 300 字足够说完一段话，也给 system prompt 与历史留足余量。
+         * 历史口径（DEF-10 判定 2026-10-27）：旧值 300 对整条 prompt 截尾，
+         * system 段从第 2 轮起被砍 → 0.5B 只出公式答（用户实测根因）。
+         * 现防御已前移到 PetPromptBuilder 组装层（system+本轮永远完整、
+         * 历史按新→旧预算装入，总预算 PROMPT_BUDGET_CHARS=1200）。
+         * 本防线与 builder 同口径上调为 1200（=n_ctx 2048 token 减生成与
+         * KV keep 余量），仅剩余的场景=绕过 builder 的病态直调（探针直做
+         * 700 字长串的历史用途已由 builder 钳制天然覆盖）。
          */
-        const val MAX_INPUT_CHARS = 300
+        const val MAX_INPUT_CHARS = 1200
 
         /** 首轮生成温度 */
         const val FIRST_PASS_TEMP = 0.7f
