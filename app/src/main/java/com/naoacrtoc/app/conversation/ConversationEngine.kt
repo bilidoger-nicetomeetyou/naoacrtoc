@@ -869,11 +869,39 @@ class ConversationEngine(
             val hist: List<Turn> = if (ephemeral) emptyList() else history.toList()
             val p = prompt.build(text, hist, turnLang)
             // LlamaBridge 的 token 回调非挂起 → 这里用收集式，逐句处理
-            val answer = llmPort.chat(text, hist, p).collect { token ->
-                llmText.append(token)
-                splitter.push(token)?.let { sentences.trySend(it) }
-            }
-            splitter.finish()?.let { sentences.trySend(it) }
+                // DEF-14 单字假轮静默门（2026-10-27 用户两轮实报：「他在乱说，
+                // 肯定不是发送到 LLM 返回的东西」→「他自言自语」——20:39-48
+                // 三轮 echo 实测（昨天版本）：「咳，我听清了」「哈，我听到你了」
+                // 「新页，我听清了」的进链源头=用户咳嗽/呼气等短发声被 ASR 低
+                // 置信解码成 ≤2 字假词（触帧 59/61≠0 帧——0 帧刀管不了），LLM
+                // 忠实环绕假词复读 → 体感「没人说话它自己开口」。
+                // 首刀（澄清句直送 TTS）被用户判「仍乱说」——澄清句也是「它
+                // 开口」：用户语义=**我不说话它就不许出声**。故改静默丢弃：
+                // chatLog 不记假文本（text=ASR 编的假词，记了=记录里又多一个
+                // 「不是他说的词」——DEF-13c 主诉原样复发）；user WAV 照落盘
+                // （DEF-7 零丢音语义：原件在，假词不服记录）。0.5B 单字轮输出
+                // 不可依赖已实证——跳 LLM。真短答（≥60 帧≥1.2s 音）不受误伤。
+                if (injected == null && text.trim().length <= 2 && recordedSpeechFrames < 60) {
+                    AppLog.w(
+                        TAG,
+                        "单字假轮静默门: [$text]（语音帧=$recordedSpeechFrames 短段）→ 丢弃不回应（续听）",
+                    )
+                    // 已 launch 的 synthJob/playJob 悬挂防漏：关闭句通道让消费
+                    // 协程的 for 循环体正常退出（空通道 close → loop 尽 → pcmQueue
+                    // close → playJob 尽）。joinAll 后 chatLog 无新增、TTS 零出声。
+                    sentences.close()
+                    kotlinx.coroutines.joinAll(synthJob, playJob)
+                    setState(PetState.IDLE)
+                    if (!ephemeral) {
+                        AppRouter.publish(RouterEvent.SessionEnded(null))
+                    }
+                    return
+                }
+                val answer = llmPort.chat(text, hist, p).collect { token ->
+                    llmText.append(token)
+                    splitter.push(token)?.let { sentences.trySend(it) }
+                }
+                splitter.finish()?.let { sentences.trySend(it) }
 
             // 兜底必须在**关闭通道之前**入队，否则永远不会被朗读。
             //
@@ -950,9 +978,21 @@ class ConversationEngine(
                 // 历史逐渐烧成「走神稿+ASR 碎片」→ 每轮生成首采样即 EOS → 兜底
                 // 再入 history 自强化死循环（18:56 起连发走神句，重启才暂时恢复）。
                 // 用户轮保留（零丢输入——下轮模型仍看得到用户问过什么）。
-                if (finalAnswer != LlamaLlmPort.FALLBACK_ANSWER &&
-                    finalAnswer != LlamaLlmPort.FALLBACK_ANSWER_EN
-                ) {
+                // DEF-14 断链扩展（2026-10-27 实弹「几轮正常对话就有问题，最后
+                // 说什么都说没听清」）：21:05-09 chatLog 五连「我没听清，再说
+                // 一遍好吗？」——LLM 自己写的变体（用户原话多一个「我」字）逃过
+                // == CLARIFY_ANSWER 常量断链进 prompt 记忆 → history 全是同句
+                // → 复读自强化（DEF-11 家族第二弧）。从「==常量」改为语义子串
+                // +≤32 字短句上限：正常运行答文长、含「没听清」不受误伤。
+                val systemClarify = finalAnswer.length <= 32 && (
+                    finalAnswer.contains("没听清") ||
+                        finalAnswer.contains("听不清") ||
+                        finalAnswer.contains("走神") ||
+                        finalAnswer.contains("ask me again") ||
+                        finalAnswer == LlamaLlmPort.FALLBACK_ANSWER ||
+                        finalAnswer == LlamaLlmPort.FALLBACK_ANSWER_EN
+                    )
+                if (!systemClarify) {
                     history.addLast(Turn(Turn.Role.ASSISTANT, finalAnswer))
                 }
                 // 上限 8 轮淘汰语义内置 BoundedHistory（D-ROUTE-02）
