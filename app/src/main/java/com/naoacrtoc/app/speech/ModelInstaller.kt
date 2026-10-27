@@ -76,12 +76,10 @@ object ModelInstaller {
      *   （bbpe.model 仅训练期用，不参与运行时，不入清单）
      */
     private val REQUIRED = listOf(
-        // ASR（zipformer-zh-en transducer，中英双语唯一档——D-ASR-01：zh-CTC 主档退役）
-        // 注：bbpe.model 仅训练期用，不参与运行时（SherpaAsrEngine 不校验），不入装包清单。
-        "asr/multi/encoder.int8.onnx",
-        "asr/multi/decoder.onnx",
-        "asr/multi/joiner.int8.onnx",
-        "asr/multi/tokens.txt",
+        // ASR（DEF-20：SenseVoice-Small int8 **唯一**档——用户裁决「每个功能模块只安装一个」；
+        // 旧 asr/multi zipformer 双语档退役，打包面移除，代码保留检测分支作回滚面）
+        "asr/sensevoice/model.int8.onnx",
+        "asr/sensevoice/tokens.txt",
         // LLM（Qwen3-0.6B-Q4_K_M：约 397MB；包内只此一个 LLM）
         "llm/" + LLM_GGUF,
         // TTS（Kokoro 中英混合 v1_1——ADR-019 后唯一 TTS；flat 单文件部分）

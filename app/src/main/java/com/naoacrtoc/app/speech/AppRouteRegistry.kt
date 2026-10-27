@@ -28,27 +28,31 @@ object AppRouteRegistry {
         }
     }
 
-    // ── ASR（D-ASR-01 唯一双语档 multi；bbpe.model 为训练期件，不参与运行时判据）──
+    // ── ASR（DEF-20：SenseVoice-Small int8 为**唯一**档；用户裁决「每个功能模块只安装一个」）──
 
-    fun asrCandidates(root: File): List<RouteTable.RouteEntry<com.naoacrtoc.app.speech.SherpaAsrEngine>> =
+    fun asrCandidates(
+        root: File,
+        language: String = "auto",
+    ): List<RouteTable.RouteEntry<com.naoacrtoc.app.speech.SherpaAsrEngine>> =
         listOf(
             RouteTable.RouteEntry(
                 engineId = SherpaAsrEngine.ENGINE_ID,
                 readiness = {
                     buildList {
-                        listOf(
-                            "encoder.int8.onnx", "decoder.onnx",
-                            "joiner.int8.onnx", "tokens.txt",
-                        ).forEach { if (!File(root, "asr/multi/$it").isFile) add("asr/multi/$it") }
+                        listOf("model.int8.onnx", "tokens.txt")
+                            .forEach { if (!File(root, "asr/sensevoice/$it").isFile) add("asr/sensevoice/$it") }
                     }
                 },
-                newEngine = { SherpaAsrEngine() },
+                newEngine = { SherpaAsrEngine(language = language) },
             ),
         )
 
     /** ASR 择优（判据缺失清单 log + 命中返回条目；null = 显式失败口径） */
-    fun selectAsr(root: File): RouteTable.RouteEntry<com.naoacrtoc.app.speech.SherpaAsrEngine>? =
-        RouteTable.select("asr", asrCandidates(root))
+    fun selectAsr(
+        root: File,
+        language: String = "auto",
+    ): RouteTable.RouteEntry<com.naoacrtoc.app.speech.SherpaAsrEngine>? =
+        RouteTable.select("asr", asrCandidates(root, language))
 
     // ── LLM（Qwen3 单实现；判据面诊断仅——工厂=Pes/SAF 自选装配面保留 ConvEngine 现场）──
 

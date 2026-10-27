@@ -23,6 +23,7 @@ object Prefs {
     private const val K_SPEED = "tts_speed"
     private const val K_NOISE_SCALE = "tts_noise_scale"
     private const val K_NOISE_SCALE_W = "tts_noise_scale_w"
+    private const val K_ASR_LANG = "asr_language"
     /** 用户自选模型（普通绝对路径，或 "uri:<content://…>" SAF 形式）；null = 内置 */
     fun selectedModelPath(ctx: Context): String? =
         get(ctx).getString(K_MODEL_PATH, null)?.takeIf { it.isNotBlank() }
@@ -87,6 +88,12 @@ object Prefs {
 
     fun noiseScaleW(ctx: Context): Float = get(ctx).getFloat(K_NOISE_SCALE_W, 0.3f)
     fun setNoiseScaleW(ctx: Context, v: Float) = edit(ctx) { it.putFloat(K_NOISE_SCALE_W, v) }
+
+    // ── ASR 识别语言档（DEF-20：SenseVoice 语言槽；用户裁决默认 auto）──
+    // 取值 auto/zh/en/ja/ko/yue。实测注记：退化音质英文上 en 明显优于 auto。
+    fun asrLanguage(ctx: Context): String =
+        get(ctx).getString(K_ASR_LANG, "auto") ?: "auto"
+    fun setAsrLanguage(ctx: Context, v: String) = edit(ctx) { it.putString(K_ASR_LANG, v) }
 
     // ── 连续语音对话（2026-10-26 F-16 设置面：勾选→会话收束自动回听）──
     fun continuousDialog(ctx: Context): Boolean = get(ctx).getBoolean("continuous_dialog", false)

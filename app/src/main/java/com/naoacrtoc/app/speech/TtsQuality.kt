@@ -39,7 +39,7 @@ object TtsQuality {
         val root = ModelPaths.root(ctx)
         val asr = SherpaAsrEngine()
         try {
-            asr.load(ModelPaths.asrMultiDir(ctx))
+            asr.load(ModelPaths.asrDir(ctx))
         } catch (e: Throwable) {
             AppLog.e(TAG, "ASR 加载失败，无法评估：${e.message}"); return@withContext
         }

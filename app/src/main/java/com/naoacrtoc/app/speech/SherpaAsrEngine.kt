@@ -4,6 +4,7 @@ import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
 import com.k2fsa.sherpa.onnx.OfflineStream
 import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
 import com.naoacrtoc.core.speech.AsrEngine
@@ -14,20 +15,35 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * sherpa-onnx 离线 ASR 实现（ADR-004 / F-06），**固定中英双语**（D-ASR-01）：
+ * sherpa-onnx 离线 ASR 实现（ADR-004 / F-06）。
  *
- * 形制 B —— zipformer-**transducer** 中英双语（zipformer-zh-en-2023-11-22）：
- *   encoder.int8.onnx / decoder.onnx / joiner.int8.onnx / tokens.txt
- *   （bbpe.model 仅训练期用，不参与运行时；目录形态仍校验，保持防呆）
+ * **现役形制 C —— SenseVoice-Small int8 多语句**（DEF-20 / 2026-10-27 用户裁决
+ * 「主要识别英文要高」+「每个功能模块只安装一个」）：
+ *   `model.int8.onnx` + `tokens.txt`（CTC，非自回归；输入语言槽显式指定）
  *
- * 原 zipformer-CTC 中文单档（形制 A，`zipformer-ctc-zh-int8-2025-07-03`）已退役删除
- * （D-ASR-01：全双语化，无 zh 回落——模型缺失一律显式 [ModelMissingException]）。
+ * 为什么换掉 zipformer-zh-en（形制 B，`asr/multi`，已退役）
+ * ------------------------------------------------------
+ * 实测（同一段真机英文录音，主机 sherpa-onnx 1.13.8 与设备同解）：
+ *   zipformer-zh-en → 「对应的咖啡」（**中英双语模型在退化音质上倒向中文**）
+ *   SenseVoice(en) → 「Here in the cafe.」（正确英文）
+ * 该用户对话史全为英文输入（ARE YOU OK / WHERE YOU ARE / …），
+ * 旧模型把英文声学硬解成中文同音字 = 主诉「答非所问」的根因。
+ *
+ * 形制 B（transducer 三件套）保留**检测分支**用于回滚（目录里是
+ * encoder/decoder/joiner 时走旧路径），但打包与设备装配只装一份。
  *
  * **禁止**回落到系统 [android.speech.SpeechRecognizer]（ADR-006 / F-02）。
  */
 class SherpaAsrEngine(
     override var engineId: String = ENGINE_ID,
     override var supportedLanguages: Set<String> = setOf("zh", "en"),
+    /**
+     * SenseVoice 语言槽（DEF-20 用户裁决默认 auto）：
+     * `auto` / `zh` / `en` / `ja` / `ko` / `yue`。
+     * 实测注记：`auto` 在退化音质英文上弱于显式 `en`（「in the咖fe」vs
+     * 「Here in the cafe.」），故设置页保留可切换面。
+     */
+    var language: String = "auto",
 ) : AsrEngine {
 
     private var recognizer: OfflineRecognizer? = null
@@ -35,37 +51,63 @@ class SherpaAsrEngine(
 
     override suspend fun load(modelDir: File) {
         withContext(Dispatchers.IO) {
-            // 形制 B：中英双语 transducer。int8 encoder/joiner + fp32 decoder（文档推荐组合）
-            requireFiles(
-                modelDir,
-                "encoder.int8.onnx", "decoder.onnx", "joiner.int8.onnx", "tokens.txt",
-            )
-            engineId = ENGINE_ID
-            supportedLanguages = setOf("zh", "en")
-            val modCfg = OfflineModelConfig(
-                transducer = OfflineTransducerModelConfig(
-                    encoder = File(modelDir, "encoder.int8.onnx").absolutePath,
-                    decoder = File(modelDir, "decoder.onnx").absolutePath,
-                    joiner = File(modelDir, "joiner.int8.onnx").absolutePath,
-                ),
-                tokens = File(modelDir, "tokens.txt").absolutePath,
-            )
-            // 1.13.8 的 OfflineRecognizerConfig 无 numThreads 字段；
-            // assetManager 可为 null（我们从绝对路径加载模型文件，不用 assets）。
-            val cfg = OfflineRecognizerConfig(
-                featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
-                modelConfig = modCfg,
-                // DEF-15（2026-10-27 用户「语音识别差」）：greedy 单路径对短句/
-                // 口音容错低（近场 1.3s 真声确定性解成「对应的咖啡」）。sherpa
-                // 官方对 transducer 推荐多路径 beam；maxActivePaths=4 为精度/
-                // 延迟平衡点（实测延迟记入 DEF-15 卡）。
-                decodingMethod = "modified_beam_search",
-                maxActivePaths = 4,
-            )
-            recognizer = OfflineRecognizer(null, cfg).also {
-                stream = it.createStream()
+            val svModel = File(modelDir, "model.int8.onnx")
+            if (svModel.isFile) {
+                // 形制 C：SenseVoice-Small（CTC）。语言槽由 [language] 显式给出。
+                requireFiles(modelDir, "model.int8.onnx", "tokens.txt")
+                engineId = ENGINE_ID
+                supportedLanguages = setOf("zh", "en", "ja", "ko", "yue")
+                val modCfg = OfflineModelConfig(
+                    senseVoice = OfflineSenseVoiceModelConfig(
+                        model = svModel.absolutePath,
+                        language = language,
+                        useInverseTextNormalization = true,
+                    ),
+                    tokens = File(modelDir, "tokens.txt").absolutePath,
+                    // DEF-20 实测：SD835 默认线程数 RTF≈0.54（2.64s 音频 1.4s）；
+                    // 4 线程为 835 大小核平衡点（与 TTS/LLM 侧同口径）。
+                    numThreads = 4,
+                )
+                val cfg = OfflineRecognizerConfig(
+                    featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
+                    modelConfig = modCfg,
+                )
+                recognizer = OfflineRecognizer(null, cfg).also {
+                    stream = it.createStream()
+                }
+                AppLog.i(TAG, "ASR 就绪: ${modelDir.name} 形制=SenseVoice lang=$language")
+            } else {
+                // 形制 B（回滚面）：中英双语 transducer。int8 encoder/joiner + fp32 decoder
+                requireFiles(
+                    modelDir,
+                    "encoder.int8.onnx", "decoder.onnx", "joiner.int8.onnx", "tokens.txt",
+                )
+                engineId = ENGINE_ID
+                supportedLanguages = setOf("zh", "en")
+                val modCfg = OfflineModelConfig(
+                    transducer = OfflineTransducerModelConfig(
+                        encoder = File(modelDir, "encoder.int8.onnx").absolutePath,
+                        decoder = File(modelDir, "decoder.onnx").absolutePath,
+                        joiner = File(modelDir, "joiner.int8.onnx").absolutePath,
+                    ),
+                    tokens = File(modelDir, "tokens.txt").absolutePath,
+                )
+                // 1.13.8 的 OfflineRecognizerConfig 无 numThreads 字段；
+                // assetManager 可为 null（我们从绝对路径加载模型文件，不用 assets）。
+                val cfg = OfflineRecognizerConfig(
+                    featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
+                    modelConfig = modCfg,
+                    // DEF-15（2026-10-27）：greedy 单路径对短句/口音容错低；sherpa
+                    // 官方对 transducer 推荐多路径 beam；maxActivePaths=4 为精度/
+                    // 延迟平衡点。
+                    decodingMethod = "modified_beam_search",
+                    maxActivePaths = 4,
+                )
+                recognizer = OfflineRecognizer(null, cfg).also {
+                    stream = it.createStream()
+                }
+                AppLog.i(TAG, "ASR 就绪: ${modelDir.name} 形制=transducer(退役回滚面) langs=$supportedLanguages")
             }
-            AppLog.i(TAG, "ASR 就绪: ${modelDir.name} id=$engineId langs=$supportedLanguages")
         }
     }
 

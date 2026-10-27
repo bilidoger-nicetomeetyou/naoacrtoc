@@ -44,12 +44,23 @@ object ModelPaths {
 
     /** 自检前确保目录树存在（应用创建的目录属主正确，shell 才能推送进去） */
     fun ensureDirs(ctx: Context) {
-        listOf(asrMultiDir(ctx), vitsDir(ctx), kokoroDir(ctx),
+        listOf(asrDir(ctx), vitsDir(ctx), kokoroDir(ctx),
                File(root(ctx), "inject"),
                File(vitsDir(ctx), "dict"), File(root(ctx), "llm")).forEach { it.mkdirs() }
     }
 
-    fun asrMultiDir(ctx: Context) = File(root(ctx), "asr/multi") // D-ASR-01：唯一 ASR 档（中英双语）
+    /**
+     * ASR 档目录（D-ASR-01 修订 / DEF-20）：SenseVoice-Small int8 为**唯一**档。
+     *
+     * 旧 `asr/multi`（zipformer-zh-en transducer，73MB）退役——用户裁决
+     * 「每个功能模块只安装一个」：设备与打包面只保留 SenseVoice 一份。
+     * 形制：`model.int8.onnx` + `tokens.txt`。
+     */
+    fun asrDir(ctx: Context) = File(root(ctx), "asr/sensevoice")
+
+    /** 退役档路径（**仅**探针/回滚用；生产不再装配、打包面已移除） */
+    fun asrLegacyTransducerDir(ctx: Context) = File(root(ctx), "asr/multi")
+
     fun vitsDir(ctx: Context) = File(root(ctx), "tts/vits-aishell3")
     fun kokoroDir(ctx: Context) = File(root(ctx), "tts/kokoro-multi-lang-v1_1")
 }

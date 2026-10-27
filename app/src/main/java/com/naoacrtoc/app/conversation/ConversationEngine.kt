@@ -199,7 +199,7 @@ class ConversationEngine(
         TextCache.clearAll()
         val root = ModelPaths.root(context)
         return@withContext try {
-            val asrDir = ModelPaths.asrMultiDir(context)
+            val asrDir = ModelPaths.asrDir(context)
             // D-ASR-01：ASR 固定中英双语（zipformer transducer）——zh-CTC 中文主档已退役；
             // 模型缺失由 load() 显式抛 ModelMissingException（F-02 语义，无回落）。
             val llmDir = File(root, "llm")
@@ -216,12 +216,13 @@ class ConversationEngine(
             val entry = ttsRoute.entry
             val ttsDir = entry.modelDir(root)
 
-            // D-ROUTE-02：ASR 装配走全通道注册表（判据=asr/multi 4 件 REQUIRED 同口径；
+            // D-ROUTE-02：ASR 装配走全通道注册表（DEF-20：判据=asr/sensevoice 2 件；
             // null=无候选就绪 → 显式 ModelMissingException，F-02 语义保持）
-            val asrEntry = AppRouteRegistry.selectAsr(root)
+            // 语言档来自设置（用户裁决默认 auto；实测 en 在退化音质上更准）。
+            val asrEntry = AppRouteRegistry.selectAsr(root, Prefs.asrLanguage(context))
                 ?: throw ModelMissingException(
                     "asr",
-                    "${root.absolutePath}/asr/multi（无候选判据就绪，逐候选解释见 AppRouteRegistry 日志）",
+                    "${root.absolutePath}/asr/sensevoice（无候选判据就绪，逐候选解释见 AppRouteRegistry 日志）",
                 )
             asr = asrEntry.newEngine().also { it.load(asrDir) }
             AppLog.i(TAG, "ASR 档位: ${asrEntry.engineId}")

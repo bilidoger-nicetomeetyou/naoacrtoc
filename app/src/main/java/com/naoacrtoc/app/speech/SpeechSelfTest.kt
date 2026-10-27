@@ -36,7 +36,7 @@ object SpeechSelfTest {
     suspend fun runAsr(ctx: Context) {
         // D-ASR-01：ASR 固定中英双语（multi transducer 唯一档），zh 档已退役。
         // inject/ 目录测试 wav 由投放方保证 16k/mono/16bit。
-        probeAsrDir(ctx, ModelPaths.asrMultiDir(ctx), "multi")
+        probeAsrDir(ctx, ModelPaths.asrDir(ctx), "multi")
     }
 
     /**
@@ -258,7 +258,7 @@ object SpeechSelfTest {
      */
     private suspend fun runRoundTrip(ctx: Context) = withContext(Dispatchers.IO) {
         val ttsDir = ModelPaths.vitsDir(ctx)
-        val asrD = ModelPaths.asrMultiDir(ctx)
+        val asrD = ModelPaths.asrDir(ctx)
         if (!ttsDir.isDirectory || !asrD.isDirectory) {
             AppLog.w(TAG, "ROUNDTRIP 跳过：模型目录不完整")
             return@withContext
