@@ -14,6 +14,7 @@ import com.naoacrtoc.app.speech.SherpaVitsTtsEngine
 import com.naoacrtoc.app.speech.StreamingSynthesizer
 import com.naoacrtoc.app.speech.ModelPaths
 import com.naoacrtoc.app.speech.SpeechRouter
+import com.naoacrtoc.core.pipeline.CannedTemplateGate
 import com.naoacrtoc.core.pipeline.InjectedSource
 import com.naoacrtoc.core.pipeline.PetPromptBuilder
 import com.naoacrtoc.core.pipeline.detectInputLanguage
@@ -860,7 +861,7 @@ class ConversationEngine(
                     // 文本照记（审计面=LLM 返回物证），history 侧断链见下方
                     // systemClarify 子串扩展。TTS 已合成但不出声、不发
                     // TtsSpoken（出声面归零——`grep TtsSpoken` 无该轮）。
-                    if (com.naoacrtoc.core.pipeline.CannedTemplateGate.isCanned(sentence)) {
+                    if (CannedTemplateGate.isCanned(sentence)) {
                         AppLog.w(
                             TAG,
                             "[TemplateGate] 模板句拦截（不播）: [$sentence]",
@@ -1052,7 +1053,7 @@ class ConversationEngine(
                         // DEF-18 断链扩展：0.5B 模板迁移后的换皮句（播放门
                         // CannedTemplateGate 同判据——不出声者也不进 prompt
                         // 记忆，否则 history 又烧成模板集→下轮继续模板，自强化）。
-                        com.naoacrtoc.core.pipeline.CannedTemplateGate.isCanned(finalAnswer)
+                        CannedTemplateGate.isCanned(finalAnswer)
                     )
                 if (!systemClarify) {
                     history.addLast(Turn(Turn.Role.ASSISTANT, finalAnswer))
