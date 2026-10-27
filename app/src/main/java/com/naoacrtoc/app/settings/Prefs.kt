@@ -89,10 +89,12 @@ object Prefs {
     fun noiseScaleW(ctx: Context): Float = get(ctx).getFloat(K_NOISE_SCALE_W, 0.3f)
     fun setNoiseScaleW(ctx: Context, v: Float) = edit(ctx) { it.putFloat(K_NOISE_SCALE_W, v) }
 
-    // ── ASR 识别语言档（DEF-20：SenseVoice 语言槽；用户裁决默认 auto）──
-    // 取值 auto/zh/en/ja/ko/yue。实测注记：退化音质英文上 en 明显优于 auto。
+    // ── ASR 识别语言档（DEF-20：SenseVoice 语言槽）──
+    // 取值 auto/zh/en/ja/ko/yue。**默认 en**（用户终裁 2026-10-27：「en + 手动切 zh」）。
+    // 实测注记：同一段真机英文录音上 auto 出「in the咖fe.」，en 出「Here in the cafe.」
+    // —— 差一整句，故不取 auto 作默认。
     fun asrLanguage(ctx: Context): String =
-        get(ctx).getString(K_ASR_LANG, "auto") ?: "auto"
+        get(ctx).getString(K_ASR_LANG, "en") ?: "en"
     fun setAsrLanguage(ctx: Context, v: String) = edit(ctx) { it.putString(K_ASR_LANG, v) }
 
     // ── 连续语音对话（2026-10-26 F-16 设置面：勾选→会话收束自动回听）──

@@ -199,6 +199,41 @@ fun SettingsScreen() {
             }
         }
 
+        // ── 识别语言（DEF-20 用户终裁：默认 en + 手动切 zh）──
+        SettingGroup("语音识别") {
+            var zhAsr by rememberSaveable { mutableStateOf(Prefs.asrLanguage(ctx) == "zh") }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("中文语音识别", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        if (zhAsr) "当前=中文（zh）；说英文请关闭"
+                        else "当前=英文（en，默认）；说中文请打开",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(
+                    checked = zhAsr,
+                    onCheckedChange = { on ->
+                        zhAsr = on
+                        Prefs.setAsrLanguage(ctx, if (on) "zh" else "en")
+                        Toast.makeText(
+                            ctx,
+                            if (on) "识别语言=中文（下次对话生效）" else "识别语言=英文（下次对话生效）",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    },
+                )
+            }
+        }
+
         // ── 模型 ──
         SettingGroup("模型") {
             SettingRow(title = "当前模型", sub = modelLabel ?: "内置随包（Qwen3-0.6B-Q4_K_M）")
