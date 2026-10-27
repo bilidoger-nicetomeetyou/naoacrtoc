@@ -2430,3 +2430,87 @@ chatLog 可见但 `grep TtsSpoken` 无 entry）。**
 **冻结面影响：无**（试听阶段零生产改动）。
 验证计数：WAV 电平/频谱实测 3 项 · 归因候选 4 条。
 **状态：待用户拍板 A/B 试听（不改生产代码）。**
+
+### DEF-20 · 英文识别优先——ASR 换 SenseVoice-Small int8（2026-10-27 用户实弹+拍板）
+
+> 授权链：用户「主要识别英文要高」→ 拍板「升级（推荐）」+「默认 auto」+
+> 「一并排查（拾音增益）」+ 架构裁决「**每个功能模块只安装一个**」。
+
+**失败实证（同一批真机录音，主机 sherpa-onnx 1.13.8 与设备同解）**
+
+| 录音 | 现役 zipformer-zh-en | SenseVoice(en) | 性质 |
+|---|---|---|---|
+| `3-user…503473.wav` 2.64s peak=17730(-5.3dBFS) | 「对应的咖啡」 | **Here in the cafe.** | 主诉轮 |
+| `5-user…379616.wav` 3.00s peak=528(-35.8) | 「四五」 | Sleeping. | 无人声轮 |
+| `5-user…789455.wav` 4.64s peak=2186(-23.5) | 「这个练习」 | It. | 无人声轮 |
+| `9-user…768844.wav` 2.56s peak=7647(-12.6) | 「嗯」 | The. | 无人声轮 |
+| 干净英文合成 | I AM YOUR DESK TOP PET…（全大写无标点） | I am your desktop pet, fully offline… | 标点/大小写 |
+
+**根因（推翻 DEF-15 的「模型容量」层，落为语言面）**
+
+用户对话史全为英文（`ARE YOU OK` / `WHERE YOU ARE` / `HOW OLD ARE YOU`）。
+中英双语 zipformer **无语言先验**，在退化音质（低频重、6-8kHz 仅 1.0%）上
+**倒向中文**——把英文声学硬解成中文同音字（cafe→咖啡）。
+「答非所问」= 语言解错，不是听错。
+
+**资产链（不碰 HuggingFace，F-02/ADR-005）**
+
+`ModelScope iic/SenseVoiceSmall-onnx`（FunASR 官方导出件）：
+
+| 文件 | 体积 | 用途 |
+|---|---|---|
+| `model_quant.onnx` | 241216270 B | CTC int8 主干 |
+| `tokens.json` | 352064 B | 25055 token（= 输出维度） |
+| `am.mvn` | 11203 B | Kaldi AddShift/Rescale 560 维（CMVN） |
+
+**为什么不能直接装**（源码级，`offline-sense-voice-model.cc`）：
+
+1. 输入名 `speech/speech_lengths/language/textnorm` **不是问题**——
+   sherpa 用 `GetInputNames()` 动态读取；
+2. `Init()` 用 `SHERPA_ONNX_READ_META_DATA`（无默认版）读 14 个键，
+   **缺一个就 `SHERPA_ONNX_EXIT(-1)`**（进程级退出）；
+3. `neg_mean`/`inv_stddev` 缺失 → `ApplyCMVN` 的 dim=0 → **归一化静默跳过**；
+4. `language` 是 **16 项嵌入槽**，不是 token id：首试注入 `<|zh|>=24884` →
+   ORT 直接报 `idx=25016 must be within the inclusive range [-16,15]`；
+   正解 = FunASR `lid_dict`（auto=0/zh=3/en=4/yue=7/ja=11/ko=12，itn=14/15）。
+
+落地件：`tools/convert-sensevoice.py`（幂等注入 14 键 + CMVN + tokens.txt），
+`tools/fetch-models.sh asr-sv`（ModelScope 拉取 + **体积三校验**，防「假成功」）。
+
+**刀（落地表）**
+
+| # | 面 | 改动 |
+|---|---|---|
+| 1 | 资产 | `models/asr/sensevoice/{model.int8.onnx,tokens.txt}`；`assets/install/asr/multi` 移出打包面（归档 `models/asr/multi`） |
+| 2 | 引擎 | `SherpaAsrEngine` 形制检测：`model.int8.onnx` → SenseVoice（`numThreads=4`、`useITN`），否则走 transducer 回滚分支 |
+| 3 | 路由 | `AppRouteRegistry` 单候选 = `asr/sensevoice` 两件判据；`ModelPaths.asrDir()` 单点 |
+| 4 | 设置 | `Prefs.asrLanguage`（默认 `auto`，可选 auto/zh/en/ja/ko/yue） |
+| 5 | 装包 | `ModelInstaller.REQUIRED` 换 `asr/multi` 四件 → `asr/sensevoice` 两件 |
+| 6 | 探针 | `AsrBench`（`--ez asrbench true`）：逐段延迟/RTF + auto/en 对照 |
+| 7 | 设备 | 按「每模块一个」删除 TTS 候选（fp16/Supertonic/Melo）与旧 `asr/multi`（先归档后删） |
+
+**真机实测（一加5T / SD835 / pid 15491）**
+
+| 项 | 实测 |
+|---|---|
+| 解码 RTF（默认线程） | 0.54（2.64s → 1435ms） |
+| 解码 RTF（`numThreads=4`） | **0.17**（en）/ 0.22（auto），2.64s → 481ms |
+| 生产链 ASR 耗时 | **912ms**（旧档 PETLOOP 4880ms，快 5.3 倍） |
+| 生产链端到端 | `识别: [in the咖fe.]` → `TtsSpoken origin=llm [Oh, you're in the coffee!]` |
+| 语言档对照 | `auto` → **in the咖fe.**（混排脏串）；`en` → **Here in the cafe.** |
+
+**拾音增益结论（用户批准排查）**：真声 -5.3dBFS 正常，**不改增益**；
+低电平轮（-35.8/-23.5/-12.6dBFS）经查为**无人声轮**，由 DEF-15 的
+`MIN_SPEECH_FRAMES=16`（0.32s）噪声门拦截，不属增益缺陷。
+
+**残留（登记不收口）**
+- `auto` 档在退化音质英文上明显弱于 `en`（实测差一条完整句子）——默认档待用户终裁；
+- 无人声轮仍会解出单词（Sleeping./It./The.），靠对话层噪声门拦，非模型面；
+- 旧 `asr/multi` 回滚面：主机 `models/asr/multi` 归档 + 引擎 transducer 分支保留。
+
+**触达面**：app/speech（引擎/路由/路径/装包/探针）+ app/conversation（装配点）+
+app/settings（语言档）+ tools（转换/拉取）。
+**冻结面影响：无**（不改 F-15/F-16 拓扑；模型源为 ModelScope，未引入 HuggingFace）。
+验证计数：真机录音对照 4 段 · 资产体积校验 3 项 · 真机 RTF 2 档 · 生产链 1 轮 ·
+语言档对照 2 档 · 编译/isolation PASS。
+**状态：已装机（pid 15491）——默认 auto；待用户终裁语言档。**

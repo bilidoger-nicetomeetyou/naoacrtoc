@@ -1150,3 +1150,28 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   可评分，零成本）。
 # - 提交：fix(conversation+speech) 刀一/刀二 + chore(speech) 探针 lexicon +
 #   docs 本行 + DEF-15/DEF-19 卡全文
+
+# ---- 会话 Q40：ASR 换 SenseVoice-Small（用户「主要识别英文要高」+「只有一个」）----
+# - 用户主诉升级：①「主要识别英文要高」；②架构裁决「每个功能模块只安装一个」。
+# - 根因（推翻 DEF-15 模型容量层）：中英双语 zipformer 无语言先验，在退化音质
+#   英文上倒向中文——同一段真声两模型对照：zipformer「对应的咖啡」vs
+#   SenseVoice(en)「Here in the cafe.」；对话史全英文（ARE YOU OK 等）坐实。
+# - 资产：ModelScope iic/SenseVoiceSmall-onnx（model_quant 241MB + tokens.json
+#   + am.mvn）→ tools/convert-sensevoice.py 本地注入 14 个元数据键 + CMVN 560
+#   维 → sherpa 兼容 model.int8.onnx + tokens.txt。不碰 HuggingFace。
+# - 源码级关键（勿凭猜）：sherpa 用 GetInputNames 动态读输入名（FunASR 命名
+#   无碍）；但 SHERPA_ONNX_READ_META_DATA 缺键 → native exit(-1)；language
+#   是 16 项嵌入槽（实测 idx=25016 out of range [-16,15]），正解 = FunASR
+#   lid_dict（auto0/zh3/en4/yue7/ja11/ko12，itn 14/15）。
+# - 刀：引擎形制检测（SenseVoice/transducer 回滚分支）+ 路由单档 + 装包清单
+#   换 asr/sensevoice 两件 + Prefs.asrLanguage（默认 auto）+ AsrBench 探针；
+#   打包面移除 asr/multi（归档 models/asr/multi）。
+# - 真机实测：默认线程 RTF 0.54 → numThreads=4 后 0.17(en)/0.22(auto)；
+#   生产链 ASR 912ms（旧档 PETLOOP 4880ms，快 5.3 倍）；端到端
+#   识别[in the咖fe.] → TtsSpoken[Oh, you're in the coffee!]。
+# - 语言档实测：auto「in the咖fe.」vs en「Here in the cafe.」——默认档待终裁。
+# - 拾音增益（用户批准排查）：真声 -5.3dBFS 正常，不改增益；低电平轮为无人声轮，
+#   由 MIN_SPEECH_FRAMES=16 噪声门拦。
+# - 设备清理（每模块一个）：删 TTS 候选 fp16/Supertonic/Melo + 旧 asr/multi；
+#   现存 asr/sensevoice + tts/kokoro 各一份。
+# - 提交：feat(speech) SenseVoice 档 + feat(tools) 转换/拉取 + docs 本行 + DEF-20 卡
