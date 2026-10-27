@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +24,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +33,7 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -38,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,6 +57,7 @@ import com.naoacrtoc.core.router.RouteTable
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
 
 /**
@@ -73,7 +79,6 @@ fun SettingsScreen() {
     var refreshTick by remember { mutableIntStateOf(0) }
 
     // 参数输入框：rememberSaveable（切页不丢）；初值取自 Prefs，只写不轮询覆写
-    var sidV by rememberSaveable { mutableStateOf(Prefs.speakerId(ctx).toString()) }
     var speedV by rememberSaveable { mutableStateOf(fmt(Prefs.speed(ctx))) }
     var nseV by rememberSaveable { mutableStateOf(fmt(Prefs.noiseScale(ctx))) }
     var nseWV by rememberSaveable { mutableStateOf(fmt(Prefs.noiseScaleW(ctx))) }
@@ -296,12 +301,47 @@ fun SettingsScreen() {
 
         // ── 语音合成（TTS）──
         SettingGroup("语音合成（TTS）") {
-            FieldRow(
-                label = "音色 speakerId",
-                hint = "0–173 · 需与所选引擎配套",
-                value = sidV,
-                keyboardType = KeyboardType.Number,
-            ) { sidV = it }
+            // DEF-21（用户「设置添加音色设置」）：音色从裸数字框改为按语种挑 + 试听。
+            // 默认值与 SpeechRouter.sidFor 一致（zh=47 zf_083 / en=0 af_maple）；
+            // 选择即写 Prefs（下次对话生效），未选择时沿用路由表默认。
+            var zhSid by rememberSaveable {
+                mutableStateOf(Prefs.ttsSid(ctx, "zh").let { if (it >= 0) it else 47 })
+            }
+            var enSid by rememberSaveable {
+                mutableStateOf(Prefs.ttsSid(ctx, "en").let { if (it >= 0) it else 0 })
+            }
+            var previewing by remember { mutableStateOf(false) }
+            val scope = rememberCoroutineScope()
+            fun preview(sid: Int, text: String) {
+                if (previewing) return
+                previewing = true
+                scope.launch {
+                    val ok = runCatching {
+                        com.naoacrtoc.app.engine.AppEngines.previewVoice(ctx, sid, text)
+                    }.getOrDefault(false)
+                    previewing = false
+                    if (!ok) {
+                        Toast.makeText(ctx, "试听失败：TTS 未就绪或合成空音频", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            VoiceRow(
+                label = "中文音色",
+                current = zhSid,
+                options = ZH_VOICES,
+                previewing = previewing,
+                onPick = { zhSid = it; Prefs.setTtsSid(ctx, "zh", it) },
+                onPreview = { preview(zhSid, "你好，我是你的桌面宠物。") },
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            VoiceRow(
+                label = "英文音色",
+                current = enSid,
+                options = EN_VOICES,
+                previewing = previewing,
+                onPick = { enSid = it; Prefs.setTtsSid(ctx, "en", it) },
+                onPreview = { preview(enSid, "Hello, I am your desktop pet.") },
+            )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             FieldRow(
                 label = "语速",
@@ -339,8 +379,6 @@ fun SettingsScreen() {
 
         Button(
             onClick = {
-                val sid = sidV.toIntOrNull()?.coerceIn(0, 173) ?: 0
-                Prefs.setSpeakerId(ctx, sid)
                 Prefs.setSpeed(ctx, speedV.numOr(1.0f, 0.5f, 2.0f))
                 Prefs.setNoiseScale(ctx, nseV.numOr(0.3f, 0.05f, 1.0f))
                 Prefs.setNoiseScaleW(ctx, nseWV.numOr(0.3f, 0.05f, 1.0f))
@@ -348,7 +386,8 @@ fun SettingsScreen() {
                 thrV.toIntOrNull()?.let { Prefs.setNThreads(ctx, it) }
                 Toast.makeText(
                     ctx,
-                    "已保存：sid=$sid nCtx=${Prefs.nCtx(ctx)} threads=${Prefs.nThreads(ctx)}",
+                    // 音色已改为独立下拉即时生效（DEF-21），此处不再回显 sid
+                    "已保存：nCtx=${Prefs.nCtx(ctx)} threads=${Prefs.nThreads(ctx)}",
                     Toast.LENGTH_SHORT,
                 ).show()
             },
@@ -494,3 +533,70 @@ private class OpenDocumentAtDownloadModels : ActivityResultContracts.OpenDocumen
 
 /* 图标引用说明：本页无图标依赖 Face/Person（在 ChatPage 头像处使用）——
  * 顶部 import 的 Face/Person 由 Compose 编译器做未引用剔除，无运行时影响。 */
+
+/**
+ * 音色候选（DEF-21）。sid 语义见 `SherpaKokoroTtsEngine.voices`：
+ * v1_1 英文女声 0–2，中文女声 3–57，中文男声 58–102。
+ * 只列**经真机可用**的少量档位，避免 100 项长列表；后续按需扩表。
+ */
+private val ZH_VOICES = listOf(
+    47 to "中文女声 zf_083（默认）",
+    3 to "中文女声 zf_001",
+    5 to "中文女声 zf_003",
+    30 to "中文女声 zf_028",
+    58 to "中文男声 zm_001",
+    59 to "中文男声 zm_002",
+)
+
+private val EN_VOICES = listOf(
+    0 to "英文女声 af_maple（默认）",
+    1 to "英文女声 af_sol",
+    2 to "英式女声 bf_vale",
+)
+
+/** 音色行：当前档展示 + 试听 + 下拉选择（选择即生效，无「保存」二次确认） */
+@Composable
+private fun VoiceRow(
+    label: String,
+    current: Int,
+    options: List<Pair<Int, String>>,
+    previewing: Boolean,
+    onPick: (Int) -> Unit,
+    onPreview: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    options.firstOrNull { it.first == current }?.second ?: "sid #$current",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            TextButton(onClick = onPreview, enabled = !previewing) {
+                Text(if (previewing) "合成中…" else "试听")
+            }
+            TextButton(onClick = { expanded = true }) { Text("选择") }
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { (sid, name) ->
+                DropdownMenuItem(
+                    text = { Text("$name  (#$sid)") },
+                    onClick = {
+                        expanded = false
+                        onPick(sid)
+                    },
+                )
+            }
+        }
+    }
+}

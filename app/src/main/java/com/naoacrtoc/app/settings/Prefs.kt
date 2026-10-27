@@ -89,6 +89,15 @@ object Prefs {
     fun noiseScaleW(ctx: Context): Float = get(ctx).getFloat(K_NOISE_SCALE_W, 0.3f)
     fun setNoiseScaleW(ctx: Context, v: Float) = edit(ctx) { it.putFloat(K_NOISE_SCALE_W, v) }
 
+    // ── TTS 音色（DEF-21：设置页可选；按语种分列）──
+    // 语义：**只存用户显式选择**；未设置返回 -1 → 上层沿用路由表 sidFor 默认
+    // （音色默认值的唯一事实源仍在 SpeechRouter，避免两处常量漂移）。
+    fun ttsSid(ctx: Context, lang: String): Int =
+        get(ctx).getInt("tts_sid_$lang", -1)
+
+    fun setTtsSid(ctx: Context, lang: String, sid: Int) =
+        edit(ctx) { it.putInt("tts_sid_$lang", sid) }
+
     // ── ASR 识别语言档（DEF-20：SenseVoice 语言槽）──
     // 取值 auto/zh/en/ja/ko/yue。**默认 en**（用户终裁 2026-10-27：「en + 手动切 zh」）。
     // 实测注记：同一段真机英文录音上 auto 出「in the咖fe.」，en 出「Here in the cafe.」

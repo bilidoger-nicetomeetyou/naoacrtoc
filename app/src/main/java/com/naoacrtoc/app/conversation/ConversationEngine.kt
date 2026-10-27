@@ -30,6 +30,7 @@ import com.naoacrtoc.core.speech.TtsEngine
 import com.naoacrtoc.core.util.AppLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -814,7 +815,10 @@ class ConversationEngine(
             // r7 per-turn sid（裁决二-5）+ D-ROUTE-01：sid 语义内聚路由表（entry.sidFor）。
             // 引擎未声明该语种 → sid=null → 引擎内建 resolveSid/default 兜底；
             // turn 内恒定（句内混字符不再翻转）。r9 判据线：Kokoro zh=47 / en=0。
-            val turnSid: Int? = ttsEntry?.sidFor?.get(turnLang)
+            // DEF-21（用户「设置添加音色设置」）：用户显式选择优先于路由表默认；
+            // Prefs 未设置返回 -1 → 回落 entry.sidFor（默认值事实源仍在路由表）。
+            val userSid = Prefs.ttsSid(context, turnLang).takeIf { it >= 0 }
+            val turnSid: Int? = userSid ?: ttsEntry?.sidFor?.get(turnLang)
 
             // D-ROUTE-03b 裁决二-1：synthJob/playJob 挂 session 树（原 scope.launch=游离
             // 树外——sessionJob.cancel 达不到，取消后整句合成/播放孤儿续跑）；
@@ -1213,6 +1217,35 @@ class ConversationEngine(
     }
 
     // D-ROUTE-01：采样率查询走能力声明（引擎如实承诺），原两引擎 instanceof 特判拆除
+    /**
+     * 音色试听（DEF-21）：用**现役已装载**的 TTS 引擎合成一句并播放。
+     *
+     * 边界：纯试听面——不写 chatLog、不发 `TtsSpoken`、不改会话状态、不进对话链；
+     * 复用会话 player（会先 stop 掉正在播的声音，语义=试听打断旧音）。
+     * 返回 false 表示未就绪/合成空音频（调用方给提示，不静默）。
+     */
+    suspend fun previewVoice(sid: Int, text: String): Boolean = withContext(Dispatchers.IO) {
+        val engine = tts ?: return@withContext false
+        val pcm = try {
+            engine.synthesize(text, sid.toString())
+        } catch (e: Throwable) {
+            AppLog.w(TAG, "试听合成失败 sid=$sid: ${e.message}")
+            return@withContext false
+        }
+        if (pcm.isEmpty()) {
+            AppLog.w(TAG, "试听合成空音频 sid=$sid")
+            return@withContext false
+        }
+        val sr = sampleRateOf(engine)
+        AppLog.i(TAG, "[VoicePreview] sid=$sid ${pcm.size} 采样 @${sr}Hz [$text]")
+        player.requestFocus(context)
+        player.play(pcm, sr)
+        delay(pcm.size * 1000L / sr + 250L)
+        player.stop()
+        player.releaseFocus(context)
+        true
+    }
+
     private fun sampleRateOf(engine: TtsEngine): Int = engine.nativeSampleRate
 
     /**

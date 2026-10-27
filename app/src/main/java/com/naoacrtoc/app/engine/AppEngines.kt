@@ -167,6 +167,15 @@ object AppEngines {
         }
 
     /**
+     * 音色试听（DEF-21 设置页入口）：确保引擎就绪后用现役 TTS 合成并播放。
+     * 未就绪（模型缺失/加载失败）返回 false——由 UI 给显式提示，不静默。
+     */
+    suspend fun previewVoice(appContext: Context, sid: Int, text: String): Boolean {
+        if (!ensureReady(appContext)) return false
+        return engine?.previewVoice(sid, text) ?: false
+    }
+
+    /**
      * 清空聊天记录（宿主+磁盘）。设置页入口调用。
      */
     fun clearHistory(appContext: Context) {
