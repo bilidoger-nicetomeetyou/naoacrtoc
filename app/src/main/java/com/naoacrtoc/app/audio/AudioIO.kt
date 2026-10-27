@@ -62,6 +62,39 @@ class MicCapture {
             return false
         }
 
+        // ── DEF-13c 拾音效果链（2026-10-27 用户实报「我就跟他说一句,聊天记录
+        // 没有;七/刀/哦/咱们都不是我说的」）──
+        //
+        // 病实况（VadGainProbe 扫描 + 时间窗交叉定案）：
+        //  - 用户真声录入 OK（4 个 -user- WAV peak 956-12603、VAD 触帧 34-48）
+        //    ——但远场/无降噪下 SNR 崩（voice 分量 232-463 vs 底噪 130-220）。
+        //  - ASR ×29 增益只能救电平、救不了分离度 → 解码成错误单字
+        //   （「咱们/哦/七/刀」其实是他话语的畸形解码，不是环境词）；
+        //  - 部分话语窗 VAD 概率落灰区 → 0 帧 → 被 DEF-13 静默拦截刀连坐。
+        //  - VadGainProbe 扫描否决固定增益刀：Silero 触判率对增益**非单调**
+        //    （×20 全灭/×60 clip 反虚高 76%）——不可用。
+        //
+        // 对策：Android audiofx 系统效果链挂 AudioRecord session——
+        //  NoiseSuppressor（降底噪=提 SNR）+ AutomaticGainControl（近说话
+        // 自动增益）+ AcousticEchoCanceler（顺带协助「机自声回环」面）。
+        // 设备不支持则 create 返回 null（零风险跳过，打日志留证）。
+        runCatching {
+            val sid = rec.audioSessionId
+            val ns = android.media.audiofx.NoiseSuppressor.create(sid)
+            val agc = android.media.audiofx.AutomaticGainControl.create(sid)
+            val aec = android.media.audiofx.AcousticEchoCanceler.create(sid)
+            ns?.enabled = true
+            agc?.enabled = true
+            aec?.enabled = true
+            AppLog.i(
+                TAG,
+                "拾音效果链(session=$sid): NS=${ns?.let { it.enabled }} " +
+                    "AGC=${agc?.let { it.enabled }} AEC=${aec?.let { it.enabled }}",
+            )
+        }.onFailure {
+            AppLog.w(TAG, "拾音效果链挂接失败（跳过，原始链照跑）: ${it.message}")
+        }
+
         // ── DEF-6 开场零帧自愈（2026-10-26 连续对话回听链实测）──
         //
         // OnePlus d5b395cf：上一轮 TTS AudioTrack release 后立刻重开 AudioRecord
@@ -95,6 +128,17 @@ class MicCapture {
                 return false
             }
             rec.startRecording()
+            runCatching {
+                // DEF-13c：重建换了 session，效果链需重挂
+                val sid = rec.audioSessionId
+                val ns = android.media.audiofx.NoiseSuppressor.create(sid)
+                val agc = android.media.audiofx.AutomaticGainControl.create(sid)
+                val aec = android.media.audiofx.AcousticEchoCanceler.create(sid)
+                ns?.enabled = true
+                agc?.enabled = true
+                aec?.enabled = true
+                AppLog.i(TAG, "拾音效果链重挂(重建后): NS=${ns?.let { it.enabled }} AGC=${agc?.let { it.enabled }} AEC=${aec?.let { it.enabled }}")
+            }
             val n2 = rec.read(probe, 0, frameSize)
             peak = if (n2 > 0) probe.maxAbs() else -1
             AppLog.i(TAG, "重建后探测: n=$n2 peak=$peak")

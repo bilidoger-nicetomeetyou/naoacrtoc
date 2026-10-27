@@ -83,6 +83,22 @@ class SileroVad(
                 window[windowFill++] = s / 32768f
                 if (windowFill == SILERO_WINDOW) {
                     windowFill = 0
+                    // DEF-13c 概率侦察（2026-10-27 用户实报「我说的一句话,聊天记录没有」）：
+                    // NS/AEC 挂链后 VAD 依旧 0 帧——用户真声概率落灰区（预计 0.5-0.75）
+                    // 被 threshold 0.75 卡死。每 16 窗打 p50/p95/max 一次摸值低频打点，
+                    // 据实拍板阈值（固定增益刀先被 VadGainProbe 否决——非单调不可用）。
+                    val prob = sv.compute(window.copyOf())
+                    probAccum.add(prob)
+                    if (probAccum.size >= 16) {
+                        val sorted = probAccum.sorted()
+                        AppLog.i(
+                            "SileroVad",
+                            "概率: p50=${"%.2f".format(sorted[sorted.size / 2])} " +
+                                "p95=${"%.2f".format(sorted[(sorted.size * 95 / 100).coerceAtMost(sorted.size - 1)])} " +
+                                "max=${"%.2f".format(sorted.last())}",
+                        )
+                        probAccum.clear()
+                    }
                     sv.acceptWaveform(window.copyOf())
                     // 立即丢弃已完成的段，防内存累积（见类注释）
                     if (!sv.empty()) {
@@ -98,6 +114,8 @@ class SileroVad(
             false
         }
     }
+
+    private val probAccum = ArrayList<Float>(32)
 
     override fun reset() {
         windowFill = 0
@@ -121,11 +139,16 @@ class SileroVad(
         const val SILERO_WINDOW = 512
 
         /**
-         * 置信阈值。实测（VadProbe/vadab）：近场语音 p50≈0.95 持续超线；
-         * 远场故事音 p50≈0.18–0.39，偶发尖峰需持续 300ms 才置位。
-         * 0.75 保证「大声持续叙述」以外的一切环境音被排除。
+         * 置信阈值。历史基准（VadProbe/vadab）：近场语音 p50≈0.95；远场故事音
+         * p50≈0.18–0.39 / p95 0.64–0.92，0.75 保证「大声持续叙述」以外排除。
+         *
+         * DEF-13c 修订（2026-10-27 概率侦察打点实测）：**用户真实语音的概率落
+         * 0.55-0.68 灰区**（说话样本 max=0.55/0.68——静音窗 p50 仅 0.02-0.06，
+         * 分离度健康）→ 0.75 恒 0 帧 → 真全拦（DEF-13 静默拦截刀连坐真话）。
+         * 0.55 切入灰区放行真声；配 MIN_SPEECH_S 300ms + NS（已挂链）+ DEF-13
+         * 短单字澄清门 + DEF-13b 机自声 LCS 门——漏峰的代价面被下游多层兜住。
          */
-        const val THRESHOLD = 0.75f
+        const val THRESHOLD = 0.55f
 
         /** 最短成音时长：过滤故事音短尖峰（实测故事偶发单句 0.6–0.9s，仍可能漏） */
         const val MIN_SPEECH_S = 0.3f
