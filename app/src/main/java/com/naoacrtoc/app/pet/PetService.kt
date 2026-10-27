@@ -100,7 +100,12 @@ class PetService : LifecycleService() {
         convScope.launch {
             AppRouter.events.collect { ev ->
                 if (ev is RouterEvent.SessionEnded && RouteTable.continuousDialog) {
-                    kotlinx.coroutines.delay(400)
+                    // DEF-13b（2026-10-27「确保不要把他自己说的输入到 LLM」）：
+                    // 回听冷却 400ms→1500ms——原 400ms 在播放刚结束时开新窗，
+                    // 扬声器余音/房间混响（~1s 级）可被新窗前段录进 → ASR 把
+                    // 自己台词识别回来 → 机自声回环。1500ms 给足衰减窗；
+                    // 真实抢话（用户立即接话）损失 <1.3s 感知，可接受面。
+                    kotlinx.coroutines.delay(1500)
                     AppRouter.publish(RouterEvent.RequestSessionStart)
                     Log.i(TAG, "[连续对话] 收束 → 自动回听（路由表设置态开启）")
                 }

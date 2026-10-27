@@ -733,6 +733,57 @@ class ConversationEngine(
             else "注入"
             AppLog.i(TAG, "识别: [$text] ($audioMeta)")
 
+            // DEF-13（2026-10-27 用户实报「我没有跟他说话，他一直说」——无限自动循环）：
+            // 病链（19:33-19:40 八连轮铁证）：静音 20s 窗 VAD 语音帧=0（用户全程
+            // 沉默，Silero 连一个人声帧都没捕到）→ 整窗纯噪声/静音直送 zipformer
+            // → **静默幻觉出词**（「喂岛」「你的假期过得怎么样」「IS CHOOSE IS
+            // CHOICE IS VIRTUES」——zipformer 长窗静音 inner state 漂移，对话
+            // 先验硬编故事）→ 幻觉被当真实用户轮 → LLM+TTS 它开口 → 回 IDLE
+            // → 续听循环 20s 再幻觉 → **每 40-50s 自动说一句，用户全程零输入**。
+            // 判据收严为**0 帧全拦**（不论长度语种）：VAD 0 帧=系统完全没听到
+            // 任何人声——此时 ASR 出的任何词都是无本之木；「低声长句」防御
+            // 保留在 sawSpeech=true（VAD 至少触过帧）的轮上，0 帧轮无此对象
+            // （19:37 对照轮：用户真出声时 VAD 触发 137 帧——VAD 灵敏度实测
+            // 足够，0 帧可判「真无声」）。静音轮不进对话链=桌宠保持沉默直到
+            // 真有人声。探针注入轮豁免（injected==null 才判定——注入无 VAD 帧）。
+            if (injected == null && recordedSpeechFrames == 0) {
+                AppLog.w(
+                    TAG,
+                    "ASR 幻觉轮拦截: VAD 语音帧=0（全程无人声）却识别出 [$text]（静默幻觉，不进对话链，续听）",
+                )
+                setState(PetState.IDLE)
+                if (!ephemeral) {
+                    AppRouter.publish(RouterEvent.SessionEnded(null))
+                }
+                return
+            }
+
+            // DEF-13b（2026-10-27 用户硬约束「确保不要把他自己说的输入到 LLM」）：
+            // 自我回声环拦截——桌宠自己的 TTS 播放声经扬声器外放被麦克风录进
+            // 下窗（SessionEnded→400ms 续听；扬声器余音/房间混响时限），VAD 触帧
+            // 是真实声音（静音拦拦不住）、ASR 对清晰 Kokoro 声识别率极高——识别
+            // 结果≈它自己的台词 → 被当用户轮喂 LLM → 它回自己的话 → 无穷。
+            // 判据：识别文本与 prompt 记忆里最后一轮 assistant 台词的最长公共
+            // 子串 ≥6 字符 → 判回声，丢弃，续听。（含 TTS 半句尾段被录的变体。
+            // 幻觉轮拦不到这里的「真声触帧」类——本判据是内容级补充。）
+            if (injected == null && !ephemeral) {
+                val lastAssistant = history.toList().lastOrNull { it.role == Turn.Role.ASSISTANT }?.text?.trim()
+                if (lastAssistant != null && lastAssistant.length >= 6 && text.length >= 6) {
+                    val lcs = echoLcs(lastAssistant, text)
+                    if (lcs >= 6) {
+                        AppLog.w(
+                            TAG,
+                            "回声轮拦截: 识别 [$text] 与上轮台词最长公共子串=$lcs 字（机自声回环，不进对话链，续听）",
+                        )
+                        setState(PetState.IDLE)
+                        if (!ephemeral) {
+                            AppRouter.publish(RouterEvent.SessionEnded(null))
+                        }
+                        return
+                    }
+                }
+            }
+
             // 阶段 3：LLM 流式生成 + 句级 TTS 流水线
             setState(PetState.THINKING)
             val sentences = Channel<String>(Channel.BUFFERED)
@@ -1082,5 +1133,27 @@ class ConversationEngine(
 
     companion object {
         private const val TAG = "ConvEngine"
+
+        /**
+         * DEF-13b 判据件：两段文本的最长公共子串长度（OG 动态规划，
+         * 短句语料 O(m·n) 在 30×百级别为 O(10⁴)，引擎线程零压力）。
+         * 用于「识别文本 ↔ 上轮 assistant 台词」的重合度量——
+         * 机自声回环（TTS 播放被 mic 录进下窗）的内容级拦截依据。
+         */
+        private fun echoLcs(a: String, b: String): Int {
+            if (a.isEmpty() || b.isEmpty()) return 0
+            var best = 0
+            var prev = IntArray(b.length + 1)
+            val cur = IntArray(b.length + 1)
+            for (i in 1..a.length) {
+                for (j in 1..b.length) {
+                    cur[j] = if (a[i - 1] == b[j - 1]) prev[j - 1] + 1 else 0
+                    if (cur[j] > best) best = cur[j]
+                }
+                System.arraycopy(cur, 0, prev, 0, cur.size)
+                java.util.Arrays.fill(cur, 0)
+            }
+            return best
+        }
     }
 }
