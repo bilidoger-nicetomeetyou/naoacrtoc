@@ -177,35 +177,29 @@ class VoicePlayer {
      *
      * @param context 任意 Context（用 applicationContext 避免泄漏）
      */
+    /**
+     * DEF-9（2026-10-26 判定）长期 no-op：本机焦点请求触发 ROM 焦点鸭化反应。
+     *
+     * 实验链（带焦点版每个证据）：
+     *  1. 每次「请求焦点 → 起播」后 ~0.9-1.4s，系统派发 LOSS_TRANSIENT(-3)
+     *     （仅我们自己在 req/abandon，无其他竞争者——查 MediaFocusControl 全账）；
+     *  2. 主混音器音量层被灌 ~-35dB 鸭化（13.6s 20s 用户音实测 HAL 功率：
+     *     首 0.9s -12dB → 忽变 -47dB 恒位；满幅 440Hz 纯音同时间窗量变）；
+     *  3. 部分 fresh DIRECT（16k/24k）输出 patch 落 DEVICE_NONE = 数据写入空气
+     *     （afX.txt 多线程 device 列对照：设备 NONE 全部为焦点版轨，可听轨全
+     *      SPEAKER 0x2）；playbackHead=帧全量消费但耳机听 giao 无声。
+     *  同一版禁焦点后：A 哔 1.7s/16k ✓、B 哔 2s/24k ✓、petsay 会话回复 ✓、
+     *  用户真声追问 ✓（21:54-21:58 五关耳测，零鸭化零盲管）。
+     *
+     * 成本对照：其他媒体焦点优先让位 vs 每句被鸭成静音——桌宠生命周期内
+     * 「零丢音」为第一约束（冻结面 F-02 精神）。将来若多源语音冲突可见，
+     * 换行恢复路径：USAGE_ASSISTANT 属性（助手类位面免鸭管辖）优先试。
+     */
     fun requestFocus(context: Context) {
-        val am = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
-            ?: return
-        try {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                val req = android.media.AudioFocusRequest.Builder(
-                    android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK,
-                )
-                    .setAudioAttributes(
-                        android.media.AudioAttributes.Builder()
-                            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build(),
-                    )
-                    .setOnAudioFocusChangeListener { }
-                    .build()
-                focusRequest = req
-                am.requestAudioFocus(req)
-            } else {
-                @Suppress("DEPRECATION")
-                am.requestAudioFocus(
-                    null, android.media.AudioManager.STREAM_MUSIC,
-                    android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK,
-                )
-            }
-        } catch (e: Throwable) {
-            com.naoacrtoc.core.util.AppLog.w("VoicePlayer", "请求音频焦点失败: ${e.message}")
-        }
+        // 长期 no-op（判据留证如上；releaseFocus 同态无效化，调用面不翻）
     }
+
+
 
     fun releaseFocus(context: Context) {
         runCatching {
@@ -248,6 +242,8 @@ class VoicePlayer {
         t.play()
         track = t
         playing.set(true)
+        // DEF-9 播放头探针（判据面留证基线）：总帧数在此，stop 面 head 与之对照
+        com.naoacrtoc.core.util.AppLog.i(TAG, "play: frames=${pcm.size} sr=$sampleRate")
     }
 
     /**
@@ -303,8 +299,17 @@ class VoicePlayer {
         playing.set(false)
         started.set(false)
         runCatching {
-            track?.stop()
-            track?.release()
+            track?.let { t ->
+                // DEF-9 播放头探针（判据面，release 前必须读——release 后失效）：
+                //   head≈0      → 帧从未被混音器消费（轨道未进活跃列表，静默死亡；
+                //                  同族=beginStream 注释里的 BUFFER TIMEOUT 现象）
+                //   head≈总帧数 → 帧已全部吃进 AudioFlinger（数据到过 sink，
+                //                  无声音因在输出路由/音量面之后，另查方向）
+                val head = runCatching { t.playbackHeadPosition }.getOrDefault(-1)
+                com.naoacrtoc.core.util.AppLog.i(TAG, "stop: playbackHead=$head state=${t.state}")
+                t.stop()
+                t.release()
+            }
         }
         track = null
     }
