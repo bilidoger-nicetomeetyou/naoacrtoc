@@ -28,3 +28,6 @@ logs/
 
 # 模型随 APK 分发（ADR-013）：仅产物，不入库（体积 737MB）
 app/src/main/assets/install/
+
+# 模型目录本身（内容由 tools/fetch-models.sh 下载）
+models/

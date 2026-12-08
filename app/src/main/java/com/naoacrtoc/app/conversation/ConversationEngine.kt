@@ -1220,30 +1220,49 @@ class ConversationEngine(
     /**
      * 音色试听（DEF-21）：用**现役已装载**的 TTS 引擎合成一句并播放。
      *
-     * 边界：纯试听面——不写 chatLog、不发 `TtsSpoken`、不改会话状态、不进对话链；
-     * 复用会话 player（会先 stop 掉正在播的声音，语义=试听打断旧音）。
+     * 并发边界（必须，非优化）：sherpa TTS 单引擎不可并发合成——连续对话开启
+     * 时引擎几乎一直有在途会话（20s 录音窗），若试听直接 `synthesize`，会与
+     * 会话的句级 TTS 抢同一份 native 引擎（= 既有 ASR 并发 SIGSEGV 同型风险）。
+     * 故试听**先静默打断在途会话**（不发布 SessionEnded——否则 1.5s 后续听
+     * 会把外放的试听声录进 ASR），持 [sessionMutex] 合成+播放，结束后再把
+     * 相位**接回去**（连续对话=视为一轮收束，触发 1.5s 后续听）。
+     *
+     * 边界：纯试听面——不写 chatLog、不发 `TtsSpoken`、不进对话链。
      * 返回 false 表示未就绪/合成空音频（调用方给提示，不静默）。
      */
     suspend fun previewVoice(sid: Int, text: String): Boolean = withContext(Dispatchers.IO) {
         val engine = tts ?: return@withContext false
-        val pcm = try {
-            engine.synthesize(text, sid.toString())
-        } catch (e: Throwable) {
-            AppLog.w(TAG, "试听合成失败 sid=$sid: ${e.message}")
-            return@withContext false
+        val continuous = RouteTable.continuousDialog
+        interruptQuietly()
+        try {
+            sessionMutex.withLock {
+                val pcm = try {
+                    engine.synthesize(text, sid.toString())
+                } catch (e: Throwable) {
+                    AppLog.w(TAG, "试听合成失败 sid=$sid: ${e.message}")
+                    return@withLock false
+                }
+                if (pcm.isEmpty()) {
+                    AppLog.w(TAG, "试听合成空音频 sid=$sid")
+                    return@withLock false
+                }
+                val sr = sampleRateOf(engine)
+                AppLog.i(TAG, "[VoicePreview] sid=$sid ${pcm.size} 采样 @${sr}Hz [$text]")
+                player.requestFocus(context)
+                player.play(pcm, sr)
+                delay(pcm.size * 1000L / sr + 250L)
+                player.stop()
+                player.releaseFocus(context)
+                setState(PetState.IDLE)
+                true
+            }
+        } finally {
+            // 试听结束=一轮收束：连续模式把监听相位接回（关=零副作用）
+            if (continuous) {
+                AppRouter.publish(RouterEvent.SessionEnded(AppEngines.lastDialogLanguage))
+                AppLog.i(TAG, "[VoicePreview] 试听结束 → 连续对话归还监听相位")
+            }
         }
-        if (pcm.isEmpty()) {
-            AppLog.w(TAG, "试听合成空音频 sid=$sid")
-            return@withContext false
-        }
-        val sr = sampleRateOf(engine)
-        AppLog.i(TAG, "[VoicePreview] sid=$sid ${pcm.size} 采样 @${sr}Hz [$text]")
-        player.requestFocus(context)
-        player.play(pcm, sr)
-        delay(pcm.size * 1000L / sr + 250L)
-        player.stop()
-        player.releaseFocus(context)
-        true
     }
 
     private fun sampleRateOf(engine: TtsEngine): Int = engine.nativeSampleRate
@@ -1256,16 +1275,26 @@ class ConversationEngine(
      */
     fun abort(fromRelease: Boolean = false) {
         val wasBusy = _state.value != PetState.IDLE
+        interruptQuietly()
+        if (!fromRelease && wasBusy) {
+            // F-16 连续对话循环：用户插话=想说话 → 打断后同样视为一轮收束
+            AppRouter.publish(RouterEvent.SessionEnded(AppEngines.lastDialogLanguage))
+        }
+    }
+
+    /**
+     * 静默打断：停生成/停播/取消会话/停采集 + 回 IDLE，**不发布** SessionEnded。
+     *
+     * 调用面：abort（由调用方决定是否发布收束）、release（teardown）、
+     * previewVoice（试听优先，相位由试听结束统一归还）。
+     */
+    private fun interruptQuietly() {
         llm?.abort()
         player.stop()
         sessionJob?.cancel()
         // 立刻停采集，不能等协程取消生效（协程可能卡在 read 里）
         mic.stop()
         setState(PetState.IDLE)
-        if (!fromRelease && wasBusy) {
-            // F-16 连续对话循环：用户插话=想说话 → 打断后同样视为一轮收束
-            AppRouter.publish(RouterEvent.SessionEnded(AppEngines.lastDialogLanguage))
-        }
     }
 
     fun release() {
