@@ -13,6 +13,8 @@ import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
 import android.view.View
@@ -51,11 +53,16 @@ class PetService : LifecycleService() {
 
     private var windowManager: WindowManager? = null
     private var petView: View? = null
+    /** addView 时刻（uptime）：区分“刚添加、等待 attach”与“真的被系统摘掉”（W6f） */
+    private var petViewAddedAt = 0L
     private var petRender: PetRender? = null
     private var bubbleView: View? = null
 
     /** 是否已前台化。防止重复 startForeground 抛异常（ADR 见 onStartCommand） */
     private var isForeground = false
+
+    /** 当前前台服务类型（W6g）：microphone / specialUse / 0（旧系统） */
+    private var foregroundType = 0
 
     /**
      * DEF-22：连续对话循环是否已武装（冷启动接续只做一次）。
@@ -179,7 +186,14 @@ class PetService : LifecycleService() {
                     }
                 }
             }
-            registerReceiver(debugReplayReceiver, IntentFilter(ACTION_DEBUG_REPLAY))
+            val replayFilter = IntentFilter(ACTION_DEBUG_REPLAY)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                // Android 14+ 要求动态注册广播显式声明导出性；此通道供
+                // `adb shell am broadcast` 调试使用，必须保持 exported。
+                registerReceiver(debugReplayReceiver, replayFilter, Context.RECEIVER_EXPORTED)
+            } else {
+                registerReceiver(debugReplayReceiver, replayFilter)
+            }
         }
     }
 
@@ -281,16 +295,35 @@ class PetService : LifecycleService() {
             removePetWindow()
         } else {
             Log.i(TAG, "主界面退后台 → 恢复宠物浮层")
-            runCatching { ensurePetWindow() }
+            if (!ensurePetWindow()) {
+                // W6g：权限被撤销时不能留下“无窗口但仍前台”的僵尸服务。
+                Log.w(TAG, "悬浮窗恢复失败（权限被撤销？），停止服务")
+                isRunning.value = false
+                stopSelf()
+            }
         }
     }
 
     private fun ensurePetWindow(): Boolean {
         val wm = windowManager ?: return false
 
+        // W6g：权限被撤销时 addView 在某些系统版本上仍可能成功
+        // （API 37 模拟器实测 appops=ignore 时窗口照样加入），
+        // 因此必须先显式检查，避免留下“看不见但占着悬浮窗”的僵尸服务。
+        if (!Settings.canDrawOverlays(this)) {
+            Log.w(TAG, "缺少悬浮窗权限，移除已有窗口")
+            removePetWindow()
+            return false
+        }
+
         // 已挂着就直接返回，避免重复 addView
         petView?.let { existing ->
             if (existing.isAttachedToWindow) return true
+            // addView 后到首次 traversal 之间 isAttachedToWindow 仍是 false。
+            // 1s 内视为“挂载中”，不要拆建：旧实现此时会 remove+add，而
+            // removePetWindow 又因未 attach 跳过 removeView，只清引用 →
+            // 旧窗随后照常挂上，实测同一位置出现两个 APPLICATION_OVERLAY（W6f）。
+            if (SystemClock.uptimeMillis() - petViewAddedAt < 1000L) return true
             // 没挂上（进程复用/窗口被系统回收）→ 丢掉引用重新建
             removePetWindow()
         }
@@ -299,6 +332,7 @@ class PetService : LifecycleService() {
         return try {
             wm.addView(view, PetWindowParams.pet(this))
             petView = view
+            petViewAddedAt = SystemClock.uptimeMillis()
             windowsCreated++
             // DEF-22（用户实报「连续对话开启 桌宠应该在监听，现在显示待机中」）：
             // 新窗口的初始文案是 `create()` 里的 pet_idle 默认值，而
@@ -384,6 +418,10 @@ class PetService : LifecycleService() {
             }
             return
         }
+
+        // W6g：权限恢复后把前台服务类型从 specialUse 升级回 microphone；
+        // 否则进程虽在后台常驻，录音仍会被系统按 FGS 类型拒绝。
+        startForegroundCompat()
 
         // 点击语义：**推一下说话**（push-to-talk）
         //   IDLE   → 开始一轮完整对话（录音 → 识别 → 回答 → 朗读）
@@ -485,9 +523,12 @@ class PetService : LifecycleService() {
     private fun removePetWindow() {
         val wm = windowManager ?: return
         petView?.let { v ->
-            runCatching {
-                if (v.isAttachedToWindow) wm.removeView(v)
-            }.onFailure { Log.w(TAG, "移除悬浮窗失败: ${it.message}") }
+            // 无条件尝试移除（W6f）：刚 addView、尚未 attach 的视图
+            // isAttachedToWindow=false，旧实现据此跳过 removeView，只清引用，
+            // 视图随后仍会被挂上 → 叠窗。removeView 对未挂载视图会抛
+            // IllegalArgumentException，runCatching 吞掉即可。
+            runCatching { wm.removeView(v) }
+                .onFailure { Log.w(TAG, "移除悬浮窗失败: ${it.message}") }
         }
         petView = null
     }
@@ -500,25 +541,33 @@ class PetService : LifecycleService() {
      * 宁可没有常驻通知，也不能让系统进入重启风暴。
      */
     private fun startForegroundCompat() {
-        if (isForeground) return
-        try {
-            val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val desiredType = when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
+                if (hasMicPermission()) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                } else {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                }
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && hasMicPermission() ->
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            } else {
-                0
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(NOTIF_ID, buildNotification(), type)
+            else -> 0
+        }
+        if (isForeground && foregroundType == desiredType) return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && desiredType != 0) {
+                startForeground(NOTIF_ID, buildNotification(), desiredType)
             } else {
                 startForeground(NOTIF_ID, buildNotification())
             }
             isForeground = true
-            Log.i(TAG, "已前台化")
+            foregroundType = desiredType
+            Log.i(TAG, "已前台化（type=$desiredType）")
         } catch (e: Throwable) {
             // 常见于：API 31+ 后台启动前台服务被拒（ForegroundServiceStartNotAllowedException）、
             // 或已前台化后重复调用。降级继续，不崩溃。
             Log.e(TAG, "前台化失败，降级为普通服务：${e::class.java.simpleName}: ${e.message}", e)
             isForeground = false
+            foregroundType = 0
         }
     }
 

@@ -2,9 +2,11 @@ package com.naoacrtoc.app.speech
 
 import android.content.Context
 import android.util.Log
+import com.naoacrtoc.app.BuildConfig
 import com.naoacrtoc.core.util.AppLog
 import java.io.File
 import java.io.IOException
+import java.util.Properties
 
 /**
  * 模型安装器：从 APK assets 解压到 filesDir/models/（ADR-013）。
@@ -39,6 +41,9 @@ object ModelInstaller {
      */
     const val LLM_GGUF = "Qwen3-0.6B-Q4_K_M.gguf"
 
+    /** W7：可选下载 LLM 的精确字节数（hf-mirror unsloth Q4_K_M，已与本地哈希核对） */
+    const val LLM_BYTES = 396_705_472L
+
     /** prompt 模板风格（qwen：ChatML + /no_think 软开关，Qwen3 家族生效） */
     const val PROMPT_STYLE = "qwen"
 
@@ -63,25 +68,29 @@ object ModelInstaller {
 
 
     /**
+     * 当前构建的模型集："full" 或 "lite"（由 app/build.gradle.kts 的 product flavor 注入）。
+     * W6 起设置页/首启 UI 也用它显示当前模式。
+     */
+    val MODEL_SET: String = BuildConfig.MODEL_SET
+
+    /**
      * assets 内的模型清单（相对 ASSET_DIR）。
      *
      * **ADR-019（用户直授 2026-10-23）**：TTS 单档化——VITS aishell3 打包退役
      * （内核原档归档 models/tts/ 引擎类保留=案册资产判据数据驱动失格），
      * Kokoro flat 单文件自 OPTIONAL 升 REQUIRED（TTS 缺失=首启显式失败，无回落）。
      *
-     * REQUIRED = 必需（缺失 → installIfNeeded=false）。
-     * 形制对照——
-     *   transducer（multi ASR）：encoder/decoder/joiner 三件套
-     *   kokoro（multi TTS）：model.int8 + voices + tokens + lexicon×3 + fst×3
-     *   （bbpe.model 仅训练期用，不参与运行时，不入清单）
+     * **Lite（2026-12-09）**：Lite 不检查 LLM；ASR/TTS 清单与 Full 完全一致。
+     * 缺失任一必需项 → installIfNeeded=false。
      */
-    private val REQUIRED = listOf(
+    private val REQUIRED_ASR = listOf(
         // ASR（DEF-20：SenseVoice-Small int8 **唯一**档——用户裁决「每个功能模块只安装一个」；
         // 旧 asr/multi zipformer 双语档退役，打包面移除，代码保留检测分支作回滚面）
         "asr/sensevoice/model.int8.onnx",
         "asr/sensevoice/tokens.txt",
-        // LLM（Qwen3-0.6B-Q4_K_M：约 397MB；包内只此一个 LLM）
-        "llm/" + LLM_GGUF,
+    )
+
+    private val REQUIRED_TTS = listOf(
         // TTS（Kokoro 中英混合 v1_1——ADR-019 后唯一 TTS；flat 单文件部分）
         "tts/kokoro-multi-lang-v1_1/model.int8.onnx",
         "tts/kokoro-multi-lang-v1_1/voices.bin",
@@ -93,6 +102,11 @@ object ModelInstaller {
         "tts/kokoro-multi-lang-v1_1/number-zh.fst",
         "tts/kokoro-multi-lang-v1_1/phone-zh.fst",
     )
+
+    private val REQUIRED_FULL = REQUIRED_ASR + "llm/" + LLM_GGUF + REQUIRED_TTS
+    private val REQUIRED_LITE = REQUIRED_ASR + REQUIRED_TTS
+    private val REQUIRED: List<String> =
+        if (MODEL_SET == "lite") REQUIRED_LITE else REQUIRED_FULL
 
     /**
      * 目录级资产（D-ROUTE-01）。
@@ -112,6 +126,86 @@ object ModelInstaller {
     fun internalRoot(ctx: Context): File = File(ctx.filesDir, "models")
 
     /**
+     * W7：Lite 是否已有可用的下载版 LLM。
+     *
+     * 只认内部 `llm/Qwen3-0.6B-Q4_K_M.gguf` 且长度精确匹配；下载器校验
+     * SHA-256 后才落位，因此长度命中即可认为完整。Lite 构建本身不检查
+     * LLM（[REQUIRED_LITE]），这个函数只用于运行时“规则回复 / LLM”切换。
+     */
+    fun hasLlm(ctx: Context): Boolean {
+        val f = File(internalRoot(ctx), "llm/$LLM_GGUF")
+        return f.isFile && f.length() == LLM_BYTES
+    }
+
+    /**
+     * 安装清单（W6e）。记录本次成功安装的模型集与每个必需文件的**精确字节数**。
+     *
+     * 为什么需要清单：旧判据只看「文件存在且非空」。解压被进程中断时
+     * （实测 ASR 只剩 23MB / 正常 241MB）文件仍然存在，下次启动直接跳过，
+     * 引擎加载截断的 ONNX 才在 native 层 `Protobuf parsing failed` 崩溃。
+     * 清单存在时逐文件比对字节数，不一致即重新解压；清单缺失（旧版本升级）
+     * 时按“未知”处理并重装一次，杜绝历史残留。
+     */
+    private const val MANIFEST = ".install-manifest"
+
+    private fun manifestFile(dir: File) = File(dir, MANIFEST)
+
+    /**
+     * 生产来源标记（W6e）：探测到 `assets/install` 非空时写入。
+     * 存在即表示「内部目录由 APK 解压负责」，[ModelPaths.root] 不再回落到
+     * 外部残留目录（即使本次解压尚未完成）。
+     */
+    private const val AUTHORITATIVE = ".install-authoritative"
+
+    fun isInstallAuthoritative(ctx: Context): Boolean =
+        File(internalRoot(ctx), AUTHORITATIVE).isFile
+
+    /** 读取清单；不存在、模型集不符或字段残缺时返回 null（=不可信） */
+    private fun readManifest(dir: File): Map<String, Long>? {
+        val f = manifestFile(dir)
+        if (!f.isFile) return null
+        return try {
+            val p = Properties()
+            f.inputStream().use { p.load(it) }
+            if (p.getProperty("modelSet") != MODEL_SET) return null
+            REQUIRED.associateWith { rel ->
+                p.getProperty("size.$rel")?.toLongOrNull() ?: return null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /** 原子写清单：先写 `.part` 再改名，进程中断不会留下半份清单 */
+    private fun writeManifest(dir: File, sizes: Map<String, Long>) {
+        val p = Properties()
+        p.setProperty("modelSet", MODEL_SET)
+        sizes.forEach { (rel, size) -> p.setProperty("size.$rel", size.toString()) }
+        val tmp = File(dir, "$MANIFEST.part")
+        try {
+            tmp.outputStream().use { p.store(it, "naoacrtoc model install manifest") }
+            if (!tmp.renameTo(manifestFile(dir))) {
+                manifestFile(dir).delete()
+                if (!tmp.renameTo(manifestFile(dir))) throw IOException("清单改名失败")
+            }
+        } catch (e: IOException) {
+            tmp.delete()
+            AppLog.w(TAG, "写安装清单失败: ${e.message}")
+        }
+    }
+
+    /**
+     * 目录是否为**可信完整**安装（W6e）：清单存在、模型集一致、每个必需文件
+     * 的字节数都与安装时一致。供 [ModelPaths.root] 判定内部模型是否可直接使用。
+     */
+    fun isComplete(dir: File): Boolean {
+        val sizes = readManifest(dir) ?: return false
+        return sizes.all { (rel, size) ->
+            size > 0 && File(dir, rel).let { it.isFile && it.length() == size }
+        }
+    }
+
+    /**
      * 首次启动时安装模型。
      *
      * @return true 表示所需模型齐备（无论是本次装的还是之前装的）
@@ -124,6 +218,7 @@ object ModelInstaller {
     }
 
     private fun install(ctx: Context): Boolean {
+        AppLog.i(TAG, "模型集=$MODEL_SET，必需资产 ${REQUIRED.size} 项")
         val assets = ctx.assets
         val root = internalRoot(ctx)
         if (!root.isDirectory && !root.mkdirs()) {
@@ -144,25 +239,43 @@ object ModelInstaller {
             return REQUIRED.none { !File(root, it).isFile }
         }
 
+        // 打包了资产 → 内部目录是唯一权威来源（W6e，见 AUTHORITATIVE）
+        runCatching { File(root, AUTHORITATIVE).writeText(MODEL_SET) }
+
         var installed = 0
         var skipped = 0
+        // W6e：清单缺失（旧版本升级/上次安装未完成）时不能信任现有文件，
+        // 因为「存在且非空」无法区分完整 241MB 与截断 23MB。此时全量重装一次。
+        val previous = readManifest(root)
         // ADR-019：OPTIONAL 清单已清空（Kokoro 升 REQUIRED，VITS 随档退役）；
         // all=REQUIRED 结构保留（install 循环通用面）
         val all = REQUIRED
         for (rel in all) {
             val assetPath = "$ASSET_DIR/$rel"
             val out = File(root, rel)
-            // 已存在且非空则跳过（幂等）
-            if (out.isFile && out.length() > 0) { skipped++; continue }
+            // 仅当清单记录了该文件的精确大小且当前字节数一致才跳过（幂等 + 完整性）
+            val expected = previous?.get(rel)
+            if (expected != null && out.isFile && out.length() == expected) {
+                skipped++
+                continue
+            }
 
             out.parentFile?.mkdirs()
+            // 先写 .part 再改名：进程被杀时最终文件不会出现半截内容
+            val tmp = File(out.parentFile, "${out.name}.part")
+            tmp.delete()
             try {
                 assets.open(assetPath).use { input ->
-                    out.outputStream().use { o -> input.copyTo(o, 256 * 1024) }
+                    tmp.outputStream().use { o -> input.copyTo(o, 256 * 1024) }
+                }
+                if (!tmp.renameTo(out)) {
+                    out.delete()
+                    if (!tmp.renameTo(out)) throw IOException("改名失败")
                 }
                 installed++
                 AppLog.i(TAG, "已解压 $rel (${out.length() / 1048576}MB)")
             } catch (e: IOException) {
+                tmp.delete()
                 AppLog.w(TAG, "跳过缺失资产 $rel: ${e.message}")
             }
         }
@@ -178,6 +291,10 @@ object ModelInstaller {
         }
         AppLog.i(TAG, "模型安装完成：新增 $installed，目录资产新增 $dirInstalled，跳过 $skipped，缺失 ${missing.size}")
         if (missing.isNotEmpty()) AppLog.w(TAG, "仍缺失: $missing")
+        // 只有全部必需文件到位才写清单（失败不写，下次仍按不可信处理并重装）
+        if (missing.isEmpty()) {
+            writeManifest(root, REQUIRED.associateWith { File(root, it).length() })
+        }
         return missing.isEmpty()
     }
 
@@ -206,12 +323,19 @@ object ModelInstaller {
                 n += installAssetDir(assets, rel, out)
             } else {
                 if (out.isFile && out.length() > 0L) continue   // 幂等
+                val tmp = File(outDir, "$name.part")
+                tmp.delete()
                 try {
                     assets.open(rel).use { input ->
-                        out.outputStream().use { o -> input.copyTo(o, 256 * 1024) }
+                        tmp.outputStream().use { o -> input.copyTo(o, 256 * 1024) }
+                    }
+                    if (!tmp.renameTo(out)) {
+                        out.delete()
+                        if (!tmp.renameTo(out)) throw IOException("改名失败")
                     }
                     n++
                 } catch (e: IOException) {
+                    tmp.delete()
                     AppLog.w(TAG, "目录资产解压失败 $rel: ${e.message}")
                 }
             }
@@ -219,7 +343,13 @@ object ModelInstaller {
         return n
     }
 
-    /** 检查必需模型是否齐备（不改动任何文件） */
-    fun verify(ctx: Context): List<String> =
-        REQUIRED.filterNot { File(internalRoot(ctx), it).isFile }
+    /** 检查必需模型是否齐备且字节数与安装清单一致（W6e；不改动任何文件） */
+    fun verify(ctx: Context): List<String> {
+        val root = internalRoot(ctx)
+        val sizes = readManifest(root)
+        return REQUIRED.filter { rel ->
+            val f = File(root, rel)
+            !f.isFile || f.length() <= 0 || (sizes != null && sizes[rel] != f.length())
+        }
+    }
 }

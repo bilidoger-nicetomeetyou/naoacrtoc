@@ -2,7 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- F-03 冻结权限集合：5 项 + READ_EXTERNAL_STORAGE（ADR-015 修订，共 6 项固定） -->
+    <!-- F-03 权限集合：原 6 项固定；W6g 增加 FOREGROUND_SERVICE_SPECIAL_USE（第 7 项）；
+         W7 增加 INTERNET（第 8 项，仅用于用户主动下载模型）。 -->
     <!-- 悬浮窗（ADR-001） -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
@@ -12,9 +13,14 @@
     <!-- 常驻前台服务 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- W6g：麦克风被拒时以 specialUse 维持桌宠常驻，授权后升级回 microphone -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <!-- Android 13+ 前台服务通知 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- W7：INTERNET 仅在 Lite 包申请（app/src/lite/AndroidManifest.xml），
+         用于用户主动下载可选大模型；Full 包保持零网络权限。 -->
 
     <!-- 第六项（ADR-015 修订 F-03）：Download/Models 自选模型直路径读取；
          maxSdk 32 仅覆盖 legacy 直路径，API 33+ 不请求 -->
@@ -50,7 +56,12 @@
         <service
             android:name=".pet.PetService"
             android:exported="false"
-            android:foregroundServiceType="microphone" />
+            android:foregroundServiceType="microphone|specialUse">
+            <!-- W6g：无麦克风权限时的 specialUse 说明（Android 14+ 必填） -->
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="desktop_pet_overlay" />
+        </service>
 
     </application>
 

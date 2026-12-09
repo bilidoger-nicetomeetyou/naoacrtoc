@@ -134,6 +134,9 @@ class ConversationEngine(
     private var ttsEntry: SpeechRouter.TtsEntry? = null
     private var rawTts: com.k2fsa.sherpa.onnx.OfflineTts? = null
     private var llm: LlamaLlmPort? = null
+
+    /** 当前是否走“无 LLM”规则回复；Lite 构建下载了完整 LLM 后自动转 Full 分支。 */
+    val isLite: Boolean = ModelInstaller.MODEL_SET == "lite" && !ModelInstaller.hasLlm(context)
     /**
      * prompt 构造器：风格/noThink 按**当前生效模型**在 init 时重建（见 refreshPrompt）——
      * 这是因为用户可在设置页把主模型换成 gemma/Qwen3 任意一族（任意自选 GGUF）。
@@ -245,18 +248,25 @@ class ConversationEngine(
             // 注意：这里**不**调 warmUp —— 由调用方在 init 返回后串行调一次。
             // 若 init 内部已预热、外部又并发预热，两个 prefill 争用同一
             // llama context，实测报 llama_decode failed (ret=-1) 且损坏 KV cache。
-            refreshPrompt()
-            // SAF 自选（uri: 形式，ADR-015 零授权）走 /proc/self/fd 直通：
-            // pfd 必须活到 ensureLoaded 完成（fd 关早 /proc/self/fd/N 即失效）。
-            val sel = Prefs.openSelectedModel(context)
-            llm = LlamaLlmPort(
-                llmDir,
-                nCtx = Prefs.nCtx(context),
-                nThreads = Prefs.nThreads(context),
-                ggufOverride = sel.first,
-                nameHint = Prefs.modelSourceName(context),
-            ).also { it.ensureLoaded() }
-            sel.second?.invoke()
+            if (isLite) {
+                AppLog.i(TAG, "Lite 模型集：跳过 LLM 装配（ASR + TTS 就绪）")
+            } else {
+                if (ModelInstaller.MODEL_SET == "lite") {
+                    AppLog.i(TAG, "Lite：检测到已下载 LLM，按 Full 分支装配")
+                }
+                refreshPrompt()
+                // SAF 自选（uri: 形式，ADR-015 零授权）走 /proc/self/fd 直通：
+                // pfd 必须活到 ensureLoaded 完成（fd 关早 /proc/self/fd/N 即失效）。
+                val sel = Prefs.openSelectedModel(context)
+                llm = LlamaLlmPort(
+                    llmDir,
+                    nCtx = Prefs.nCtx(context),
+                    nThreads = Prefs.nThreads(context),
+                    ggufOverride = sel.first,
+                    nameHint = Prefs.modelSourceName(context),
+                ).also { it.ensureLoaded() }
+                sel.second?.invoke()
+            }
 
             // F-16 设置态分发（RouteTable=唯一拓扑事实源）：装配期恢复持久开关
             // ——任何 SessionEnded 只会在引擎就绪后发布，恢复必先于消费读（时序闭环）
@@ -273,6 +283,10 @@ class ConversationEngine(
 
     /** 预热 LLM 的 KV 前缀缓存（ADR-012 / F-13-3），供 Service 后台调用 */
     suspend fun warmUp() = withContext(Dispatchers.IO) {
+        if (isLite) {
+            AppLog.i(TAG, "Lite：无 LLM，跳过预热")
+            return@withContext
+        }
         // 必须持有同一把锁：llama.cpp 绑定单一 context，
         // 预热与对话并发调用 prefill 会让 llama_batch_allocr::init 拿到
         // 半初始化状态 → SIGSEGV（fault addr 0x0）。
@@ -498,7 +512,11 @@ class ConversationEngine(
     ) {
         val asrEngine = asr ?: run { setState(PetState.ERROR); return }
         val ttsEngine = tts ?: run { setState(PetState.ERROR); return }
-        val llmPort = llm ?: run { setState(PetState.ERROR); return }
+        val llmPort = llm
+        if (!isLite && llmPort == null) {
+            setState(PetState.ERROR)
+            return
+        }
         // 会话级事件出口：探针会话换 sink；生产回调（含 AppEngines 状态桥/落盘链）抑制
         sessionSink = sink
         val sinkNow: SessionSink? = sink
@@ -950,9 +968,16 @@ class ConversationEngine(
                     }
                     return
                 }
-                val answer = llmPort.chat(text, hist, p).collect { token ->
+                val consume: suspend (String) -> Unit = { token ->
                     llmText.append(token)
                     splitter.push(token)?.let { sentences.trySend(it) }
+                }
+                val answer = if (isLite) {
+                    val reply = LiteReplies.reply(text, turnLang)
+                    consume(reply)
+                    reply
+                } else {
+                    requireNotNull(llmPort).chat(text, hist, p).collect { consume(it) }
                 }
                 splitter.finish()?.let { sentences.trySend(it) }
 

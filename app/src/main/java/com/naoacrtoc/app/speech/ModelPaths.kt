@@ -1,6 +1,7 @@
 package com.naoacrtoc.app.speech
 
 import android.content.Context
+import com.naoacrtoc.app.BuildConfig
 import java.io.File
 
 /**
@@ -13,26 +14,37 @@ import java.io.File
  * 应用专属外部目录根：无需任何运行时权限；必须用 getExternalFilesDir 拿，
  * 硬编码 /sdcard 路径在应用视角会被 FUSE 重定向而不可见（实测踩过）。
  *
- * 顺序：外部私有目录 → 内部 filesDir。
- *  - 外部目录开发期由 `adb push` 投放，方便热更新
+ * 顺序（W6e 修订）：内部安装完整 → 内部；否则看构建形态。
+ *  - 打包资产的生产构建：内部是唯一来源，安装未完成也不回落外部残留；
+ *  - 未打包资产的开发构建：允许 `adb push` 的外部私有目录兜底（便于调试）。
  *  - 内部目录由 [ModelInstaller] 首次启动时从 assets 解压，
- *    系统**不会**清理它，因此清缓存/清数据不会让应用失效
+ *    系统**不会**清理它，因此清缓存/清数据不会让应用失效。
  *
- * 解析规则：外部目录里若已有对应内容就用外部的（便于调试覆盖），
- * 否则回落到内部目录。两边都没有时返回外部目录，由调用方报缺失。
+ * 历史教训：旧规则「外部有 asr/llm/tts 子目录就优先外部」会被历史残留
+ * 或中断解压的截断文件抢占（实测 ASR 23MB/241MB），导致 native 崩溃。
  */
 object ModelPaths {
 
     fun root(ctx: Context): File {
-        val external = ctx.getExternalFilesDir(null)?.let { File(it, "models") }
         val internal = ModelInstaller.internalRoot(ctx)
-        // 判据必须是「**有模型子目录**」，而不是「目录非空」。
-        // 实测缺陷：外部目录里只放了一个测试用的 inject/xxx.wav，
-        // 目录非空判断就成立 → 解析到外部 → 但外部没有模型 →
-        // 报 ModelMissingException，而内部目录里明明装好了全套模型。
-        if (hasModels(external)) return external!!
-        if (hasModels(internal)) return internal
-        return external ?: internal
+        // W6e：内部安装**完整**（有清单且逐文件大小一致）时无条件优先内部。
+        // 旧实现外部只要有一个 asr/llm/tts 子目录就抢占；历史残留或中断解压
+        //（实测 ASR 被截断成 23MB）会遮蔽内部完整模型，引擎在 native 层
+        // `Protobuf parsing failed` 直接 SIGABRT。
+        if (ModelInstaller.isComplete(internal)) return internal
+
+        val external = ctx.getExternalFilesDir(null)?.let { File(it, "models") }
+        // 打包资产存在（生产）时内部是唯一来源：即使本次尚未装完也不回落到
+        // 外部残留，避免把旧模型当新模型加载。标记由 ModelInstaller 在探测到
+        // assets/install 非空时写入。
+        if (ModelInstaller.isInstallAuthoritative(ctx)) return internal
+
+        // 未打包资产的开发构建：保留 adb push 到外部目录的旧工作流，
+        // 且仅当内部完全没有模型子目录时生效。
+        if (BuildConfig.DEBUG && hasModels(external) && !hasModels(internal)) {
+            return external!!
+        }
+        return internal
     }
 
     /** 该目录是否含可用的模型（至少 asr/ 或 llm/ 子目录） */

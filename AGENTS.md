@@ -102,10 +102,12 @@ Agent 接到任务时：**先读本文件 → 再读自己的角色文件 → �
 bash tools/bootstrap.sh            # SDK 组件 + vendor llama.cpp
 bash tools/fetch-models.sh all     # 模型资产
 
-# 构建（r8 校准：以下为仓库实况存在的任务/脚本）
-./gradlew :app:assembleDebug
-./gradlew :app:assembleRelease
-./gradlew :app:lintVitalRelease
+# 构建（先按目标模型集打包；flavor = full / lite）
+bash tools/package-models.sh --full     # 或 --lite
+bash tools/gradlew.sh :app:assembleFullDebug
+bash tools/gradlew.sh :app:assembleLiteDebug
+bash tools/gradlew.sh :app:assembleFullRelease
+bash tools/gradlew.sh :app:assembleLiteRelease
 ```
 
 **门禁承载（r8 校准，原「`./gradlew gates`」注记：该任务从未注册，已退役表述）**

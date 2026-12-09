@@ -28,6 +28,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
@@ -38,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +55,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.naoacrtoc.app.BuildConfig
 import com.naoacrtoc.app.settings.Prefs
+import com.naoacrtoc.app.speech.ModelDownloads
+import com.naoacrtoc.app.speech.ModelInstaller
 import com.naoacrtoc.core.router.RouteTable
 import java.io.File
 import java.util.Locale
@@ -63,20 +67,26 @@ import kotlinx.coroutines.isActive
 /**
  * 设置页（Compose M3 重写）。
  *
- * 分组（2026-10-26 重排）：权限状态 / 对话 / 模型 / 推理参数 / 语音合成（TTS）/
- * 聊天记录 / 关于；页头「设置」+ 副标（单页单 headline）。
- * 状态行 2s 轮询（悬浮窗/麦克风/当前模型/Download/Models 便捷列表）；
+ * 分组（2026-12-09 修订）：权限状态 / 对话 / 模型 / 推理参数 / 语音合成（TTS）/
+ * 聊天记录 / 关于；Lite 构建隐藏“模型/推理参数”，页头增加无大模型说明。
+ * 页头「设置」+ 副标（单页单 headline）。
+ * 状态行 2s 轮询（悬浮窗/麦克风/当前模型/Download/Models 便捷列表；Lite 不轮询模型）；
  * 参数输入框的值走 rememberSaveable 且**不**被轮询覆写。
  * ADR-015 零授权主线：浏览文件选择模型（SAF DocumentsUI + EXTRA_INITIAL_URI 直达 Download/Models）。
  */
 @Composable
 fun SettingsScreen() {
     val ctx = LocalContext.current
+    val isLite = BuildConfig.MODEL_SET == "lite"
     var overlayOk by remember { mutableStateOf(Settings.canDrawOverlays(ctx)) }
     var micOk by remember { mutableStateOf(false) }
     var modelLabel by remember { mutableStateOf<String?>(null) }
     var models by remember { mutableStateOf<List<File>>(emptyList()) }
     var refreshTick by remember { mutableIntStateOf(0) }
+
+    // W7：Lite 可下载可选大模型；下载任务在应用级单例中，切页不取消。
+    var llmReady by remember { mutableStateOf(ModelInstaller.hasLlm(ctx)) }
+    val downloads by ModelDownloads.state.collectAsState()
 
     // 参数输入框：rememberSaveable（切页不丢）；初值取自 Prefs，只写不轮询覆写
     var speedV by rememberSaveable { mutableStateOf(fmt(Prefs.speed(ctx))) }
@@ -91,8 +101,12 @@ fun SettingsScreen() {
             micOk = ContextCompat.checkSelfPermission(
                 ctx, Manifest.permission.RECORD_AUDIO,
             ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            modelLabel = Prefs.modelSourceName(ctx)
-            models = Prefs.listDownloadModels()
+            if (isLite) {
+                llmReady = ModelInstaller.hasLlm(ctx)
+            } else {
+                modelLabel = Prefs.modelSourceName(ctx)
+                models = Prefs.listDownloadModels()
+            }
             delay(2000)
         }
     }
@@ -127,10 +141,75 @@ fun SettingsScreen() {
         Column(Modifier.padding(horizontal = 4.dp)) {
             Text("设置", style = MaterialTheme.typography.headlineSmall)
             Text(
-                "完全离线 · 参数改动在下次会话生效",
+                if (isLite) {
+                    "离线优先 · 仅下载模型时联网 · 参数改动在下次会话生效"
+                } else {
+                    "完全离线（无网络权限）· 参数改动在下次会话生效"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+
+        if (isLite) {
+            OutlinedCard(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("Lite 版本", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        if (llmReady) {
+                            "已下载 Qwen3-0.6B 大模型：重启应用后启用完整对话。"
+                        } else {
+                            "不含大模型：使用离线语音识别 + 规则回复。可下载 Qwen3-0.6B（约 378 MiB）解锁完整对话。"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    if (!llmReady) {
+                        if (downloads.running) {
+                            val fraction = if (downloads.totalBytes > 0) {
+                                (downloads.downloadedBytes.toFloat() / downloads.totalBytes)
+                                    .coerceIn(0f, 1f)
+                            } else {
+                                0f
+                            }
+                            LinearProgressIndicator(
+                                progress = { fraction },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Text(
+                                "下载中：${mib(downloads.downloadedBytes)} / ${mib(downloads.totalBytes)}" +
+                                    "（${(fraction * 100).toInt()}%）",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        } else {
+                            Button(
+                                onClick = { ModelDownloads.start(ctx) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp),
+                            ) {
+                                Text("下载大模型（约 378 MiB）")
+                            }
+                        }
+                        downloads.error?.let {
+                            Text(
+                                "下载失败：$it（可重试续传）",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        Text(
+                            "下载源 hf-mirror.com；仅点击下载时联网，语音与聊天内容不上传。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
         }
 
         // ── 权限状态 ──
@@ -245,64 +324,66 @@ fun SettingsScreen() {
             }
         }
 
-        // ── 模型 ──
-        SettingGroup("模型") {
-            SettingRow(title = "当前模型", sub = modelLabel ?: "内置随包（Qwen3-0.6B-Q4_K_M）")
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            SettingRow(
-                title = "使用内置随包模型",
-                sub = "恢复内置 Qwen3-0.6B-Q4_K_M（下次会话生效）",
-                onClick = {
-                    Prefs.setSelectedModelPath(ctx, null)
-                    refreshTick++
-                    Toast.makeText(ctx, "已切回内置模型（下次会话生效）", Toast.LENGTH_SHORT).show()
-                },
-            )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            SettingRow(
-                title = "浏览文件选择模型…",
-                sub = "系统文件管理器 · 零授权（任意 .gguf 均可选）",
-                onClick = { pickModel.launch(arrayOf("*/*")) },
-            )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            if (models.isEmpty()) {
+        if (!isLite) {
+            // ── 模型 ──
+            SettingGroup("模型") {
+                SettingRow(title = "当前模型", sub = modelLabel ?: "内置随包（Qwen3-0.6B-Q4_K_M）")
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingRow(
-                    title = "Download/Models 便捷列表",
-                    sub = "空（或无授权）；零授权请用上方「浏览文件选择模型…」",
+                    title = "使用内置随包模型",
+                    sub = "恢复内置 Qwen3-0.6B-Q4_K_M（下次会话生效）",
+                    onClick = {
+                        Prefs.setSelectedModelPath(ctx, null)
+                        refreshTick++
+                        Toast.makeText(ctx, "已切回内置模型（下次会话生效）", Toast.LENGTH_SHORT).show()
+                    },
                 )
-            } else {
-                for (f in models) {
-                    if (f !== models.first()) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                SettingRow(
+                    title = "浏览文件选择模型…",
+                    sub = "系统文件管理器 · 零授权（任意 .gguf 均可选）",
+                    onClick = { pickModel.launch(arrayOf("*/*")) },
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                if (models.isEmpty()) {
                     SettingRow(
-                        title = f.name,
-                        sub = "%.0fMB · 点击选用".format(f.length() / 1048576.0),
-                        onClick = {
-                            Prefs.setSelectedModelPath(ctx, f.absolutePath)
-                            refreshTick++
-                            Toast.makeText(ctx, "已选：${f.name}（下次会话生效）", Toast.LENGTH_SHORT).show()
-                        },
+                        title = "Download/Models 便捷列表",
+                        sub = "空（或无授权）；零授权请用上方「浏览文件选择模型…」",
                     )
+                } else {
+                    for (f in models) {
+                        if (f !== models.first()) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                        SettingRow(
+                            title = f.name,
+                            sub = "%.0fMB · 点击选用".format(f.length() / 1048576.0),
+                            onClick = {
+                                Prefs.setSelectedModelPath(ctx, f.absolutePath)
+                                refreshTick++
+                                Toast.makeText(ctx, "已选：${f.name}（下次会话生效）", Toast.LENGTH_SHORT).show()
+                            },
+                        )
+                    }
                 }
             }
-        }
 
-        // ── 推理参数 ──
-        SettingGroup("推理参数") {
-            FieldRow(
-                label = "nCtx · 上下文长度",
-                hint = "256–8192 · 默认 1024",
-                value = nctxV,
-                keyboardType = KeyboardType.Number,
-            ) { nctxV = it }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            FieldRow(
-                label = "线程数",
-                hint = "1–8 · 默认 4",
-                value = thrV,
-                keyboardType = KeyboardType.Number,
-            ) { thrV = it }
+            // ── 推理参数 ──
+            SettingGroup("推理参数") {
+                FieldRow(
+                    label = "nCtx · 上下文长度",
+                    hint = "256–8192 · 默认 1024",
+                    value = nctxV,
+                    keyboardType = KeyboardType.Number,
+                ) { nctxV = it }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                FieldRow(
+                    label = "线程数",
+                    hint = "1–8 · 默认 4",
+                    value = thrV,
+                    keyboardType = KeyboardType.Number,
+                ) { thrV = it }
+            }
         }
 
         // ── 语音合成（TTS）──
@@ -388,12 +469,18 @@ fun SettingsScreen() {
                 Prefs.setSpeed(ctx, speedV.numOr(1.0f, 0.5f, 2.0f))
                 Prefs.setNoiseScale(ctx, nseV.numOr(0.3f, 0.05f, 1.0f))
                 Prefs.setNoiseScaleW(ctx, nseWV.numOr(0.3f, 0.05f, 1.0f))
-                nctxV.toIntOrNull()?.let { Prefs.setNCtx(ctx, it) }
-                thrV.toIntOrNull()?.let { Prefs.setNThreads(ctx, it) }
+                if (!isLite) {
+                    nctxV.toIntOrNull()?.let { Prefs.setNCtx(ctx, it) }
+                    thrV.toIntOrNull()?.let { Prefs.setNThreads(ctx, it) }
+                }
                 Toast.makeText(
                     ctx,
                     // 音色已改为独立下拉即时生效（DEF-21），此处不再回显 sid
-                    "已保存：nCtx=${Prefs.nCtx(ctx)} threads=${Prefs.nThreads(ctx)}",
+                    if (isLite) {
+                        "已保存语音参数"
+                    } else {
+                        "已保存：nCtx=${Prefs.nCtx(ctx)} threads=${Prefs.nThreads(ctx)}"
+                    },
                     Toast.LENGTH_SHORT,
                 ).show()
             },
@@ -401,16 +488,43 @@ fun SettingsScreen() {
                 .fillMaxWidth()
                 .heightIn(min = 48.dp),
         ) {
-            Text("保存参数（下次会话生效）", style = MaterialTheme.typography.labelLarge)
+            Text(
+                if (isLite) "保存语音参数（下次会话生效）" else "保存参数（下次会话生效）",
+                style = MaterialTheme.typography.labelLarge,
+            )
         }
 
         // ── 关于 ──
         SettingGroup("关于") {
-            SettingRow(title = "版本", sub = BuildConfig.VERSION_NAME)
+            SettingRow(
+                title = "版本",
+                sub = if (isLite) "${BuildConfig.VERSION_NAME} · Lite" else "${BuildConfig.VERSION_NAME} · Full",
+            )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            SettingRow(title = "引擎", sub = "llama.cpp（自编译）+ sherpa-onnx（离线 ASR/TTS）")
+            SettingRow(
+                title = "引擎",
+                sub = when {
+                    isLite && llmReady ->
+                        "llama.cpp（已下载 Qwen3）+ sherpa-onnx（离线 ASR/TTS）"
+                    isLite ->
+                        "sherpa-onnx（离线 ASR/TTS）+ 规则回复（无大模型）"
+                    else ->
+                        "llama.cpp（自编译）+ sherpa-onnx（离线 ASR/TTS）"
+                },
+            )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            SettingRow(title = "隐私", sub = "完全离线：语音输入、推理、语音输出均不出设备")
+            SettingRow(
+                title = "隐私",
+                sub = if (isLite) {
+                    if (llmReady) {
+                        "离线运行：语音输入、推理、语音输出均不出设备；仅主动下载模型时联网"
+                    } else {
+                        "默认离线：语音输入、规则回复、语音输出均不出设备；仅主动下载模型时联网"
+                    }
+                } else {
+                    "完全离线：语音输入、推理、语音输出均不出设备（Full 包无网络权限）"
+                },
+            )
         }
     }
 }
@@ -522,6 +636,8 @@ private fun FieldRow(
 // ================= 工具 =================
 
 private fun fmt(v: Float): String = String.format(Locale.US, "%.2f", v)
+
+private fun mib(bytes: Long): String = String.format(Locale.US, "%.1f MiB", bytes / 1048576.0)
 
 private fun String.numOr(def: Float, min: Float, max: Float): Float =
     (toFloatOrNull() ?: def).coerceIn(min, max)

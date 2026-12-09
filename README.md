@@ -14,12 +14,33 @@ bash tools/bootstrap.sh
 # 2. 拉取模型与运行时资产
 bash tools/fetch-models.sh all
 
-# 3. 构建
-bash tools/gradlew.sh :app:assembleDebug
+# 3. 选择模型集并打包进 APK
+bash tools/package-models.sh --full   # Full：ASR + LLM + TTS
+# 或
+bash tools/package-models.sh --lite   # Lite：ASR + TTS，不含 LLM
 
-# 4. 校验（含冻结约束静态扫描）
+# 4. 构建对应变体（Lite 仅 arm64-v8a）
+bash tools/gradlew.sh :app:assembleFullDebug
+# 或
+bash tools/gradlew.sh :app:assembleLiteDebug
+
+# 5. 校验（含冻结约束静态扫描）
 bash tools/verify-models.sh
 ```
+
+### Full 与 Lite
+
+| 变体 | 模型集 | 说明 |
+|---|---|---|
+| `full` | ASR + LLM + TTS | 完整离线语音对话 |
+| `lite` | ASR + TTS | 不含 LLM，APK 更小；默认规则回复，可在设置页按需下载 Qwen3-0.6B 后启用完整对话 |
+
+两个变体都必须先跑对应的 `package-models.sh`；`--lite` 会移除
+`assets/install/` 下所有 `.gguf`，构建后可用
+`unzip -l .../app-lite-debug.apk | grep '\.gguf$'` 复核。
+
+Lite 包默认不联网；只有用户在设置页主动下载 Qwen3-0.6B 时，Lite 清单才申请
+`INTERNET`（Full 不申请网络权限）。下载校验通过并重启后自动启用 LLM。
 
 ## 架构
 
@@ -50,9 +71,11 @@ Activity(Compose) ──状态──▶ PetService(FGS microphone)
 
 | 用途 | 模型 | 体积 |
 |---|---|---|
-| LLM | Qwen2.5-0.5B-Instruct Q4_K_M | 469MB |
-| ASR | zipformer-ctc-small-zh int8 | 59MB |
-| TTS | Kokoro-82M multi-lang v1_0 | 333MB |
+| LLM | Qwen3-0.6B Q4_K_M | 397MB |
+| ASR | SenseVoice-Small int8 | 242MB |
+| TTS | Kokoro-82M multi-lang v1_1 int8 | 215MB |
+
+Full 合计约 854MB，Lite（不含 LLM）约 457MB（未压缩资产，十进制字节）。
 
 详见 `models/README.md`。
 

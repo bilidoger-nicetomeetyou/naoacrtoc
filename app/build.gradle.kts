@@ -16,9 +16,25 @@ android {
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
 
-        ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
+    flavorDimensions += "modelSet"
+
+    productFlavors {
+        create("full") {
+            dimension = "modelSet"
+            buildConfigField("String", "MODEL_SET", "\"full\"")
+            ndk {
+                abiFilters += listOf("arm64-v8a", "x86_64")
+            }
+        }
+        create("lite") {
+            dimension = "modelSet"
+            buildConfigField("String", "MODEL_SET", "\"lite\"")
+            // Lite 先只发 arm64-v8a，控制体积（见 BusinessOperation/09-...）。
+            ndk {
+                abiFilters += "arm64-v8a"
+            }
         }
     }
 
