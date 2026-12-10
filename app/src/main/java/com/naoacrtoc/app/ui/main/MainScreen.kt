@@ -37,7 +37,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.naoacrtoc.app.R
 import com.naoacrtoc.app.pet.PetService
 
 /**
@@ -96,7 +98,7 @@ fun MainScreen() {
                                 ctx.stopService(Intent(ctx, PetService::class.java))
                             !Settings.canDrawOverlays(ctx) -> {
                                 Toast
-                                    .makeText(ctx, "先在 设置 页签授予悬浮窗权限", Toast.LENGTH_SHORT)
+                                    .makeText(ctx, ctx.getString(R.string.main_overlay_required), Toast.LENGTH_SHORT)
                                     .show()
                                 page = 1
                             }
@@ -107,7 +109,7 @@ fun MainScreen() {
                     contentPadding = PaddingValues(horizontal = 14.dp),
                 ) {
                     Text(
-                        if (petRunning) "关闭宠物" else "开启宠物",
+                        stringResource(if (petRunning) R.string.main_close_pet else R.string.main_open_pet),
                         style = MaterialTheme.typography.labelLarge,
                     )
                 }
@@ -121,13 +123,13 @@ fun MainScreen() {
                 Tab(
                     selected = page == 0,
                     onClick = { page = 0 },
-                    icon = { Icon(Icons.Filled.Face, contentDescription = "对话") },
+                    icon = { Icon(Icons.Filled.Face, contentDescription = stringResource(R.string.tab_chat)) },
                 )
                 // 设置固定最右（前轮拍板沿用）
                 Tab(
                     selected = page == 1,
                     onClick = { page = 1 },
-                    icon = { Icon(Icons.Filled.Settings, contentDescription = "设置") },
+                    icon = { Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.tab_settings)) },
                 )
             }
 

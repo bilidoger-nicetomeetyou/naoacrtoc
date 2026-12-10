@@ -43,7 +43,7 @@ class TextBubblePetRender : PetRender {
         setPadding(12, 12, 12, 12)
         isClickable = true
         isFocusable = false
-        contentDescription = "桌面宠物"
+        contentDescription = context.getString(com.naoacrtoc.app.R.string.pet_content_desc)
         tv = this
     }
 

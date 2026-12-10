@@ -1,21 +1,150 @@
 <resources>
-    <string name="app_name">naoacrtoc 宠物</string>
+    <string name="app_name">naoacrtoc Pet</string>
 
-    <string name="pet_idle">🐱 待机中</string>
-    <string name="pet_continuous">🎧 连续对话中</string>
-    <string name="pet_listening">👂 在听…</string>
-    <string name="pet_thinking">🤔 思考中…</string>
-    <string name="pet_speaking">💬 说话中…</string>
-    <string name="pet_error">⚠️ 出错了</string>
+    <!-- Desktop pet state and feedback -->
+    <string name="pet_idle">🐱 Idle</string>
+    <string name="pet_continuous">🎧 Continuous conversation</string>
+    <string name="pet_listening">👂 Listening…</string>
+    <string name="pet_thinking">🤔 Thinking…</string>
+    <string name="pet_speaking">💬 Speaking…</string>
+    <string name="pet_error">⚠️ Something went wrong</string>
+    <string name="pet_content_desc">Desktop pet</string>
 
-    <!-- 点击反馈：必须让用户立刻看到反应，否则会被当成「点了没反应」 -->
-    <string name="pet_still_loading">⏳ 模型加载中，请稍候…</string>
-    <string name="pet_loading">⏳ 正在加载模型…</string>
-    <string name="pet_tapped">🐱 喵！</string>
-    <string name="pet_tapped_off">😴 待机</string>
-    <string name="need_mic_permission">🎤 需要麦克风权限（清除数据后要先授权）</string>
+    <!-- Tap feedback must be immediate, otherwise it feels unresponsive. -->
+    <string name="pet_still_loading">⏳ Loading models, please wait…</string>
+    <string name="pet_loading">⏳ Loading model…</string>
+    <string name="pet_tapped">🐱 Meow!</string>
+    <string name="pet_tapped_off">😴 Idle</string>
+    <string name="need_mic_permission">🎤 Microphone permission required (grant it after clearing app data)</string>
 
-    <string name="notif_channel">桌面宠物常驻</string>
-    <string name="notif_title">桌面宠物运行中</string>
-    <string name="notif_text">点按以打开设置</string>
+    <string name="notif_channel">Desktop pet service</string>
+    <string name="notif_title">Desktop pet is running</string>
+    <string name="notif_text">Tap to open settings</string>
+
+    <!-- Main screen -->
+    <string name="main_open_pet">Turn on pet</string>
+    <string name="main_close_pet">Turn off pet</string>
+    <string name="main_overlay_required">Grant overlay permission on the Settings tab first</string>
+    <string name="tab_chat">Chat</string>
+    <string name="tab_settings">Settings</string>
+
+    <!-- Chat page -->
+    <string name="chat_engine_accept_failed">The engine is ready but could not accept the message. Tap to retry.</string>
+    <string name="chat_busy_try_later">Please wait (recording, thinking, or speaking).</string>
+    <string name="chat_engine_loading_queue">Loading speech engine… messages will queue and send automatically.</string>
+    <string name="chat_engine_not_ready">Speech engine not ready. Sending will retry loading.</string>
+    <string name="chat_no_history">No chat history to save.</string>
+    <string name="chat_saved">Saved: %1$s</string>
+    <string name="chat_save_failed">Could not save chat history.</string>
+    <string name="chat_save_to_documents">Save to Documents</string>
+    <string name="chat_engine_preloading">Engine is not ready yet (still preloading).</string>
+    <string name="chat_pet_busy">The pet is busy. Try again in a moment.</string>
+    <string name="chat_listening_hint">Speak now. It sends after a pause.</string>
+    <string name="chat_voice">Voice</string>
+    <string name="chat_input_placeholder">Type a message…</string>
+    <string name="chat_send">Send</string>
+    <string name="chat_play_voice">Play voice</string>
+    <string name="chat_voice_seconds">Voice %1$.1fs</string>
+    <string name="chat_voice_label">Voice</string>
+    <string name="chat_waiting_engine">Waiting for engine…</string>
+    <string name="chat_send_failed_retry">Send failed · retry %1$s</string>
+    <string name="chat_sending">Sending %1$s</string>
+
+    <!-- Chat archive labels -->
+    <string name="archive_title">naoacrtoc chat history</string>
+    <string name="archive_exported_at">Exported at: </string>
+    <string name="archive_me">Me</string>
+    <string name="archive_pet">Pet</string>
+
+    <!-- Settings page -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_subtitle_lite">Offline first · network only when downloading models · changes apply to the next session</string>
+    <string name="settings_subtitle_full">Fully offline (no network permission) · changes apply to the next session</string>
+    <string name="settings_lite_title">Lite build</string>
+    <string name="settings_lite_llm_ready">Qwen3-0.6B is downloaded. Restart the app to enable full conversations.</string>
+    <string name="settings_lite_no_llm">No LLM included: offline speech recognition plus rule-based replies. Download Qwen3-0.6B (about 378 MiB) to unlock full conversations.</string>
+    <string name="settings_downloading">Downloading: %1$s / %2$s (%3$d%%)</string>
+    <string name="settings_download_llm">Download LLM (about 378 MiB)</string>
+    <string name="settings_download_failed">Download failed. You can retry to resume.</string>
+    <string name="settings_download_source">Source: hf-mirror.com. Network is used only when you tap Download; voice and chat content are never uploaded.</string>
+    <string name="settings_group_permissions">Permissions</string>
+    <string name="settings_overlay_title">Overlay permission</string>
+    <string name="settings_overlay_sub">Required for the desktop pet. Tap to grant it in system settings.</string>
+    <string name="settings_status_granted">Granted</string>
+    <string name="settings_status_not_granted">Not granted</string>
+    <string name="settings_open_settings_failed">Could not open system settings.</string>
+    <string name="settings_mic_title">Microphone permission</string>
+    <string name="settings_mic_sub">Required for voice input. Tap to request it if not granted.</string>
+    <string name="settings_mic_granted">Microphone permission granted.</string>
+    <string name="settings_group_conversation">Conversation</string>
+    <string name="settings_continuous_title">Continuous conversation</string>
+    <string name="settings_continuous_sub">Starts listening immediately; keeps listening after each reply; tap the pet to interrupt once; turn off to exit.</string>
+    <string name="settings_continuous_on">Continuous conversation on: listening now.</string>
+    <string name="settings_continuous_off">Continuous conversation off.</string>
+    <string name="settings_group_asr">Speech recognition</string>
+    <string name="settings_asr_zh_title">Chinese speech recognition</string>
+    <string name="settings_asr_current_zh">Current: Chinese (zh). Turn this off to speak English.</string>
+    <string name="settings_asr_current_en">Current: English (en, default). Turn this on to speak Chinese.</string>
+    <string name="settings_asr_switched_zh">Recognition language set to Chinese (applies to the next conversation).</string>
+    <string name="settings_asr_switched_en">Recognition language set to English (applies to the next conversation).</string>
+    <string name="settings_group_model">Model</string>
+    <string name="settings_model_current">Current model</string>
+    <string name="settings_model_bundled">Bundled (Qwen3-0.6B-Q4_K_M)</string>
+    <string name="settings_model_use_bundled">Use bundled model</string>
+    <string name="settings_model_use_bundled_sub">Restore the bundled Qwen3-0.6B-Q4_K_M (applies to the next session).</string>
+    <string name="settings_model_bundled_restored">Switched back to the bundled model (applies to the next session).</string>
+    <string name="settings_model_browse">Browse for a model…</string>
+    <string name="settings_model_browse_sub">System file picker · no storage permission needed (any .gguf).</string>
+    <string name="settings_model_download_list">Download/Models shortcut</string>
+    <string name="settings_model_download_list_empty">Empty (or no permission). Use “Browse for a model…” above.</string>
+    <string name="settings_model_size_sub">%1$.0f MB · Tap to use</string>
+    <string name="settings_model_selected">Selected: %1$s (applies to the next session).</string>
+    <string name="settings_model_selected_generic">Selected (applies to the next session).</string>
+    <string name="settings_model_uri_failed">Could not keep access to this file.</string>
+    <string name="settings_group_inference">Inference</string>
+    <string name="settings_nctx">nCtx · context length</string>
+    <string name="settings_nctx_hint">256–8192 · default 1024</string>
+    <string name="settings_threads">Threads</string>
+    <string name="settings_threads_hint">1–8 · default 4</string>
+    <string name="settings_group_tts">Speech synthesis (TTS)</string>
+    <string name="settings_voice_zh">Chinese voice</string>
+    <string name="settings_voice_en">English voice</string>
+    <string name="settings_voice_zh_083">Chinese female zf_083 (default)</string>
+    <string name="settings_voice_zh_001">Chinese female zf_001</string>
+    <string name="settings_voice_zh_003">Chinese female zf_003</string>
+    <string name="settings_voice_zh_028">Chinese female zf_028</string>
+    <string name="settings_voice_zm_001">Chinese male zm_001</string>
+    <string name="settings_voice_zm_002">Chinese male zm_002</string>
+    <string name="settings_voice_en_maple">English female af_maple (default)</string>
+    <string name="settings_voice_en_sol">English female af_sol</string>
+    <string name="settings_voice_en_vale">British female bf_vale</string>
+    <string name="settings_voice_sid">SID #%1$d</string>
+    <string name="settings_tts_speed">Speed</string>
+    <string name="settings_tts_speed_hint">0.5–2.0 · default 1.0</string>
+    <string name="settings_noise_scale">Noise scale (noiseScale)</string>
+    <string name="settings_noise_scale_hint">0.05–1.0 · lower is steadier (default 0.3)</string>
+    <string name="settings_noise_scale_w">Noise smoothing (noiseScaleW)</string>
+    <string name="settings_noise_scale_w_hint">0.05–1.0 · default 0.3</string>
+    <string name="settings_tts_preview_failed">Preview failed: TTS is not ready or produced no audio.</string>
+    <string name="settings_previewing">Synthesizing…</string>
+    <string name="settings_preview">Preview</string>
+    <string name="settings_choose">Choose</string>
+    <string name="settings_group_history">Chat history</string>
+    <string name="settings_clear_history">Clear chat history</string>
+    <string name="settings_clear_history_sub">Cannot be undone. Clears immediately without confirmation.</string>
+    <string name="settings_history_cleared">Chat history cleared.</string>
+    <string name="settings_saved_voice">Voice settings saved.</string>
+    <string name="settings_saved_params">Saved: nCtx=%1$d threads=%2$d</string>
+    <string name="settings_save_voice">Save voice settings (applies to the next session)</string>
+    <string name="settings_save_params">Save settings (applies to the next session)</string>
+    <string name="settings_group_about">About</string>
+    <string name="settings_version">Version</string>
+    <string name="settings_engine">Engine</string>
+    <string name="settings_engine_lite_llm">llama.cpp (Qwen3 downloaded) + sherpa-onnx (offline ASR/TTS)</string>
+    <string name="settings_engine_lite">sherpa-onnx (offline ASR/TTS) + rule-based replies (no LLM)</string>
+    <string name="settings_engine_full">llama.cpp (vendored) + sherpa-onnx (offline ASR/TTS)</string>
+    <string name="settings_privacy">Privacy</string>
+    <string name="settings_privacy_lite_llm">Runs offline: audio input, inference, and speech output stay on the device; network is used only when you download a model.</string>
+    <string name="settings_privacy_lite">Offline by default: audio input, rule-based replies, and speech output stay on the device; network is used only when you download a model.</string>
+    <string name="settings_privacy_full">Fully offline: audio input, inference, and speech output stay on the device (the Full build has no network permission).</string>
 </resources>

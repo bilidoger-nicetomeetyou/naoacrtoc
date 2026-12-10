@@ -1,5 +1,6 @@
 package com.naoacrtoc.app.ui.main
 
+import android.util.Log
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -53,8 +54,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.naoacrtoc.app.R
 import com.naoacrtoc.app.conversation.ChatArchive
 import com.naoacrtoc.app.conversation.ChatEntry
 import com.naoacrtoc.app.engine.AppEngines
@@ -71,6 +74,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+private const val TAG = "ChatPage"
+
 /**
  * 对话页（微信式气泡；R-UI-6/7/8 的 Compose M3 重写）。
  *
@@ -82,6 +87,10 @@ import kotlinx.coroutines.launch
 fun ChatScreen() {
     val ctx = LocalContext.current
     val focusManager = LocalFocusManager.current
+    val archiveTitle = stringResource(R.string.archive_title)
+    val archiveExportedAt = stringResource(R.string.archive_exported_at)
+    val archiveMe = stringResource(R.string.archive_me)
+    val archivePet = stringResource(R.string.archive_pet)
     var text by rememberSaveable { mutableStateOf("") }
     var entries by remember { mutableStateOf<List<ChatEntry>>(emptyList()) }
     var pendingText by rememberSaveable { mutableStateOf<String?>(null) }
@@ -134,7 +143,7 @@ fun ChatScreen() {
                 if (pendingText == t && pendingState == 1) { // 用户没动它（没重试/没删）
                     pendingState = if (ok) 2 else 3
                     if (!ok) {
-                        Toast.makeText(ctx, "引擎已就绪但受理失败，可点重试", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(ctx, R.string.chat_engine_accept_failed, Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -146,7 +155,7 @@ fun ChatScreen() {
         pendingState = if (ok) 2 else 3
         if (!ok) {
             Toast
-                .makeText(ctx, "稍候再试（录音/思考/说话中）", Toast.LENGTH_SHORT)
+                .makeText(ctx, R.string.chat_busy_try_later, Toast.LENGTH_SHORT)
                 .show()
         }
     }
@@ -196,14 +205,14 @@ fun ChatScreen() {
         when {
             !engineReady && pipelineSt == PetState.LOADING ->
                 Text(
-                    "语音引擎加载中… 发消息会排队，就绪后自动发出",
+                    stringResource(R.string.chat_engine_loading_queue),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
             !engineReady ->
                 Text(
-                    "语音引擎未就绪——发消息将重试加载",
+                    stringResource(R.string.chat_engine_not_ready),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(horizontal = 16.dp),
@@ -215,19 +224,32 @@ fun ChatScreen() {
             onClick = {
                 val snap = AppEngines.engine()?.chatSnapshot().orEmpty()
                 if (snap.isEmpty()) {
-                    Toast.makeText(ctx, "暂无历史可保存", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, R.string.chat_no_history, Toast.LENGTH_SHORT).show()
                     return@TextButton
                 }
                 val name = "chat_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".txt"
                 runCatching {
-                    ChatArchive.saveText(ctx, name, ChatArchive.render(snap.map { Turn(it.role, it.text) }))
+                    ChatArchive.saveText(
+                        ctx,
+                        name,
+                        ChatArchive.render(
+                            snap.map { Turn(it.role, it.text) },
+                            title = archiveTitle,
+                            exportedAtPrefix = archiveExportedAt,
+                            userLabel = archiveMe,
+                            petLabel = archivePet,
+                        ),
+                    )
                 }
-                    .onSuccess { Toast.makeText(ctx, "已保存：$it", Toast.LENGTH_SHORT).show() }
-                    .onFailure { Toast.makeText(ctx, "保存失败：${it.message}", Toast.LENGTH_SHORT).show() }
+                    .onSuccess { Toast.makeText(ctx, ctx.getString(R.string.chat_saved, it), Toast.LENGTH_SHORT).show() }
+                    .onFailure {
+                        Log.w(TAG, "save chat archive failed: ${it.message}", it)
+                        Toast.makeText(ctx, R.string.chat_save_failed, Toast.LENGTH_SHORT).show()
+                    }
             },
             modifier = Modifier.align(Alignment.End),
         ) {
-            Text("保存到 Documents", style = MaterialTheme.typography.labelLarge)
+            Text(stringResource(R.string.chat_save_to_documents), style = MaterialTheme.typography.labelLarge)
         }
 
         // 输入行：语音（引擎点击说话链路，VAD 自动判完）| 多行输入（4 行封顶内滚）| 发送
@@ -242,18 +264,18 @@ fun ChatScreen() {
                     val engine = AppEngines.engine()
                     when {
                         engine == null ->
-                            Toast.makeText(ctx, "引擎尚未就绪（等待预载）", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(ctx, R.string.chat_engine_preloading, Toast.LENGTH_SHORT).show()
                         engine.isBusy() ->
-                            Toast.makeText(ctx, "宠物正忙，稍后再说", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(ctx, R.string.chat_pet_busy, Toast.LENGTH_SHORT).show()
                         else -> {
                             engine.startListening()
-                            Toast.makeText(ctx, "说吧 —— 停顿后自动发送", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(ctx, R.string.chat_listening_hint, Toast.LENGTH_SHORT).show()
                         }
                     }
                 },
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                Text("语音", style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.chat_voice), style = MaterialTheme.typography.labelLarge)
             }
             Spacer(Modifier.size(8.dp))
             OutlinedTextField(
@@ -263,7 +285,7 @@ fun ChatScreen() {
                     .weight(1f)
                     .heightIn(max = Dimens.inputMaxHeight)
                     .onFocusChanged { inputFocused = it.isFocused },
-                placeholder = { Text("输入消息…", style = MaterialTheme.typography.bodyLarge) },
+                placeholder = { Text(stringResource(R.string.chat_input_placeholder), style = MaterialTheme.typography.bodyLarge) },
                 shape = RoundedCornerShape(20.dp),
                 maxLines = 4,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
@@ -279,7 +301,7 @@ fun ChatScreen() {
                 enabled = text.isNotBlank(), // 空输入禁用发送
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "发送")
+                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.chat_send))
             }
         }
     }
@@ -345,13 +367,14 @@ private fun BubbleRow(e: ChatEntry, idx: Int, timeFmt: SimpleDateFormat) {
                         ) {
                             Icon(
                                 Icons.Filled.PlayArrow,
-                                contentDescription = "播放语音",
+                                contentDescription = stringResource(R.string.chat_play_voice),
                                 tint = if (user) colors.onBubbleUser else MaterialTheme.colorScheme.primary,
                             )
                             Spacer(Modifier.size(4.dp))
                             Text(
-                                e.audio?.let { audio -> "语音 %.1fs".format(audio.size / e.sr.toFloat()) }
-                                    ?: "语音",
+                                e.audio?.let { audio ->
+                                    stringResource(R.string.chat_voice_seconds, audio.size / e.sr.toFloat())
+                                } ?: stringResource(R.string.chat_voice_label),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (user) colors.onBubbleUser else MaterialTheme.colorScheme.primary,
                             )
@@ -388,9 +411,9 @@ private fun PendingRow(text: String, state: Int, time: String, onRetry: () -> Un
         else -> colors.onBubbleUser
     }
     val caption = when (state) {
-        1 -> "等待引擎就绪…"
-        3 -> "发送失败 · 重试 $time"
-        else -> "发送中 $time"
+        1 -> stringResource(R.string.chat_waiting_engine)
+        3 -> stringResource(R.string.chat_send_failed_retry, time)
+        else -> stringResource(R.string.chat_sending, time)
     }
     val captionColor = if (state == 3) {
         MaterialTheme.colorScheme.error

@@ -22,15 +22,26 @@ import java.util.Locale
  */
 object ChatArchive {
 
-    /** 对话历史 → 纯文本（含时间头、逐轮 user/pet） */
-    fun render(history: List<Turn>, title: String = "naoacrtoc 对话历史"): String {
+    /**
+     * 对话历史 → 纯文本（含时间头、逐轮 user/pet）。
+     *
+     * 标签由调用方按当前界面语言传入，保证导出的正文不会在英文界面里
+     * 残留硬编码中文；默认值为英文，便于非 Android 测试直接调用。
+     */
+    fun render(
+        history: List<Turn>,
+        title: String = "naoacrtoc chat history",
+        exportedAtPrefix: String = "Exported at: ",
+        userLabel: String = "Me",
+        petLabel: String = "Pet",
+    ): String {
         val sb = StringBuilder()
         sb.append(title).append('\n')
-        sb.append("导出于: ")
+        sb.append(exportedAtPrefix)
             .append(SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date()))
             .append("\n\n")
         for (t in history) {
-            sb.append(if (t.role == Turn.Role.USER) "我" else "宠").append(": ")
+            sb.append(if (t.role == Turn.Role.USER) userLabel else petLabel).append(": ")
             sb.append(t.text.trim()).append('\n')
         }
         return sb.toString()

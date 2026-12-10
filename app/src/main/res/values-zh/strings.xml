@@ -1,0 +1,150 @@
+<resources>
+    <string name="app_name">naoacrtoc 宠物</string>
+
+    <!-- 桌宠状态与反馈 -->
+    <string name="pet_idle">🐱 待机中</string>
+    <string name="pet_continuous">🎧 连续对话中</string>
+    <string name="pet_listening">👂 在听…</string>
+    <string name="pet_thinking">🤔 思考中…</string>
+    <string name="pet_speaking">💬 说话中…</string>
+    <string name="pet_error">⚠️ 出错了</string>
+    <string name="pet_content_desc">桌面宠物</string>
+
+    <!-- 点击反馈：必须让用户立刻看到反应，否则会被当成「点了没反应」 -->
+    <string name="pet_still_loading">⏳ 模型加载中，请稍候…</string>
+    <string name="pet_loading">⏳ 正在加载模型…</string>
+    <string name="pet_tapped">🐱 喵！</string>
+    <string name="pet_tapped_off">😴 待机</string>
+    <string name="need_mic_permission">🎤 需要麦克风权限（清除数据后要先授权）</string>
+
+    <string name="notif_channel">桌面宠物常驻</string>
+    <string name="notif_title">桌面宠物运行中</string>
+    <string name="notif_text">点按以打开设置</string>
+
+    <!-- 主界面 -->
+    <string name="main_open_pet">开启宠物</string>
+    <string name="main_close_pet">关闭宠物</string>
+    <string name="main_overlay_required">先在 设置 页签授予悬浮窗权限</string>
+    <string name="tab_chat">对话</string>
+    <string name="tab_settings">设置</string>
+
+    <!-- 对话页 -->
+    <string name="chat_engine_accept_failed">引擎已就绪但未能受理消息，点按重试。</string>
+    <string name="chat_busy_try_later">请稍候（录音/思考/说话中）。</string>
+    <string name="chat_engine_loading_queue">语音引擎加载中… 发消息会排队，就绪后自动发送。</string>
+    <string name="chat_engine_not_ready">语音引擎未就绪——发送时会重试加载。</string>
+    <string name="chat_no_history">暂无历史可保存。</string>
+    <string name="chat_saved">已保存：%1$s</string>
+    <string name="chat_save_failed">无法保存聊天记录。</string>
+    <string name="chat_save_to_documents">保存到 Documents</string>
+    <string name="chat_engine_preloading">引擎尚未就绪（仍在预载）。</string>
+    <string name="chat_pet_busy">宠物正忙，请稍后再试。</string>
+    <string name="chat_listening_hint">请说吧——停顿后自动发送。</string>
+    <string name="chat_voice">语音</string>
+    <string name="chat_input_placeholder">输入消息…</string>
+    <string name="chat_send">发送</string>
+    <string name="chat_play_voice">播放语音</string>
+    <string name="chat_voice_seconds">语音 %1$.1f 秒</string>
+    <string name="chat_voice_label">语音</string>
+    <string name="chat_waiting_engine">等待引擎就绪…</string>
+    <string name="chat_send_failed_retry">发送失败 · 重试 %1$s</string>
+    <string name="chat_sending">发送中 %1$s</string>
+
+    <!-- 对话导出标签 -->
+    <string name="archive_title">naoacrtoc 对话历史</string>
+    <string name="archive_exported_at">导出于: </string>
+    <string name="archive_me">我</string>
+    <string name="archive_pet">宠</string>
+
+    <!-- 设置页 -->
+    <string name="settings_title">设置</string>
+    <string name="settings_subtitle_lite">离线优先 · 仅下载模型时联网 · 参数改动在下次会话生效</string>
+    <string name="settings_subtitle_full">完全离线（无网络权限）· 参数改动在下次会话生效</string>
+    <string name="settings_lite_title">Lite 版本</string>
+    <string name="settings_lite_llm_ready">已下载 Qwen3-0.6B 大模型：重启应用后启用完整对话。</string>
+    <string name="settings_lite_no_llm">不含大模型：使用离线语音识别 + 规则回复。可下载 Qwen3-0.6B（约 378 MiB）解锁完整对话。</string>
+    <string name="settings_downloading">下载中：%1$s / %2$s（%3$d%%）</string>
+    <string name="settings_download_llm">下载大模型（约 378 MiB）</string>
+    <string name="settings_download_failed">下载失败，可重试续传。</string>
+    <string name="settings_download_source">下载源 hf-mirror.com；仅点击下载时联网，语音与聊天内容不上传。</string>
+    <string name="settings_group_permissions">权限状态</string>
+    <string name="settings_overlay_title">悬浮窗权限</string>
+    <string name="settings_overlay_sub">桌面宠物必需，点击去系统设置授权</string>
+    <string name="settings_status_granted">已授予</string>
+    <string name="settings_status_not_granted">未授予</string>
+    <string name="settings_open_settings_failed">无法打开系统设置。</string>
+    <string name="settings_mic_title">麦克风权限</string>
+    <string name="settings_mic_sub">语音输入必需，若未授予点击申请</string>
+    <string name="settings_mic_granted">麦克风已授权</string>
+    <string name="settings_group_conversation">对话</string>
+    <string name="settings_continuous_title">连续对话模式</string>
+    <string name="settings_continuous_sub">开启即进入监听；回答后自动继续听；点桌宠=打断一次；关闭开关退出</string>
+    <string name="settings_continuous_on">连续对话已开启：正在进入监听</string>
+    <string name="settings_continuous_off">连续对话已关闭</string>
+    <string name="settings_group_asr">语音识别</string>
+    <string name="settings_asr_zh_title">中文语音识别</string>
+    <string name="settings_asr_current_zh">当前=中文（zh）；说英文请关闭</string>
+    <string name="settings_asr_current_en">当前=英文（en，默认）；说中文请打开</string>
+    <string name="settings_asr_switched_zh">识别语言=中文（下次对话生效）</string>
+    <string name="settings_asr_switched_en">识别语言=英文（下次对话生效）</string>
+    <string name="settings_group_model">模型</string>
+    <string name="settings_model_current">当前模型</string>
+    <string name="settings_model_bundled">内置随包（Qwen3-0.6B-Q4_K_M）</string>
+    <string name="settings_model_use_bundled">使用内置随包模型</string>
+    <string name="settings_model_use_bundled_sub">恢复内置 Qwen3-0.6B-Q4_K_M（下次会话生效）</string>
+    <string name="settings_model_bundled_restored">已切回内置模型（下次会话生效）</string>
+    <string name="settings_model_browse">浏览文件选择模型…</string>
+    <string name="settings_model_browse_sub">系统文件管理器 · 零授权（任意 .gguf 均可选）</string>
+    <string name="settings_model_download_list">Download/Models 便捷列表</string>
+    <string name="settings_model_download_list_empty">空（或无授权）；零授权请用上方「浏览文件选择模型…」</string>
+    <string name="settings_model_size_sub">%1$.0f MB · 点击选用</string>
+    <string name="settings_model_selected">已选：%1$s（下次会话生效）</string>
+    <string name="settings_model_selected_generic">已选（下次会话生效）</string>
+    <string name="settings_model_uri_failed">无法保留对该文件的访问权限。</string>
+    <string name="settings_group_inference">推理参数</string>
+    <string name="settings_nctx">nCtx · 上下文长度</string>
+    <string name="settings_nctx_hint">256–8192 · 默认 1024</string>
+    <string name="settings_threads">线程数</string>
+    <string name="settings_threads_hint">1–8 · 默认 4</string>
+    <string name="settings_group_tts">语音合成（TTS）</string>
+    <string name="settings_voice_zh">中文音色</string>
+    <string name="settings_voice_en">英文音色</string>
+    <string name="settings_voice_zh_083">中文女声 zf_083（默认）</string>
+    <string name="settings_voice_zh_001">中文女声 zf_001</string>
+    <string name="settings_voice_zh_003">中文女声 zf_003</string>
+    <string name="settings_voice_zh_028">中文女声 zf_028</string>
+    <string name="settings_voice_zm_001">中文男声 zm_001</string>
+    <string name="settings_voice_zm_002">中文男声 zm_002</string>
+    <string name="settings_voice_en_maple">英文女声 af_maple（默认）</string>
+    <string name="settings_voice_en_sol">英文女声 af_sol</string>
+    <string name="settings_voice_en_vale">英式女声 bf_vale</string>
+    <string name="settings_voice_sid">SID #%1$d</string>
+    <string name="settings_tts_speed">语速</string>
+    <string name="settings_tts_speed_hint">0.5–2.0 · 默认 1.0</string>
+    <string name="settings_noise_scale">噪声尺度 noiseScale</string>
+    <string name="settings_noise_scale_hint">0.05–1.0 · 越小越稳（默认 0.3）</string>
+    <string name="settings_noise_scale_w">噪声平滑 noiseScaleW</string>
+    <string name="settings_noise_scale_w_hint">0.05–1.0 · 默认 0.3</string>
+    <string name="settings_tts_preview_failed">试听失败：TTS 未就绪或合成空音频。</string>
+    <string name="settings_previewing">合成中…</string>
+    <string name="settings_preview">试听</string>
+    <string name="settings_choose">选择</string>
+    <string name="settings_group_history">聊天记录</string>
+    <string name="settings_clear_history">清空聊天记录</string>
+    <string name="settings_clear_history_sub">不可恢复，点击即清（无二次确认）</string>
+    <string name="settings_history_cleared">已清空聊天记录</string>
+    <string name="settings_saved_voice">已保存语音参数</string>
+    <string name="settings_saved_params">已保存：nCtx=%1$d threads=%2$d</string>
+    <string name="settings_save_voice">保存语音参数（下次会话生效）</string>
+    <string name="settings_save_params">保存参数（下次会话生效）</string>
+    <string name="settings_group_about">关于</string>
+    <string name="settings_version">版本</string>
+    <string name="settings_engine">引擎</string>
+    <string name="settings_engine_lite_llm">llama.cpp（已下载 Qwen3）+ sherpa-onnx（离线 ASR/TTS）</string>
+    <string name="settings_engine_lite">sherpa-onnx（离线 ASR/TTS）+ 规则回复（无大模型）</string>
+    <string name="settings_engine_full">llama.cpp（自编译）+ sherpa-onnx（离线 ASR/TTS）</string>
+    <string name="settings_privacy">隐私</string>
+    <string name="settings_privacy_lite_llm">离线运行：语音输入、推理、语音输出均不出设备；仅主动下载模型时联网</string>
+    <string name="settings_privacy_lite">默认离线：语音输入、规则回复、语音输出均不出设备；仅主动下载模型时联网</string>
+    <string name="settings_privacy_full">完全离线：语音输入、推理、语音输出均不出设备（Full 包无网络权限）</string>
+</resources>

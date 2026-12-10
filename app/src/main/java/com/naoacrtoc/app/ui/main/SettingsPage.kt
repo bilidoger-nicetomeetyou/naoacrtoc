@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,10 +51,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.naoacrtoc.app.BuildConfig
+import com.naoacrtoc.app.R
 import com.naoacrtoc.app.settings.Prefs
 import com.naoacrtoc.app.speech.ModelDownloads
 import com.naoacrtoc.app.speech.ModelInstaller
@@ -63,6 +66,8 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
+
+private const val TAG = "SettingsPage"
 
 /**
  * 设置页（Compose M3 重写）。
@@ -87,6 +92,11 @@ fun SettingsScreen() {
     // W7：Lite 可下载可选大模型；下载任务在应用级单例中，切页不取消。
     var llmReady by remember { mutableStateOf(ModelInstaller.hasLlm(ctx)) }
     val downloads by ModelDownloads.state.collectAsState()
+
+    // 下载失败只向用户显示本地化通用提示；原始诊断原因留在日志里。
+    LaunchedEffect(downloads.error) {
+        downloads.error?.let { Log.w(TAG, "model download failed: $it") }
+    }
 
     // 参数输入框：rememberSaveable（切页不丢）；初值取自 Prefs，只写不轮询覆写
     var speedV by rememberSaveable { mutableStateOf(fmt(Prefs.speed(ctx))) }
@@ -114,17 +124,18 @@ fun SettingsScreen() {
     val micLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             micOk = granted
-            if (granted) Toast.makeText(ctx, "麦克风已授权", Toast.LENGTH_SHORT).show()
+            if (granted) Toast.makeText(ctx, ctx.getString(R.string.settings_mic_granted), Toast.LENGTH_SHORT).show()
         }
 
     val pickModel =
         rememberLauncherForActivityResult(OpenDocumentAtDownloadModels()) { uri: Uri? ->
             if (uri != null) {
                 if (Prefs.setSelectedModelFromUri(ctx, uri)) {
-                    Toast.makeText(ctx, "已选（下次会话生效）", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, ctx.getString(R.string.settings_model_selected_generic), Toast.LENGTH_SHORT).show()
                     refreshTick++
                 } else {
-                    Toast.makeText(ctx, "文件授权不可持久化：$uri", Toast.LENGTH_LONG).show()
+                    Log.w(TAG, "model URI permission is not persistable: $uri")
+                    Toast.makeText(ctx, ctx.getString(R.string.settings_model_uri_failed), Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -139,13 +150,11 @@ fun SettingsScreen() {
     ) {
         // ── 页头（单页单 h1；副标给全局语义） ──
         Column(Modifier.padding(horizontal = 4.dp)) {
-            Text("设置", style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineSmall)
             Text(
-                if (isLite) {
-                    "离线优先 · 仅下载模型时联网 · 参数改动在下次会话生效"
-                } else {
-                    "完全离线（无网络权限）· 参数改动在下次会话生效"
-                },
+                stringResource(
+                    if (isLite) R.string.settings_subtitle_lite else R.string.settings_subtitle_full,
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -157,13 +166,11 @@ fun SettingsScreen() {
                     Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("Lite 版本", style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.settings_lite_title), style = MaterialTheme.typography.titleSmall)
                     Text(
-                        if (llmReady) {
-                            "已下载 Qwen3-0.6B 大模型：重启应用后启用完整对话。"
-                        } else {
-                            "不含大模型：使用离线语音识别 + 规则回复。可下载 Qwen3-0.6B（约 378 MiB）解锁完整对话。"
-                        },
+                        stringResource(
+                            if (llmReady) R.string.settings_lite_llm_ready else R.string.settings_lite_no_llm,
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -181,8 +188,12 @@ fun SettingsScreen() {
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             Text(
-                                "下载中：${mib(downloads.downloadedBytes)} / ${mib(downloads.totalBytes)}" +
-                                    "（${(fraction * 100).toInt()}%）",
+                                stringResource(
+                                    R.string.settings_downloading,
+                                    mib(downloads.downloadedBytes),
+                                    mib(downloads.totalBytes),
+                                    (fraction * 100).toInt(),
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         } else {
@@ -192,18 +203,18 @@ fun SettingsScreen() {
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp),
                             ) {
-                                Text("下载大模型（约 378 MiB）")
+                                Text(stringResource(R.string.settings_download_llm))
                             }
                         }
                         downloads.error?.let {
                             Text(
-                                "下载失败：$it（可重试续传）",
+                                stringResource(R.string.settings_download_failed),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
                             )
                         }
                         Text(
-                            "下载源 hf-mirror.com；仅点击下载时联网，语音与聊天内容不上传。",
+                            stringResource(R.string.settings_download_source),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -213,11 +224,13 @@ fun SettingsScreen() {
         }
 
         // ── 权限状态 ──
-        SettingGroup("权限状态") {
+        SettingGroup(stringResource(R.string.settings_group_permissions)) {
             SettingRow(
-                title = "悬浮窗权限",
-                sub = "桌面宠物必需，点击去系统设置授权",
-                status = if (overlayOk) "已授予" else "未授予",
+                title = stringResource(R.string.settings_overlay_title),
+                sub = stringResource(R.string.settings_overlay_sub),
+                status = stringResource(
+                    if (overlayOk) R.string.settings_status_granted else R.string.settings_status_not_granted,
+                ),
                 statusOk = overlayOk,
                 onClick = {
                     runCatching {
@@ -227,14 +240,19 @@ fun SettingsScreen() {
                                 Uri.parse("package:${ctx.packageName}"),
                             ),
                         )
-                    }.onFailure { Toast.makeText(ctx, "打开系统设置失败：${it.message}", Toast.LENGTH_SHORT).show() }
+                    }.onFailure {
+                        Log.w(TAG, "open overlay settings failed: ${it.message}", it)
+                        Toast.makeText(ctx, ctx.getString(R.string.settings_open_settings_failed), Toast.LENGTH_SHORT).show()
+                    }
                 },
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             SettingRow(
-                title = "麦克风权限",
-                sub = "语音输入必需，若未授予点击申请",
-                status = if (micOk) "已授予" else "未授予",
+                title = stringResource(R.string.settings_mic_title),
+                sub = stringResource(R.string.settings_mic_sub),
+                status = stringResource(
+                    if (micOk) R.string.settings_status_granted else R.string.settings_status_not_granted,
+                ),
                 statusOk = micOk,
                 onClick = {
                     if (!micOk) micLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -243,7 +261,7 @@ fun SettingsScreen() {
         }
 
         // ── 对话（连续语音对话：2026-10-26 F-16 设置面）──
-        SettingGroup("对话") {
+        SettingGroup(stringResource(R.string.settings_group_conversation)) {
             var continuousOn by rememberSaveable {
                 mutableStateOf(Prefs.continuousDialog(ctx))
             }
@@ -256,11 +274,11 @@ fun SettingsScreen() {
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "连续对话模式",
+                        stringResource(R.string.settings_continuous_title),
                         style = MaterialTheme.typography.bodyLarge,
                     )
                     Text(
-                        "开启即进入监听；回答后自动继续听；点桌宠=打断一次；关闭开关退出",
+                        stringResource(R.string.settings_continuous_sub),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -281,7 +299,9 @@ fun SettingsScreen() {
                         )
                         Toast.makeText(
                             ctx,
-                            if (on) "连续对话已开启：正在进入监听" else "连续对话已关闭",
+                            ctx.getString(
+                                if (on) R.string.settings_continuous_on else R.string.settings_continuous_off,
+                            ),
                             Toast.LENGTH_SHORT,
                         ).show()
                     },
@@ -290,7 +310,7 @@ fun SettingsScreen() {
         }
 
         // ── 识别语言（DEF-20 用户终裁：默认 en + 手动切 zh）──
-        SettingGroup("语音识别") {
+        SettingGroup(stringResource(R.string.settings_group_asr)) {
             var zhAsr by rememberSaveable { mutableStateOf(Prefs.asrLanguage(ctx) == "zh") }
             Row(
                 Modifier
@@ -300,10 +320,11 @@ fun SettingsScreen() {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("中文语音识别", style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.settings_asr_zh_title), style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        if (zhAsr) "当前=中文（zh）；说英文请关闭"
-                        else "当前=英文（en，默认）；说中文请打开",
+                        stringResource(
+                            if (zhAsr) R.string.settings_asr_current_zh else R.string.settings_asr_current_en,
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -316,7 +337,9 @@ fun SettingsScreen() {
                         Prefs.setAsrLanguage(ctx, if (on) "zh" else "en")
                         Toast.makeText(
                             ctx,
-                            if (on) "识别语言=中文（下次对话生效）" else "识别语言=英文（下次对话生效）",
+                            ctx.getString(
+                                if (on) R.string.settings_asr_switched_zh else R.string.settings_asr_switched_en,
+                            ),
                             Toast.LENGTH_SHORT,
                         ).show()
                     },
@@ -326,29 +349,32 @@ fun SettingsScreen() {
 
         if (!isLite) {
             // ── 模型 ──
-            SettingGroup("模型") {
-                SettingRow(title = "当前模型", sub = modelLabel ?: "内置随包（Qwen3-0.6B-Q4_K_M）")
+            SettingGroup(stringResource(R.string.settings_group_model)) {
+                SettingRow(
+                    title = stringResource(R.string.settings_model_current),
+                    sub = modelLabel ?: stringResource(R.string.settings_model_bundled),
+                )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingRow(
-                    title = "使用内置随包模型",
-                    sub = "恢复内置 Qwen3-0.6B-Q4_K_M（下次会话生效）",
+                    title = stringResource(R.string.settings_model_use_bundled),
+                    sub = stringResource(R.string.settings_model_use_bundled_sub),
                     onClick = {
                         Prefs.setSelectedModelPath(ctx, null)
                         refreshTick++
-                        Toast.makeText(ctx, "已切回内置模型（下次会话生效）", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(ctx, ctx.getString(R.string.settings_model_bundled_restored), Toast.LENGTH_SHORT).show()
                     },
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingRow(
-                    title = "浏览文件选择模型…",
-                    sub = "系统文件管理器 · 零授权（任意 .gguf 均可选）",
+                    title = stringResource(R.string.settings_model_browse),
+                    sub = stringResource(R.string.settings_model_browse_sub),
                     onClick = { pickModel.launch(arrayOf("*/*")) },
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 if (models.isEmpty()) {
                     SettingRow(
-                        title = "Download/Models 便捷列表",
-                        sub = "空（或无授权）；零授权请用上方「浏览文件选择模型…」",
+                        title = stringResource(R.string.settings_model_download_list),
+                        sub = stringResource(R.string.settings_model_download_list_empty),
                     )
                 } else {
                     for (f in models) {
@@ -357,11 +383,15 @@ fun SettingsScreen() {
                         }
                         SettingRow(
                             title = f.name,
-                            sub = "%.0fMB · 点击选用".format(f.length() / 1048576.0),
+                            sub = stringResource(R.string.settings_model_size_sub, f.length() / 1048576.0),
                             onClick = {
                                 Prefs.setSelectedModelPath(ctx, f.absolutePath)
                                 refreshTick++
-                                Toast.makeText(ctx, "已选：${f.name}（下次会话生效）", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    ctx,
+                                    ctx.getString(R.string.settings_model_selected, f.name),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
                             },
                         )
                     }
@@ -369,17 +399,17 @@ fun SettingsScreen() {
             }
 
             // ── 推理参数 ──
-            SettingGroup("推理参数") {
+            SettingGroup(stringResource(R.string.settings_group_inference)) {
                 FieldRow(
-                    label = "nCtx · 上下文长度",
-                    hint = "256–8192 · 默认 1024",
+                    label = stringResource(R.string.settings_nctx),
+                    hint = stringResource(R.string.settings_nctx_hint),
                     value = nctxV,
                     keyboardType = KeyboardType.Number,
                 ) { nctxV = it }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 FieldRow(
-                    label = "线程数",
-                    hint = "1–8 · 默认 4",
+                    label = stringResource(R.string.settings_threads),
+                    hint = stringResource(R.string.settings_threads_hint),
                     value = thrV,
                     keyboardType = KeyboardType.Number,
                 ) { thrV = it }
@@ -387,7 +417,7 @@ fun SettingsScreen() {
         }
 
         // ── 语音合成（TTS）──
-        SettingGroup("语音合成（TTS）") {
+        SettingGroup(stringResource(R.string.settings_group_tts)) {
             // DEF-21（用户「设置添加音色设置」）：音色从裸数字框改为按语种挑 + 试听。
             // 默认值与 SpeechRouter.sidFor 一致（zh=47 zf_083 / en=0 af_maple）；
             // 选择即写 Prefs（下次对话生效），未选择时沿用路由表默认。
@@ -408,12 +438,12 @@ fun SettingsScreen() {
                     }.getOrDefault(false)
                     previewing = false
                     if (!ok) {
-                        Toast.makeText(ctx, "试听失败：TTS 未就绪或合成空音频", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(ctx, ctx.getString(R.string.settings_tts_preview_failed), Toast.LENGTH_SHORT).show()
                     }
                 }
             }
             VoiceRow(
-                label = "中文音色",
+                label = stringResource(R.string.settings_voice_zh),
                 current = zhSid,
                 options = ZH_VOICES,
                 previewing = previewing,
@@ -422,7 +452,7 @@ fun SettingsScreen() {
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             VoiceRow(
-                label = "英文音色",
+                label = stringResource(R.string.settings_voice_en),
                 current = enSid,
                 options = EN_VOICES,
                 previewing = previewing,
@@ -431,35 +461,35 @@ fun SettingsScreen() {
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             FieldRow(
-                label = "语速",
-                hint = "0.5–2.0 · 默认 1.0",
+                label = stringResource(R.string.settings_tts_speed),
+                hint = stringResource(R.string.settings_tts_speed_hint),
                 value = speedV,
                 keyboardType = KeyboardType.Decimal,
             ) { speedV = it }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             FieldRow(
-                label = "噪声尺度 noiseScale",
-                hint = "0.05–1.0 · 越小越稳（默认 0.3）",
+                label = stringResource(R.string.settings_noise_scale),
+                hint = stringResource(R.string.settings_noise_scale_hint),
                 value = nseV,
                 keyboardType = KeyboardType.Decimal,
             ) { nseV = it }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             FieldRow(
-                label = "噪声平滑 noiseScaleW",
-                hint = "0.05–1.0 · 默认 0.3",
+                label = stringResource(R.string.settings_noise_scale_w),
+                hint = stringResource(R.string.settings_noise_scale_w_hint),
                 value = nseWV,
                 keyboardType = KeyboardType.Decimal,
             ) { nseWV = it }
         }
 
         // ── 聊天记录 ──
-        SettingGroup("聊天记录") {
+        SettingGroup(stringResource(R.string.settings_group_history)) {
             SettingRow(
-                title = "清空聊天记录",
-                sub = "不可恢复，点击即清（无二次确认）",
+                title = stringResource(R.string.settings_clear_history),
+                sub = stringResource(R.string.settings_clear_history_sub),
                 onClick = {
                     com.naoacrtoc.app.engine.AppEngines.clearHistory(ctx)
-                    Toast.makeText(ctx, "已清空聊天记录", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, ctx.getString(R.string.settings_history_cleared), Toast.LENGTH_SHORT).show()
                 },
             )
         }
@@ -477,9 +507,9 @@ fun SettingsScreen() {
                     ctx,
                     // 音色已改为独立下拉即时生效（DEF-21），此处不再回显 sid
                     if (isLite) {
-                        "已保存语音参数"
+                        ctx.getString(R.string.settings_saved_voice)
                     } else {
-                        "已保存：nCtx=${Prefs.nCtx(ctx)} threads=${Prefs.nThreads(ctx)}"
+                        ctx.getString(R.string.settings_saved_params, Prefs.nCtx(ctx), Prefs.nThreads(ctx))
                     },
                     Toast.LENGTH_SHORT,
                 ).show()
@@ -489,41 +519,40 @@ fun SettingsScreen() {
                 .heightIn(min = 48.dp),
         ) {
             Text(
-                if (isLite) "保存语音参数（下次会话生效）" else "保存参数（下次会话生效）",
+                stringResource(
+                    if (isLite) R.string.settings_save_voice else R.string.settings_save_params,
+                ),
                 style = MaterialTheme.typography.labelLarge,
             )
         }
 
         // ── 关于 ──
-        SettingGroup("关于") {
+        SettingGroup(stringResource(R.string.settings_group_about)) {
             SettingRow(
-                title = "版本",
+                title = stringResource(R.string.settings_version),
                 sub = if (isLite) "${BuildConfig.VERSION_NAME} · Lite" else "${BuildConfig.VERSION_NAME} · Full",
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             SettingRow(
-                title = "引擎",
-                sub = when {
-                    isLite && llmReady ->
-                        "llama.cpp（已下载 Qwen3）+ sherpa-onnx（离线 ASR/TTS）"
-                    isLite ->
-                        "sherpa-onnx（离线 ASR/TTS）+ 规则回复（无大模型）"
-                    else ->
-                        "llama.cpp（自编译）+ sherpa-onnx（离线 ASR/TTS）"
-                },
+                title = stringResource(R.string.settings_engine),
+                sub = stringResource(
+                    when {
+                        isLite && llmReady -> R.string.settings_engine_lite_llm
+                        isLite -> R.string.settings_engine_lite
+                        else -> R.string.settings_engine_full
+                    },
+                ),
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             SettingRow(
-                title = "隐私",
-                sub = if (isLite) {
-                    if (llmReady) {
-                        "离线运行：语音输入、推理、语音输出均不出设备；仅主动下载模型时联网"
-                    } else {
-                        "默认离线：语音输入、规则回复、语音输出均不出设备；仅主动下载模型时联网"
-                    }
-                } else {
-                    "完全离线：语音输入、推理、语音输出均不出设备（Full 包无网络权限）"
-                },
+                title = stringResource(R.string.settings_privacy),
+                sub = stringResource(
+                    when {
+                        !isLite -> R.string.settings_privacy_full
+                        llmReady -> R.string.settings_privacy_lite_llm
+                        else -> R.string.settings_privacy_lite
+                    },
+                ),
             )
         }
     }
@@ -662,18 +691,18 @@ private class OpenDocumentAtDownloadModels : ActivityResultContracts.OpenDocumen
  * 只列**经真机可用**的少量档位，避免 100 项长列表；后续按需扩表。
  */
 private val ZH_VOICES = listOf(
-    47 to "中文女声 zf_083（默认）",
-    3 to "中文女声 zf_001",
-    5 to "中文女声 zf_003",
-    30 to "中文女声 zf_028",
-    58 to "中文男声 zm_001",
-    59 to "中文男声 zm_002",
+    47 to R.string.settings_voice_zh_083,
+    3 to R.string.settings_voice_zh_001,
+    5 to R.string.settings_voice_zh_003,
+    30 to R.string.settings_voice_zh_028,
+    58 to R.string.settings_voice_zm_001,
+    59 to R.string.settings_voice_zm_002,
 )
 
 private val EN_VOICES = listOf(
-    0 to "英文女声 af_maple（默认）",
-    1 to "英文女声 af_sol",
-    2 to "英式女声 bf_vale",
+    0 to R.string.settings_voice_en_maple,
+    1 to R.string.settings_voice_en_sol,
+    2 to R.string.settings_voice_en_vale,
 )
 
 /** 音色行：当前档展示 + 试听 + 下拉选择（选择即生效，无「保存」二次确认） */
@@ -681,12 +710,14 @@ private val EN_VOICES = listOf(
 private fun VoiceRow(
     label: String,
     current: Int,
-    options: List<Pair<Int, String>>,
+    options: List<Pair<Int, Int>>,
     previewing: Boolean,
     onPick: (Int) -> Unit,
     onPreview: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val currentName = options.firstOrNull { it.first == current }?.second?.let { stringResource(it) }
+        ?: stringResource(R.string.settings_voice_sid, current)
     Box {
         Row(
             Modifier
@@ -698,21 +729,25 @@ private fun VoiceRow(
             Column(Modifier.weight(1f)) {
                 Text(label, style = MaterialTheme.typography.bodyLarge)
                 Text(
-                    options.firstOrNull { it.first == current }?.second ?: "sid #$current",
+                    currentName,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Spacer(Modifier.width(8.dp))
             TextButton(onClick = onPreview, enabled = !previewing) {
-                Text(if (previewing) "合成中…" else "试听")
+                Text(
+                    stringResource(
+                        if (previewing) R.string.settings_previewing else R.string.settings_preview,
+                    ),
+                )
             }
-            TextButton(onClick = { expanded = true }) { Text("选择") }
+            TextButton(onClick = { expanded = true }) { Text(stringResource(R.string.settings_choose)) }
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { (sid, name) ->
+            options.forEach { (sid, nameRes) ->
                 DropdownMenuItem(
-                    text = { Text("$name  (#$sid)") },
+                    text = { Text("${stringResource(nameRes)}  (#$sid)") },
                     onClick = {
                         expanded = false
                         onPick(sid)
