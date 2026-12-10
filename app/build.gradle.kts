@@ -31,7 +31,7 @@ android {
         create("lite") {
             dimension = "modelSet"
             buildConfigField("String", "MODEL_SET", "\"lite\"")
-            // Lite 先只发 arm64-v8a，控制体积（见 BusinessOperation/09-...）。
+            // Lite 只发 arm64-v8a，控制包体积。
             ndk {
                 abiFilters += "arm64-v8a"
             }
