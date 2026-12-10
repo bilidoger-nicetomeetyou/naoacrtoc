@@ -106,7 +106,7 @@ Dependencies point one way: `app → core`, `app → llamacpp`,
 | TTS | Kokoro-82M multi-lang v1_1 int8 | 215 MB |
 
 Full is about 854 MB of uncompressed assets; Lite (without the LLM) is about
-457 MB. See `models/README.md` for details.
+457 MB. `tools/fetch-models.sh` lists the exact sources and sizes.
 
 ## Privacy
 

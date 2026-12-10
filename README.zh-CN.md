@@ -82,7 +82,7 @@ Activity(Compose) ──状态──▶ PetService(FGS microphone)
 
 Full 合计约 854MB，Lite（不含 LLM）约 457MB（未压缩资产，十进制字节）。
 
-详见 `models/README.md`。
+模型来源与体积见 `tools/fetch-models.sh`。
 
 ## 治理
 
