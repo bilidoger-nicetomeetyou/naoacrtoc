@@ -1,98 +1,139 @@
-# naoacrtoc — Android 桌面宠物（llama.cpp 离线多语语音对话）
+# naoacrtoc — offline Android desktop pet with llama.cpp voice chat
 
-完全离线的桌面宠物：麦克风输入 → 小模型推理 → 语音输出，支持中英多语种。
-**不使用系统 TTS / 系统 ASR**（冻结约束 F-02），语音能力全部由随应用分发的神经模型提供。
+**English** | [简体中文](README.zh-CN.md)
 
----
+A fully offline floating desktop pet for Android: microphone input → on-device
+language model → neural speech output, with Chinese and English conversation
+out of the box. The app does **not** use the system TTS or system ASR engines
+(frozen constraint F-02); every voice capability ships with its own neural
+model.
 
-## 快速开始
+## Highlights
+
+- **Offline by default** — speech recognition, reasoning, and speech synthesis
+  run on the device. The Full build has no network permission at all.
+- **Floating pet** — a foreground service keeps the pet above other apps; tap
+  to talk, long-press to open settings.
+- **Continuous conversation** — optional hands-free mode that starts listening
+  immediately and resumes listening after each reply.
+- **Bilingual UI and speech** — English is the default UI language, with a
+  Simplified Chinese (`zh-CN`) translation and per-app language selection.
+- **Two builds** — `full` bundles the LLM; `lite` ships ASR + TTS only and can
+  download Qwen3-0.6B on demand after an explicit tap.
+- **No accounts, no telemetry** — voice and chat content never leave the
+  device. The Lite build requests `INTERNET` only for the optional model
+  download.
+
+## Status
+
+This is an actively developed project. The Lite and Full debug builds are
+validated on an Android 17 (API 37) x86_64 emulator. There is no store release
+yet, and the R8/release build still needs a machine with more memory. The
+public repository contains source only; APKs and model assets are not tracked.
+
+## Quick start
 
 ```bash
-# 1. 环境准备（免 sudo）：SDK 组件 + vendored llama.cpp
+# 1. Environment: SDK components + vendored llama.cpp (no sudo)
 bash tools/bootstrap.sh
 
-# 2. 拉取模型与运行时资产
+# 2. Fetch models and runtime assets
 bash tools/fetch-models.sh all
 
-# 3. 选择模型集并打包进 APK
-bash tools/package-models.sh --full   # Full：ASR + LLM + TTS
-# 或
-bash tools/package-models.sh --lite   # Lite：ASR + TTS，不含 LLM
+# 3. Package a model set into the APK
+bash tools/package-models.sh --full   # Full: ASR + LLM + TTS
+# or
+bash tools/package-models.sh --lite   # Lite: ASR + TTS, no LLM
 
-# 4. 构建对应变体（Lite 仅 arm64-v8a）
+# 4. Build the matching variant (Lite is arm64-v8a only)
 bash tools/gradlew.sh :app:assembleFullDebug
-# 或
+# or
 bash tools/gradlew.sh :app:assembleLiteDebug
 
-# 5. 校验（含冻结约束静态扫描）
+# 5. Verify, including frozen-constraint static checks
 bash tools/verify-models.sh
 ```
 
-### Full 与 Lite
+### Full vs Lite
 
-| 变体 | 模型集 | 说明 |
+| Variant | Model set | Description |
 |---|---|---|
-| `full` | ASR + LLM + TTS | 完整离线语音对话 |
-| `lite` | ASR + TTS | 不含 LLM，APK 更小；默认规则回复，可在设置页按需下载 Qwen3-0.6B 后启用完整对话 |
+| `full` | ASR + LLM + TTS | Complete offline voice conversation |
+| `lite` | ASR + TTS | No LLM, smaller APK; deterministic rule-based replies by default. Qwen3-0.6B can be downloaded from Settings to enable full conversation. |
 
-两个变体都必须先跑对应的 `package-models.sh`；`--lite` 会移除
-`assets/install/` 下所有 `.gguf`，构建后可用
-`unzip -l .../app-lite-debug.apk | grep '\.gguf$'` 复核。
+Both variants require the matching `package-models.sh` run. `--lite` removes
+every `.gguf` under `assets/install/`; after building you can confirm with
+`unzip -l .../app-lite-debug.apk | grep '\.gguf$'`.
 
-Lite 包默认不联网；只有用户在设置页主动下载 Qwen3-0.6B 时，Lite 清单才申请
-`INTERNET`（Full 不申请网络权限）。下载校验通过并重启后自动启用 LLM。
+Lite stays offline unless the user taps **Download LLM**. The download is
+verified against an exact size and SHA-256, written to a `.part` file, and
+atomically promoted; after a restart the app uses the downloaded model.
 
-## 架构
+## Architecture
 
+```text
+MainActivity (Compose)
+  └─ PetService (foreground service, microphone)
+       ├─ overlay window (TYPE_APPLICATION_OVERLAY)
+       └─ VoicePipeline
+            ├─ AsrEngine  — sherpa-onnx
+            ├─ LlmPort    — llama.cpp JNI
+            └─ TtsEngine  — sherpa-onnx
 ```
-Activity(Compose) ──状态──▶ PetService(FGS microphone)
-                               ├── 悬浮窗 (TYPE_APPLICATION_OVERLAY)
-                               └── VoicePipeline
-                                    ├── AsrEngine  ── sherpa-onnx AAR
-                                    ├── LlmPort    ── llama.cpp JNI
-                                    └── TtsEngine  ── sherpa-onnx AAR
-```
 
-模块：`app`（UI/宠物）、`core`（纯逻辑）、`llamacpp`（JNI）。
-依赖方向单向：`app → core`、`app → llamacpp`、`llamacpp → third_party`。
+Modules: `app` (UI and pet), `core` (pure logic), `llamacpp` (JNI).
+Dependencies point one way: `app → core`, `app → llamacpp`,
+`llamacpp → third_party`.
 
-## 技术栈
+## Tech stack
 
-| 项 | 取值 |
+| Item | Value |
 |---|---|
 | Gradle / AGP / JDK | 9.6.0 / 9.4.1 / 26 |
 | compileSdk / targetSdk / minSdk | 36 / 36 / 26 |
 | NDK / CMake | 29.x / 3.31.6 |
-| LLM | llama.cpp b11681（vendored，KleidiAI 仅 arm64；ADR-014） |
-| 语音 | sherpa-onnx 1.13.8 官方 AAR |
-| ABI | arm64-v8a, x86_64 |
+| LLM | llama.cpp b11681 (vendored; KleidiAI arm64 only; ADR-014) |
+| Speech | sherpa-onnx 1.13.8 official AAR |
+| ABI | arm64-v8a (Lite), arm64-v8a + x86_64 (Full) |
 
-## 模型
+## Models
 
-| 用途 | 模型 | 体积 |
+| Purpose | Model | Size |
 |---|---|---|
-| LLM | Qwen3-0.6B Q4_K_M | 397MB |
-| ASR | SenseVoice-Small int8 | 242MB |
-| TTS | Kokoro-82M multi-lang v1_1 int8 | 215MB |
+| LLM | Qwen3-0.6B Q4_K_M | 397 MB |
+| ASR | SenseVoice-Small int8 | 242 MB |
+| TTS | Kokoro-82M multi-lang v1_1 int8 | 215 MB |
 
-Full 合计约 854MB，Lite（不含 LLM）约 457MB（未压缩资产，十进制字节）。
+Full is about 854 MB of uncompressed assets; Lite (without the LLM) is about
+457 MB. See `models/README.md` for details.
 
-详见 `models/README.md`。
+## Privacy
 
-## 治理
+- Microphone audio is processed locally by the bundled ASR model.
+- Chat history and synthesized audio stay in app storage.
+- The Full build declares no network permission.
+- The Lite build declares `INTERNET` only for the user-initiated Qwen3
+  download from `hf-mirror.com`; no audio or chat content is uploaded.
 
-本项目沿用 DisSleepyCat 的治理体例：
+## Governance
 
-- `AGENTS.md` — 强制总纲（冻结面规则、门禁语法、命令白名单）
-- `.opencode/agent/*.md` — 7 个角色专项指令
-- `framework/docs/adr/` — 架构决策记录（ARCH + SEC 双签）
-- `framework/freeze/` — 冻结面定义 F-01 ~ F-08
-- `framework/docs/PROJECT-000/` — 架构基线、任务卡、风险与门禁
-- `framework/STATUS.yaml` — 全局进度
+The project keeps the original governance documents:
 
-**任何参与本项目的 Agent 开工前必须先读 `AGENTS.md`。**
+- `AGENTS.md` — binding rules, frozen surfaces, and gate syntax
+- `.opencode/agent/*.md` — role-specific instructions
+- `framework/docs/adr/` — architecture decision records
+- `framework/freeze/` — frozen surfaces F-01 to F-08
+- `framework/docs/PROJECT-000/` — architecture baseline, task cards, risks
+- `framework/STATUS.yaml` — project status
 
-## 许可
+Read `AGENTS.md` before contributing.
 
-代码 MIT。模型各自遵循其原始许可证（Apache-2.0 / MIT），详见
-`framework/docs/PROJECT-000/05-risk-and-gates.md` 供应链登记表。
+## License
+
+Code is MIT licensed. Models and third-party components keep their original
+licenses (Apache-2.0 / MIT); see `THIRD_PARTY_NOTICES.md` and
+`framework/docs/PROJECT-000/05-risk-and-gates.md`.
+
+---
+
+**English** | [简体中文](README.zh-CN.md)
