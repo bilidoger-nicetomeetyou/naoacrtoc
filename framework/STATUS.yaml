@@ -1188,7 +1188,8 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   原始诊断原因留 Log/AppLog。
 # - README：README.md 英文；原中文 README 保留为 README.zh-CN.md，双向互链。
 # - 测试：ModelDownloaderTest 21 例 + ChatArchiveTest 2 例 +
-#   SherpaAsrRouteTest 3 例；:app:testLiteDebugUnitTest 42/42 PASS。
+#   SherpaAsrRouteTest 3 例 + LocaleResourcesTest 5 例；
+#   :app:testLiteDebugUnitTest 47/47 PASS。
 # - 模拟器：API 37 默认英文无中文泄漏；zh-CN 全量中文；切回 en 正常。
 # - 提交：feat(i18n) 资源/UI + docs(readme) + fix(speech) ASR 路由 ID +
 #   docs(qtts) DEF-21/22 + test(speech) 失败矩阵 + fix(i18n) 导出/失败文案。
