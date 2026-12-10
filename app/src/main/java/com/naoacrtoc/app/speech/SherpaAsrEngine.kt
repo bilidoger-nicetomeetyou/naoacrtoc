@@ -82,7 +82,7 @@ class SherpaAsrEngine(
                     modelDir,
                     "encoder.int8.onnx", "decoder.onnx", "joiner.int8.onnx", "tokens.txt",
                 )
-                engineId = ENGINE_ID
+                engineId = TRANSDUCER_ENGINE_ID
                 supportedLanguages = setOf("zh", "en")
                 val modCfg = OfflineModelConfig(
                     transducer = OfflineTransducerModelConfig(
@@ -178,7 +178,12 @@ class SherpaAsrEngine(
     }
 
     companion object {
-        const val ENGINE_ID = "sherpa-zipformer-zh-en-trans"
+        /** 现役 SenseVoice-Small 路由 ID；AppRouteRegistry 只按这一条装配。 */
+        const val ENGINE_ID = "sherpa-sensevoice-small-int8"
+
+        /** 退役 zipformer 回滚面的独立路由 ID，绝不与现役 ID 混用。 */
+        const val TRANSDUCER_ENGINE_ID = "sherpa-zipformer-zh-en-trans"
+
         const val SAMPLE_RATE = 16_000
         private const val TAG = "SherpaAsr"
 
