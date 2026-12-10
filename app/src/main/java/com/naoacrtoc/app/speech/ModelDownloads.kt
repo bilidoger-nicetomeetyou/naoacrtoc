@@ -1,6 +1,7 @@
 package com.naoacrtoc.app.speech
 
 import android.content.Context
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -16,6 +17,8 @@ import kotlinx.coroutines.launch
  * 仍负责 HTTPS、断点续传、大小与 SHA-256 校验、临时文件原子落位。
  */
 object ModelDownloads {
+    private const val TAG = "ModelDownloads"
+
     data class State(
         val running: Boolean = false,
         val downloadedBytes: Long = 0L,
@@ -54,10 +57,11 @@ object ModelDownloads {
                     error = null,
                     finished = true,
                 )
-                is ModelDownloader.Outcome.Failed -> _state.value.copy(
-                    running = false,
-                    error = outcome.reason,
-                )
+                is ModelDownloader.Outcome.Failed -> {
+                    // UI 只显示本地化通用失败提示；原始原因（含 HTTP/路径细节）留日志。
+                    Log.w(TAG, "Qwen3 download failed: ${outcome.reason}", outcome.cause)
+                    _state.value.copy(running = false, error = outcome.reason)
+                }
             }
         }
     }
