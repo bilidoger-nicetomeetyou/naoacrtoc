@@ -13,7 +13,7 @@ model.
 - **Offline by default** — speech recognition, reasoning, and speech synthesis
   run on the device. The Full build has no network permission at all.
 - **Floating pet** — a foreground service keeps the pet above other apps; tap
-  to talk, long-press to open settings.
+  to talk, long-press to open the main screen.
 - **Continuous conversation** — optional hands-free mode that starts listening
   immediately and resumes listening after each reply.
 - **Bilingual UI and speech** — English is the default UI language, with a
@@ -26,10 +26,11 @@ model.
 
 ## Status
 
-This is an actively developed project. The Lite and Full debug builds are
-validated on an Android 17 (API 37) x86_64 emulator. There is no store release
-yet, and the R8/release build still needs a machine with more memory. The
-public repository contains source only; APKs and model assets are not tracked.
+This is an actively developed project. Build and UI behavior are validated on
+an Android 17 (API 37) emulator; the published Lite APK targets `arm64-v8a`
+only. There is no store release yet, and the R8/release build still needs a
+machine with more memory. The public repository contains source only; APKs and
+model assets are not tracked.
 
 ## Quick start
 

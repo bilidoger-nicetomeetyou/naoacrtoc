@@ -70,7 +70,7 @@ Activity(Compose) ──状态──▶ PetService(FGS microphone)
 | NDK / CMake | 29.x / 3.31.6 |
 | LLM | llama.cpp b11681（vendored，KleidiAI 仅 arm64；ADR-014） |
 | 语音 | sherpa-onnx 1.13.8 官方 AAR |
-| ABI | arm64-v8a, x86_64 |
+| ABI | arm64-v8a（Lite）；arm64-v8a + x86_64（Full） |
 
 ## 模型
 
