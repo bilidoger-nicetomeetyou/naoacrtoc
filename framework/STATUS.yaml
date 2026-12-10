@@ -1193,4 +1193,4 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - 模拟器：API 37 默认英文无中文泄漏；zh-CN 全量中文；切回 en 正常。
 # - 提交：feat(i18n) 资源/UI + docs(readme) + fix(speech) ASR 路由 ID +
 #   docs(qtts) DEF-21/22 + test(speech) 失败矩阵 + fix(i18n) 导出/失败文案。
-# - 未推送：等待用户批准后走 safe-push。
+# - 已推送：2026-12-10 safe-push（批次 HEAD 9f64c7a，快进自 01d0a4a；本行随后补记）。
