@@ -1178,3 +1178,18 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 #   现存 asr/sensevoice + tts/kokoro 各一份。
 # - 提交：feat(speech) SenseVoice 档 + feat(tools) 转换/拉取 + feat(speech) 默认 en
 #   + docs 本行 + DEF-20 卡
+
+# ---- 会话 Q41：英文 README + 应用 i18n（默认英文，中英切换）----
+# - 用户指令：先执行英文 README、国际化。
+# - 资源：values/ 英文默认（135 键）+ values-zh/ 简体中文（同键集）+
+#   res/xml/locales_config.xml（en/zh-CN）经 android:localeConfig 接入。
+# - UI：MainScreen/ChatPage/SettingsPage/PetRender 全量 stringResource；
+#   导出标签由 ChatPage 传入 ChatArchive；失败提示走本地化通用文案，
+#   原始诊断原因留 Log/AppLog。
+# - README：README.md 英文；原中文 README 保留为 README.zh-CN.md，双向互链。
+# - 测试：ModelDownloaderTest 21 例 + ChatArchiveTest 2 例 +
+#   SherpaAsrRouteTest 3 例；:app:testLiteDebugUnitTest 42/42 PASS。
+# - 模拟器：API 37 默认英文无中文泄漏；zh-CN 全量中文；切回 en 正常。
+# - 提交：feat(i18n) 资源/UI + docs(readme) + fix(speech) ASR 路由 ID +
+#   docs(qtts) DEF-21/22 + test(speech) 失败矩阵 + fix(i18n) 导出/失败文案。
+# - 未推送：等待用户批准后走 safe-push。
