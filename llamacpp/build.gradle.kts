@@ -38,7 +38,7 @@ android {
                     "-DGGML_NATIVE=OFF",      // 强制：禁止按构建机指令集生成代码（ADR-003）
                     "-DGGML_LLAMAFILE=OFF",
                     "-DGGML_BACKEND_DL=OFF",  // App 内不做运行时动态加载后端
-                    "-DFETCHCONTENT_SOURCE_DIR_KLEIDIAI_DOWNLOAD=$kleidiAI",
+                    "-DFETCHCONTENT_SOURCE_DIR_KLEIDIAI=$kleidiAI",
                 )
             }
         }

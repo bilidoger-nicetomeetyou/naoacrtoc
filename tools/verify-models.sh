@@ -16,7 +16,9 @@ else
 fi
 
 if [ -d third_party/kleidiai/kai ]; then
-  ok "kleidiai 已就位（MD5 在 bootstrap 时校验）"
+  kd_ver=$(sed -n 's/^[[:space:]]*VERSION \([0-9.]*\)$/\1/p' third_party/kleidiai/CMakeLists.txt | head -1)
+  [ "$kd_ver" = "1.31.0" ] && ok "kleidiai $kd_ver（MD5 在 bootstrap 时校验）" \
+    || bad "kleidiai 版本异常: ${kd_ver:-未知}（应为 1.31.0）"
 else
   bad "kleidiai 缺失 → bash tools/bootstrap.sh"
 fi

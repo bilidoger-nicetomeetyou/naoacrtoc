@@ -8,7 +8,7 @@
 |---|---|---|---|---|---|
 | **R-01** | 神经语音模型源不可达 | ~~高~~ → **已解除** | CLOSED | 实测 ModelScope 镜像 `csukuangfj`/`k2-fsa` 全套 sherpa 模型；GitHub Releases 直连可用 | G-00-005 |
 | **R-02** | HuggingFace 全通道不可达 | 高 | MITIGATED | 构建期完全排除 HF；端侧保留为可选源 | G-00-005 |
-| **R-03** | KleidiAI 从 github.com 拉取失败 | ~~高~~ → **已解除** | CLOSED | 预置 `third_party/kleidiai` + `FETCHCONTENT_SOURCE_DIR_*`，MD5 已校验 | G-00-002 |
+| **R-03** | KleidiAI 从 github.com 拉取失败 | ~~高~~ → **已解除** | CLOSED | 预置 v1.31.0 + 修正 `FETCHCONTENT_SOURCE_DIR_KLEIDIAI`；MD5 `930495f…` 与 Release 离线构建已验证（2026-12-11） | G-00-002 |
 | **R-04** | GitHub Release 限速（~300KB/s） | 中 | MITIGATED | 多路 Range 并发 + 断点续传；gitcode 镜像用于源码 | — |
 | **R-05** | 无真机，KleidiAI/性能无法验证 | 中 | OPEN | 功能验证在 x86_64 模拟器；性能结论一律标注「待真机」 | G-00 |
 | **R-06** | NDK 版本与 KleidiAI 兼容性 | ~~高~~ → **已解除** | CLOSED | NDK 29.0.14206865 实测编译通过（arm64 含 libkleidiai.so） | G-00-001 |

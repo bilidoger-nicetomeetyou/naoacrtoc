@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 首次环境准备（全部免 sudo）
 #   1. 安装 SDK 组件：cmake 3.31.6 + NDK 29
-#   2. vendored llama.cpp（pin 到 tag b6999）
+#   2. vendored llama.cpp（pin 到 tag b11681）
 #
 # 用法: bash tools/bootstrap.sh [--skip-sdk] [--skip-llama]
 set -uo pipefail
@@ -15,11 +15,11 @@ LLAMA_TAG="${LLAMA_TAG:-b11681}"
 
 # KleidiAI：ggml 会尝试从 github.com 自动下载，本机不可达（F-05）。
 # 改为预置到 third_party/kleidiai，由 CMake 的 FETCHCONTENT_SOURCE_DIR_* 指向它。
-KLEIDIAI_TAG="v1.14.0"
-KLEIDIAI_MD5="45e110675d93f99f82c23a1afcca76bc"
+KLEIDIAI_TAG="v1.31.0"
+KLEIDIAI_MD5="930495f3aeb16b25dc18a2bde45924f4"
 KLEIDIAI_SOURCES=(
-  "https://gh-proxy.com/https://github.com/ARM-software/kleidiai/archive/refs/tags/${KLEIDIAI_TAG}.tar.gz"
-  "https://ghfast.top/https://github.com/ARM-software/kleidiai/archive/refs/tags/${KLEIDIAI_TAG}.tar.gz"
+  "https://gh-proxy.com/https://github.com/ARM-software/kleidiai/releases/download/${KLEIDIAI_TAG}/kleidiai-${KLEIDIAI_TAG}-src.tar.gz"
+  "https://ghfast.top/https://github.com/ARM-software/kleidiai/releases/download/${KLEIDIAI_TAG}/kleidiai-${KLEIDIAI_TAG}-src.tar.gz"
 )
 
 # GitHub 直连极慢，gitcode 镜像为默认源（ADR-005 分层策略的延伸：源码源）

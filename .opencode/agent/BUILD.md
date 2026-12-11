@@ -17,7 +17,7 @@
 | composeBOM 2026.09 要求 compileSdk 37，与冻结值 36 冲突 | **保持 36**，用 BOM `2025.09.00` |
 | NDK 27 可用于配置验证；冻结版本是 NDK 29 | `-PndkVersion=27.3.13750724` 仅用于快速试错 |
 | llama.cpp 的 common 库 target 名是 `common`，不是 `llama-common` | CMakeLists 已修正 |
-| KleidiAI 默认从 github.com 下载（**被墙**） | 已预置 `third_party/kleidiai` + `FETCHCONTENT_SOURCE_DIR_*` |
+| KleidiAI 默认从 github.com 下载（**被墙**） | 已预置 v1.31.0 并用 `FETCHCONTENT_SOURCE_DIR_KLEIDIAI` 指向它（变量名已修正） |
 
 ## 标准命令
 
@@ -34,8 +34,8 @@ bash tools/gradlew.sh :llamacpp:assembleDebug -PndkVersion=27.3.13750724
 
 | 资产 | 校验 |
 |---|---|
-| `third_party/llama.cpp` | `git describe --tags` == `b6999` |
-| `third_party/kleidiai` | MD5 == `45e110675d93f99f82c23a1afcca76bc` |
+| `third_party/llama.cpp` | `git describe --tags` == `b11681` |
+| `third_party/kleidiai` | 版本 == `1.31.0`；MD5 == `930495f3aeb16b25dc18a2bde45924f4` |
 | `third_party/sherpa/*.aar` | 大小 == 50129134 字节 |
 | `models/**` | `.done` 标记 + 文件非空 |
 

@@ -156,7 +156,7 @@ totals:
 
 assets:
   llama_cpp: READY (tag b11681, gitcode; ADR-014)
-  kleidiai: READY (v1.14.0, MD5 verified)
+  kleidiai: READY (v1.31.0, MD5 verified)
   sherpa_aar: READY (1.13.8, 50129134 bytes, 4 ABI)
   llm_qwen25_05b: READY (469MB, Q4_K_M)
   asr_zh_zipformer: READY (59MB, int8)

@@ -37,7 +37,7 @@ naoacrtoc/
 │
 ├── third_party/                    # 不入库
 │   ├── llama.cpp/                  # tag b11681（ADR-014 升级；bootstrap.sh 拉取）
-│   ├── kleidiai/                   # v1.14.0，MD5 45e1106...
+│   ├── kleidiai/                   # v1.31.0，MD5 930495f...
 │   └── sherpa/sherpa-onnx-*.aar    # 1.13.8 官方 AAR
 │
 ├── models/                         # 不入库（fetch-models.sh 拉取）
@@ -76,8 +76,8 @@ naoacrtoc/
 
 | 目录 | 来源 | 校验 |
 |---|---|---|
-| `third_party/llama.cpp` | `tools/bootstrap.sh`（gitcode 优先） | tag == `b6999` |
-| `third_party/kleidiai` | `tools/bootstrap.sh`（gh-proxy） | MD5 == `45e110675d93f99f82c23a1afcca76bc` |
+| `third_party/llama.cpp` | `tools/bootstrap.sh`（gitcode 优先） | tag == `b11681` |
+| `third_party/kleidiai` | `tools/bootstrap.sh`（gh-proxy） | 版本 == `1.31.0`；MD5 == `930495f3aeb16b25dc18a2bde45924f4` |
 | `third_party/sherpa` | `tools/fetch-models.sh runtime` | 版本 == `1.13.8` |
 | `models/**` | `tools/fetch-models.sh` | `.done` 标记 + SHA-256 |
 | `inject/**`（设备侧 `<internal>/files/models/inject/`） | `tools/fetch-inject.sh`（r9 起） | 装机实例 sha256 自证；canonical sha 见下「探针激励登记块」 |
