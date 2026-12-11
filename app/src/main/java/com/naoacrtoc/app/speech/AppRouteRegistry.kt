@@ -56,12 +56,23 @@ object AppRouteRegistry {
 
     // ── LLM（Qwen3 单实现；判据面诊断仅——工厂=Pes/SAF 自选装配面保留 ConvEngine 现场）──
 
-    fun llmMissing(root: File): List<String> =
-        listOfNotNull(
-            "llm/${ModelInstaller.LLM_GGUF}".takeIf { !File(root, "llm/${ModelInstaller.LLM_GGUF}").isFile },
-        ).also { missing ->
-            AppRouter.publish(RouterEvent.ModelStatus("llm", ModelInstaller.LLM_GGUF, missing.isEmpty(), missing))
+    fun llmMissing(root: File): List<String> {
+        val name = ModelInstaller.existingLlmName(root)
+        val missing = if (name == null) {
+            listOf("llm/${ModelInstaller.LLM_GGUF}")
+        } else {
+            emptyList()
         }
+        AppRouter.publish(
+            RouterEvent.ModelStatus(
+                "llm",
+                name ?: ModelInstaller.LLM_GGUF,
+                missing.isEmpty(),
+                missing,
+            ),
+        )
+        return missing
+    }
 
     // ── VAD（Silero——R-16 实测主档；判据 = assets 内 silero 模型可读）──
 

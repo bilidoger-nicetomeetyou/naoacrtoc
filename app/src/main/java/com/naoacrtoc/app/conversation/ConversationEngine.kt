@@ -135,8 +135,9 @@ class ConversationEngine(
     private var rawTts: com.k2fsa.sherpa.onnx.OfflineTts? = null
     private var llm: LlamaLlmPort? = null
 
-    /** 当前是否走“无 LLM”规则回复；Lite 构建下载了完整 LLM 后自动转 Full 分支。 */
-    val isLite: Boolean = ModelInstaller.MODEL_SET == "lite" && !ModelInstaller.hasLlm(context)
+    /** 当前是否走“无 LLM”规则回复；内部下载或 SAF 自选任一存在即走 LLM 分支。 */
+    val isLite: Boolean =
+        !ModelInstaller.hasLlm(context) && Prefs.selectedModelPath(context) == null
     /**
      * prompt 构造器：风格/noThink 按**当前生效模型**在 init 时重建（见 refreshPrompt）——
      * 这是因为用户可在设置页把主模型换成 gemma/Qwen3 任意一族（任意自选 GGUF）。
@@ -249,10 +250,13 @@ class ConversationEngine(
             // 若 init 内部已预热、外部又并发预热，两个 prefill 争用同一
             // llama context，实测报 llama_decode failed (ret=-1) 且损坏 KV cache。
             if (isLite) {
-                AppLog.i(TAG, "Lite 模型集：跳过 LLM 装配（ASR + TTS 就绪）")
+                AppLog.i(TAG, "无 LLM：跳过 LLM 装配（ASR + TTS 就绪）")
             } else {
                 if (ModelInstaller.MODEL_SET == "lite") {
                     AppLog.i(TAG, "Lite：检测到已下载 LLM，按 Full 分支装配")
+                }
+                if (ModelInstaller.MODEL_SET == "full" && !ModelInstaller.hasLlm(context)) {
+                    AppLog.i(TAG, "Full：检测到自选 LLM，按自选分支装配")
                 }
                 refreshPrompt()
                 // SAF 自选（uri: 形式，ADR-015 零授权）走 /proc/self/fd 直通：
@@ -262,6 +266,8 @@ class ConversationEngine(
                     llmDir,
                     nCtx = Prefs.nCtx(context),
                     nThreads = Prefs.nThreads(context),
+                    ggufName = ModelInstaller.existingLlmName(context)
+                        ?: ModelInstaller.LLM_GGUF,
                     ggufOverride = sel.first,
                     nameHint = Prefs.modelSourceName(context),
                 ).also { it.ensureLoaded() }
@@ -284,7 +290,7 @@ class ConversationEngine(
     /** 预热 LLM 的 KV 前缀缓存（ADR-012 / F-13-3），供 Service 后台调用 */
     suspend fun warmUp() = withContext(Dispatchers.IO) {
         if (isLite) {
-            AppLog.i(TAG, "Lite：无 LLM，跳过预热")
+            AppLog.i(TAG, "无 LLM，跳过预热")
             return@withContext
         }
         // 必须持有同一把锁：llama.cpp 绑定单一 context，

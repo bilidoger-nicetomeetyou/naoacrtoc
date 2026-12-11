@@ -9,7 +9,14 @@ import java.io.IOException
 import java.util.Properties
 
 /**
- * 模型安装器：从 APK assets 解压到 filesDir/models/（ADR-013）。
+ * 模型安装器：把模型落到 `filesDir/models/` 并维护安装清单。
+ *
+ * ## 两条来源（ADR-022）
+ *
+ * 1. **正常发布包**：APK 不内置权重；`ModelDownloads` 从 hf-mirror.com
+ *    逐文件下载并校验 SHA-256，落到目标目录后调用 [markInstalled] 写清单。
+ * 2. **离线/内置模型特殊构建**：`assets/install/` 仍可随包分发；首次启动
+ *    由 [install] 解压（ADR-013 的旧路径，保留给开发者/离线渠道）。
  *
  * ## 为什么必须有这个类
  *
@@ -17,32 +24,39 @@ import java.util.Properties
  * 「清除缓存 / 清除数据」会连模型一起删掉，导致应用必然启动失败 ——
  * 实测清缓存后点宠物直接报 `ModelMissingException: 模型缺失`。
  *
- * ADR-006 (F-02) 早就写明「请在应用内获取模型」，但从未实现，
- * 模型全靠 `adb push` 手工投放，这在真实用户设备上不成立。
- *
  * ## 目标目录
  *
- * 解压到 `filesDir/models`（**内部存储**），系统不会清理它。
+ * 落到 `filesDir/models`（**内部存储**），系统不会清理它。
  * 引擎层调用方需用 [ModelPaths.root] 的新解析顺序（外部 → 内部）。
  *
  * ## 幂等性
  *
- * 以「文件存在且大小一致」作为已安装判据，重复调用只做校验不重复解压。
- * 中断后重跑可自愈（缺哪个补哪个）。
+ * 以「安装清单记录的文件存在且字节数一致」作为已安装判据；中断后重跑
+ * 只补缺失/截断项。下载模式由 [ModelDownloader] 保证 `.part` 原子落位。
  */
 object ModelInstaller {
     private const val TAG = "ModelInstaller"
     private const val ASSET_DIR = "install"
 
     /**
-     * LLM 主模型（Qwen3-0.6B Q4_K_M，D-QTTS-r5 二批选型；来源/许可见
+     * LLM 主模型（Qwen3-0.6B Q4_0，ADR-022 起从 hf-mirror.com/ggml-org
+     * 下载；D-QTTS-r5 二批选型；来源/许可见
      * framework/docs/PROJECT-000/07-llm-model-selection.md）。
      * 相关派生：提示模板风格、prefix 复用豁免。随模型 Families 同步调。
      */
-    const val LLM_GGUF = "Qwen3-0.6B-Q4_K_M.gguf"
+    const val LLM_GGUF = "Qwen3-0.6B-Q4_0.gguf"
 
-    /** W7：可选下载 LLM 的精确字节数（hf-mirror unsloth Q4_K_M，已与本地哈希核对） */
-    const val LLM_BYTES = 396_705_472L
+    /**
+     * ADR-013 时代随旧版 Full 包分发的 Q4_K_M 权重。升级用户文件仍在
+     * `filesDir/models/llm/`，继续可用，避免升级后静默丢失对话能力。
+     */
+    const val LLM_GGUF_LEGACY = "Qwen3-0.6B-Q4_K_M.gguf"
+
+    /** ADR-022：可选下载 LLM 的精确字节数（hf-mirror ggml-org Q4_0） */
+    const val LLM_BYTES = 428_970_080L
+
+    /** 旧版 Full 内置 Q4_K_M 的精确字节数（W7 已验证）。 */
+    const val LLM_BYTES_LEGACY = 396_705_472L
 
     /** prompt 模板风格（qwen：ChatML + /no_think 软开关，Qwen3 家族生效） */
     const val PROMPT_STYLE = "qwen"
@@ -74,14 +88,14 @@ object ModelInstaller {
     val MODEL_SET: String = BuildConfig.MODEL_SET
 
     /**
-     * assets 内的模型清单（相对 ASSET_DIR）。
+     * 运行时必需文件（相对模型根目录）。
      *
-     * **ADR-019（用户直授 2026-10-23）**：TTS 单档化——VITS aishell3 打包退役
-     * （内核原档归档 models/tts/ 引擎类保留=案册资产判据数据驱动失格），
-     * Kokoro flat 单文件自 OPTIONAL 升 REQUIRED（TTS 缺失=首启显式失败，无回落）。
+     * **ADR-022（用户直授 2026-12-10）**：APK 不再内置 ASR/TTS/LLM 权重；
+     * 首启下载 `base` 包（ASR+TTS）。LLM 变为可选下载，不再进入必需清单。
+     * 因此 Full/Lite 的必需集一致，差异只剩 ABI（Full 额外 x86_64）。
      *
-     * **Lite（2026-12-09）**：Lite 不检查 LLM；ASR/TTS 清单与 Full 完全一致。
-     * 缺失任一必需项 → installIfNeeded=false。
+     * **ADR-019**：Kokoro 中英混合 v1_1 是唯一 TTS；VITS aishell3 退役。
+     * 目录级资产用两个哨兵文件纳入清单校验，避免「目录存在但内容缺失」。
      */
     private val REQUIRED_ASR = listOf(
         // ASR（DEF-20：SenseVoice-Small int8 **唯一**档——用户裁决「每个功能模块只安装一个」；
@@ -101,12 +115,12 @@ object ModelInstaller {
         "tts/kokoro-multi-lang-v1_1/date-zh.fst",
         "tts/kokoro-multi-lang-v1_1/number-zh.fst",
         "tts/kokoro-multi-lang-v1_1/phone-zh.fst",
+        // 目录级哨兵（D-ROUTE-01 / ADR-022）：确认 espeak 与 jieba 词典已落位
+        "tts/kokoro-multi-lang-v1_1/espeak-ng-data/cmn_dict",
+        "tts/kokoro-multi-lang-v1_1/dict/jieba.dict.utf8",
     )
 
-    private val REQUIRED_FULL = REQUIRED_ASR + "llm/" + LLM_GGUF + REQUIRED_TTS
-    private val REQUIRED_LITE = REQUIRED_ASR + REQUIRED_TTS
-    private val REQUIRED: List<String> =
-        if (MODEL_SET == "lite") REQUIRED_LITE else REQUIRED_FULL
+    private val REQUIRED: List<String> = REQUIRED_ASR + REQUIRED_TTS
 
     /**
      * 目录级资产（D-ROUTE-01）。
@@ -126,15 +140,26 @@ object ModelInstaller {
     fun internalRoot(ctx: Context): File = File(ctx.filesDir, "models")
 
     /**
-     * W7：Lite 是否已有可用的下载版 LLM。
+     * 是否已有可用的下载版 LLM（ADR-022：LLM 对 Full/Lite 都是可选）。
      *
-     * 只认内部 `llm/Qwen3-0.6B-Q4_K_M.gguf` 且长度精确匹配；下载器校验
-     * SHA-256 后才落位，因此长度命中即可认为完整。Lite 构建本身不检查
-     * LLM（[REQUIRED_LITE]），这个函数只用于运行时“规则回复 / LLM”切换。
+     * 只认内部 `llm/Qwen3-0.6B-Q4_0.gguf` 且长度精确匹配；下载器校验
+     * SHA-256 后才落位，因此长度命中即可认为完整。
      */
-    fun hasLlm(ctx: Context): Boolean {
-        val f = File(internalRoot(ctx), "llm/$LLM_GGUF")
-        return f.isFile && f.length() == LLM_BYTES
+    fun hasLlm(ctx: Context): Boolean = existingLlmName(ctx) != null
+
+    /**
+     * 返回实际可用的内部 LLM 文件名：优先 ADR-022 的 Q4_0，其次 ADR-013
+     * 旧版 Full 包留下的 Q4_K_M；都没有则 null。长度命中即可认为完整，
+     * 因为随包资产与下载器都在落位前校验过 SHA-256。
+     */
+    fun existingLlmName(ctx: Context): String? = existingLlmName(internalRoot(ctx))
+
+    fun existingLlmName(root: File): String? {
+        val current = File(root, "llm/$LLM_GGUF")
+        if (current.isFile && current.length() == LLM_BYTES) return LLM_GGUF
+        val legacy = File(root, "llm/$LLM_GGUF_LEGACY")
+        if (legacy.isFile && legacy.length() == LLM_BYTES_LEGACY) return LLM_GGUF_LEGACY
+        return null
     }
 
     /**
@@ -148,7 +173,22 @@ object ModelInstaller {
      */
     private const val MANIFEST = ".install-manifest"
 
+    /**
+     * 清单版本标记。ADR-022 起基础模型集对 Full/Lite 一致，统一写 `base`；
+     * 旧版的 `lite`/`full` 清单会因缺少新增哨兵字段被判为不可信，走迁移/重装。
+     */
+    private const val MANIFEST_SET = "base"
+
     private fun manifestFile(dir: File) = File(dir, MANIFEST)
+
+    /** 旧版 ADR-013 安装清单是否仍在（modelSet=lite/full），用于安全迁移。 */
+    private fun hasLegacyManifest(dir: File): Boolean = try {
+        val p = Properties()
+        manifestFile(dir).inputStream().use { p.load(it) }
+        p.getProperty("modelSet") in setOf("lite", "full")
+    } catch (_: Throwable) {
+        false
+    }
 
     /**
      * 生产来源标记（W6e）：探测到 `assets/install` 非空时写入。
@@ -167,10 +207,16 @@ object ModelInstaller {
         return try {
             val p = Properties()
             f.inputStream().use { p.load(it) }
-            if (p.getProperty("modelSet") != MODEL_SET) return null
-            REQUIRED.associateWith { rel ->
-                p.getProperty("size.$rel")?.toLongOrNull() ?: return null
+            if (p.getProperty("modelSet") != MANIFEST_SET) return null
+            val sizes = LinkedHashMap<String, Long>()
+            for (key in p.stringPropertyNames()) {
+                if (!key.startsWith("size.")) continue
+                val rel = key.substring("size.".length)
+                if (rel.isEmpty()) return null
+                sizes[rel] = p.getProperty(key).toLongOrNull() ?: return null
             }
+            if (sizes.isEmpty()) return null
+            sizes
         } catch (_: Throwable) {
             null
         }
@@ -179,7 +225,7 @@ object ModelInstaller {
     /** 原子写清单：先写 `.part` 再改名，进程中断不会留下半份清单 */
     private fun writeManifest(dir: File, sizes: Map<String, Long>) {
         val p = Properties()
-        p.setProperty("modelSet", MODEL_SET)
+        p.setProperty("modelSet", MANIFEST_SET)
         sizes.forEach { (rel, size) -> p.setProperty("size.$rel", size.toString()) }
         val tmp = File(dir, "$MANIFEST.part")
         try {
@@ -195,14 +241,43 @@ object ModelInstaller {
     }
 
     /**
-     * 目录是否为**可信完整**安装（W6e）：清单存在、模型集一致、每个必需文件
+     * 目录是否为**可信完整**安装（W6e）：清单存在、模型集一致、每个文件
      * 的字节数都与安装时一致。供 [ModelPaths.root] 判定内部模型是否可直接使用。
      */
+    fun isComplete(ctx: Context): Boolean = isComplete(internalRoot(ctx))
+
     fun isComplete(dir: File): Boolean {
         val sizes = readManifest(dir) ?: return false
         return sizes.all { (rel, size) ->
             size > 0 && File(dir, rel).let { it.isFile && it.length() == size }
         }
+    }
+
+    /**
+     * 下载器逐文件校验完成后调用：把整个基础包的实际字节数写成安装清单。
+     *
+     * 不是只记录 [REQUIRED] 哨兵：清单覆盖 `model-manifest.json` 里 base
+     * 包的每个文件，后续启动能发现任意文件被删/被截断。任何缺失或大小
+     * 不符都返回 false，避免「部分下载被误判为完整安装」。写清单成功才写
+     * authoritative 标记，让 [ModelPaths.root] 不再回落到外部残留目录。
+     */
+    fun markInstalled(ctx: Context, files: Collection<ModelDownloader.Spec>): Boolean =
+        markInstalled(internalRoot(ctx), files.associate { it.relativePath to it.sizeBytes })
+
+    internal fun markInstalled(dir: File, expected: Map<String, Long>): Boolean {
+        if (expected.isEmpty()) return false
+        val sizes = LinkedHashMap<String, Long>(expected.size)
+        for ((rel, size) in expected) {
+            val f = File(dir, rel)
+            if (!f.isFile || size <= 0L || f.length() != size) {
+                AppLog.w(TAG, "下载完成但文件缺失或大小不符：$rel")
+                return false
+            }
+            sizes[rel] = size
+        }
+        writeManifest(dir, sizes)
+        runCatching { File(dir, AUTHORITATIVE).writeText(MANIFEST_SET) }
+        return isComplete(dir)
     }
 
     /**
@@ -234,13 +309,27 @@ object ModelInstaller {
             emptyList()
         }
         if (present.isEmpty()) {
-            // 未随包分发模型（正常路径：开发期用 adb push）
-            AppLog.w(TAG, "assets/$ASSET_DIR 为空，跳过解压（开发期可用 adb push）")
-            return REQUIRED.none { !File(root, it).isFile }
+            // ADR-022 正常发布路径：APK 不带权重，等待用户下载。
+            if (isComplete(root)) return true
+
+            // 迁移：从旧版内置模型升级时，文件已在 filesDir，但清单格式是
+            // lite/full 且没有新增哨兵字段。只对确实存在旧清单的目录接管，
+            // 避免“下载中断但恰好已落位全部哨兵”被误判为完整安装。
+            val sizes = REQUIRED.associateWith { rel ->
+                File(root, rel).let { if (it.isFile) it.length() else 0L }
+            }
+            if (hasLegacyManifest(root) && sizes.all { (_, size) -> size > 0L }) {
+                writeManifest(root, sizes)
+                runCatching { File(root, AUTHORITATIVE).writeText(MANIFEST_SET) }
+                AppLog.i(TAG, "检测到旧版已解压模型，已重建安装清单")
+                return true
+            }
+            AppLog.w(TAG, "assets/$ASSET_DIR 为空，等待用户下载模型")
+            return false
         }
 
         // 打包了资产 → 内部目录是唯一权威来源（W6e，见 AUTHORITATIVE）
-        runCatching { File(root, AUTHORITATIVE).writeText(MODEL_SET) }
+        runCatching { File(root, AUTHORITATIVE).writeText(MANIFEST_SET) }
 
         var installed = 0
         var skipped = 0

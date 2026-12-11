@@ -159,11 +159,12 @@ frozen:
     title: 模型源分层与供应链
     source_adr: ADR-005
     status: ACTIVE
+    partially_superseded_by: ADR-022   # 运行期默认源与并发要求；构建期禁用不变
     clauses:
-      - 优先级：ModelScope → GitHub Releases → SAF 导入 → HuggingFace（默认关闭）
+      - 运行期默认源：hf-mirror.com（ADR-022）
       - 构建期禁止 HuggingFace
       - 模型必须记录来源与 SHA-256 并校验
-      - 下载器必须支持续传、并发、重试、空间预检
+      - 下载器必须支持续传、重试、空间预检（多路并发不再强制，ADR-022）
     gates: [G-00-005, G-04-004, G-04-005]
 
   - id: F-08

@@ -40,7 +40,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.naoacrtoc.app.R
+import com.naoacrtoc.app.engine.AppEngines
 import com.naoacrtoc.app.pet.PetService
+import com.naoacrtoc.app.speech.ModelInstaller
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * 主界面（第二轮拍板：**标签栏移顶部**，两页签均纯图标——「对话」图标无文字，
@@ -63,6 +67,26 @@ import com.naoacrtoc.app.pet.PetService
 fun MainScreen() {
     val ctx = LocalContext.current
     var page by rememberSaveable { mutableIntStateOf(0) } // 0=对话 1=设置
+
+    // ADR-022：正常发布包不带权重，首启先下载 base 包（ASR+TTS）。
+    // 旧版内置模型升级时 installIfNeeded 会重建清单，不会重复下载。
+    var modelsReady by remember { mutableStateOf(ModelInstaller.isComplete(ctx)) }
+    LaunchedEffect(Unit) {
+        if (!modelsReady) {
+            modelsReady = withContext(Dispatchers.IO) {
+                ModelInstaller.installIfNeeded(ctx) || ModelInstaller.isComplete(ctx)
+            }
+        }
+    }
+    if (!modelsReady) {
+        ModelSetupScreen(
+            onInstalled = {
+                modelsReady = true
+                AppEngines.startPreload(ctx)
+            },
+        )
+        return
+    }
 
     var petRunning by remember { mutableStateOf(PetService.isRunning.value) }
     LaunchedEffect(Unit) {

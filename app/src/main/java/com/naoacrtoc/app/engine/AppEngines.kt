@@ -94,10 +94,12 @@ object AppEngines {
             // AppLog 由 app 侧首装点注入（一条 log 走既统一出口）
             com.naoacrtoc.app.speech.AppRouteRegistry.installLogSink()
 
-            // 1) 解压模型（首启约 10 秒）
+            // 1) 安装模型：内置资产解压或下载模式校验（ADR-013 / ADR-022）
             if (!ModelInstaller.installIfNeeded(appContext)) {
                 val missing = ModelInstaller.verify(appContext)
-                Log.w(TAG, "模型不完整，缺失 ${missing.size} 项: ${missing.take(3)}")
+                Log.i(TAG, "模型尚未就绪，跳过预载（缺失 ${missing.size} 项）")
+                _pipeline.value = PetState.IDLE
+                return@launch
             }
 
             // 2) 加载三个引擎（约 16 秒）→ 就绪后回填磁盘历史（进程重启不丢聊天记录）

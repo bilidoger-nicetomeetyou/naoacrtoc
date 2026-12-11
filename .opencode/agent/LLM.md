@@ -96,11 +96,11 @@ adb logcat | grep PerfProbe
 
 | Profile | 模型 | 体积 | 备注 |
 |---|---|---|---|
-| **现役（默认）** | `Qwen3-0.6B-Q4_K_M.gguf` | 397MB | **D-QTTS-r5 系定装**（07-llm §9 现役面：sha256 `ac2d9771…d524a`；/no_think + ThinkStripper；APK 内置 assets/install → ADR-013 自解压首装复制 1.5-1.8s） |
+| **现役（默认）** | `Qwen3-0.6B-Q4_0.gguf` | 409MB | **D-QTTS-r5 系定装**（/no_think + ThinkStripper；ADR-022 起从 `hf-mirror.com/ggml-org/Qwen3-0.6B-GGUF` 按需下载，不再随 APK 分发） |
 | 备选 | `Qwen3-0.6B-Q8_0`（bench Q8_0 体在册） | 610MB | 多语种更强（速度 −25%、RAM +455MB） |
 | 已退役 | qwen2.5-0.5b（q4_0/q4_k_m）、LFM2.5-230M-Q4_0 | — | 2026-10-22 本地档案已删（07-llm §9.2 退役表；fetch-models.sh 回滚注释为唯一恢复依据） |
 
-**禁止**把模型打进 APK；必须运行时从 `models/llm/` 加载。
+**禁止**把模型打进正式 APK（ADR-022）；运行时从 `files/models/llm/` 加载。
 
 ## 采样参数基线
 

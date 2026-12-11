@@ -3,12 +3,31 @@
 [English](README.md) | **简体中文**
 
 完全离线的桌面宠物：麦克风输入 → 小模型推理 → 语音输出，支持中英多语种。
-**不使用系统 TTS / 系统 ASR**（冻结约束 F-02），语音能力全部由随应用分发的神经模型提供。
+**不使用系统 TTS / 系统 ASR**（冻结约束 F-02），语音能力全部由设备本地的神经模型提供。
 
 应用内文案默认英文，可通过系统或应用语言设置切换为简体中文；英文文档见
 [`README.md`](README.md)。
 
 ---
+
+## 特性
+
+- **装好后离线运行**：语音识别、推理、语音合成都留在设备本地；只有用户主动点击
+  **下载模型** 时才联网，语音与聊天内容不上传。
+- **安装包不内置权重**：APK 只带模型清单。首次启动从 `hf-mirror.com` 下载约
+  434 MiB 的语音包；Qwen3-0.6B 大模型是单独的约 409 MiB 可选下载。
+- **悬浮宠物**：前台服务让宠物浮在其他应用之上；点按说话，长按打开主界面。
+- **连续对话**：可选免提模式，说完自动继续听。
+- **双语界面与语音**：默认英文界面，提供简体中文（`zh-CN`）翻译与应用内语言切换。
+- **两个变体**：`full` 保留完整模型管理界面，支持 `arm64-v8a` + `x86_64`；
+  `lite` 精简界面，仅 `arm64-v8a`。两者都按需下载同一套模型。
+- **无账号、无遥测**：语音与聊天内容不出设备；两个变体都只为用户主动发起的
+  模型下载申请 `INTERNET`。
+
+## 状态
+
+项目仍在持续开发。构建与界面行为已在 Android 17（API 37）模拟器上验证；暂无商店发布。
+公开仓库只包含源码，APK 与模型资产不入库。
 
 ## 快速开始
 
@@ -16,36 +35,51 @@
 # 1. 环境准备（免 sudo）：SDK 组件 + vendored llama.cpp
 bash tools/bootstrap.sh
 
-# 2. 拉取模型与运行时资产
-bash tools/fetch-models.sh all
-
-# 3. 选择模型集并打包进 APK
-bash tools/package-models.sh --full   # Full：ASR + LLM + TTS
-# 或
-bash tools/package-models.sh --lite   # Lite：ASR + TTS，不含 LLM
-
-# 4. 构建对应变体（Lite 仅 arm64-v8a）
-bash tools/gradlew.sh :app:assembleFullDebug
-# 或
+# 2. 构建不含权重的 APK（模型在首次启动后下载）
 bash tools/gradlew.sh :app:assembleLiteDebug
+# 或
+bash tools/gradlew.sh :app:assembleFullDebug
 
-# 5. 校验（含冻结约束静态扫描）
+# 3. 校验（含冻结约束静态扫描）
 bash tools/verify-models.sh
+```
+
+`tools/fetch-models.sh all` 只在本地探针、离线测试或可选的「内置模型特殊构建」
+中需要。
+
+### 首次启动
+
+1. 安装 APK 并打开应用。
+2. 点击 **下载语音模型**（约 434 MiB）。支持断点续传；每个文件落位前都会校验
+   精确字节数与 SHA-256。
+3. 可选：进入 **设置 → 可选大模型**，下载 Qwen3-0.6B（约 409 MiB），启用完整
+   对话（否则使用规则回复）。
+
+下载源：`hf-mirror.com`（语音：`csukuangfj`；大模型：`ggml-org`）。清单固定在
+`app/src/main/assets/model-manifest.json`，由 `tools/gen-model-manifest.py`
+生成。
+
+### 可选：内置模型特殊构建
+
+离线演示或无网络设备仍可用 `tools/package-models.sh` 把权重复制到
+`assets/install/` 再构建。这**不是**正式发布路径；官方 APK 不内置 ASR/TTS/LLM
+权重。
+
+```bash
+bash tools/fetch-models.sh all
+bash tools/package-models.sh --lite   # 或 --full
+bash tools/gradlew.sh :app:assembleLiteDebug
 ```
 
 ### Full 与 Lite
 
-| 变体 | 模型集 | 说明 |
-|---|---|---|
-| `full` | ASR + LLM + TTS | 完整离线语音对话 |
-| `lite` | ASR + TTS | 不含 LLM，APK 更小；默认规则回复，可在设置页按需下载 Qwen3-0.6B 后启用完整对话 |
+| 变体 | ABI | 界面 | 模型 |
+|---|---|---|---|
+| `full` | `arm64-v8a` + `x86_64` | 完整模型管理与推理参数 | 首次启动下载；LLM 可选 |
+| `lite` | `arm64-v8a` | 精简界面 | 首次启动下载；LLM 可选 |
 
-两个变体都必须先跑对应的 `package-models.sh`；`--lite` 会移除
-`assets/install/` 下所有 `.gguf`，构建后可用
-`unzip -l .../app-lite-debug.apk | grep '\.gguf$'` 复核。
-
-Lite 包默认不联网；只有用户在设置页主动下载 Qwen3-0.6B 时，Lite 清单才申请
-`INTERNET`（Full 不申请网络权限）。下载校验通过并重启后自动启用 LLM。
+两个变体在语音包安装完成后都先提供离线 ASR + TTS，都可以在设置页追加
+Qwen3-0.6B。
 
 ## 架构
 
@@ -74,15 +108,23 @@ Activity(Compose) ──状态──▶ PetService(FGS microphone)
 
 ## 模型
 
-| 用途 | 模型 | 体积 |
+| 用途 | 模型 | 下载体积 |
 |---|---|---|
-| LLM | Qwen3-0.6B Q4_K_M | 397MB |
-| ASR | SenseVoice-Small int8 | 242MB |
-| TTS | Kokoro-82M multi-lang v1_1 int8 | 215MB |
+| LLM（可选） | Qwen3-0.6B Q4_0（`ggml-org/Qwen3-0.6B-GGUF`） | 409 MiB |
+| ASR | SenseVoice-Small int8，2024-07-17 | 228 MiB |
+| TTS | Kokoro-82M multi-lang v1_1 int8 | 205 MiB |
 
-Full 合计约 854MB，Lite（不含 LLM）约 457MB（未压缩资产，十进制字节）。
+基础语音包（ASR + TTS，含 `espeak-ng-data` 与 jieba 词典）约 434 MiB；
+LLM 单独下载。`app/src/main/assets/model-manifest.json` 是文件路径、字节数、
+SHA-256 与 HTTPS 地址的唯一来源。
 
-模型来源与体积见 `tools/fetch-models.sh`。
+## 隐私
+
+- 麦克风音频由下载到本地的 ASR 模型处理。
+- 聊天记录与合成音频保存在应用存储中。
+- 两个变体都只为用户主动发起的 `hf-mirror.com` 模型下载申请 `INTERNET`；
+  音频与聊天内容不上传。
+- 模型下载仅允许 HTTPS，拒绝越界路径，并在使用前校验 SHA-256。
 
 ## 治理
 
@@ -100,6 +142,7 @@ Full 合计约 854MB，Lite（不含 LLM）约 457MB（未压缩资产，十进�
 ## 许可
 
 代码 MIT。模型各自遵循其原始许可证（Apache-2.0 / MIT），详见
+`THIRD_PARTY_NOTICES.md` 与
 `framework/docs/PROJECT-000/05-risk-and-gates.md` 供应链登记表。
 
 ---

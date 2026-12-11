@@ -19,8 +19,9 @@
     <!-- Android 13+ 前台服务通知 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- W7：INTERNET 仅在 Lite 包申请（app/src/lite/AndroidManifest.xml），
-         用于用户主动下载可选大模型；Full 包保持零网络权限。 -->
+    <!-- ADR-022：APK 不再内置语音/LLM 权重，两个变体都只在用户主动
+         点击“下载模型”时联网（hf-mirror.com）。语音与聊天内容不上传。 -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- 第六项（ADR-015 修订 F-03）：Download/Models 自选模型直路径读取；
          maxSdk 32 仅覆盖 legacy 直路径，API 33+ 不请求 -->

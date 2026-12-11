@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  W7：只有 Lite 包需要联网（用户在设置页主动下载可选大模型）。
-  Full 包模型随 APK 分发，不申请 INTERNET，保持“完全离线”可验证。
+  ADR-022：Lite 与 Full 都不再内置权重；INTERNET 已在主清单声明，
+  仅用于用户主动下载模型。此文件保留为变体占位，避免 flavor 清单缺失。
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-permission android:name="android.permission.INTERNET" />
-</manifest>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" />

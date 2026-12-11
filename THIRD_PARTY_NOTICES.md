@@ -17,16 +17,30 @@ models. Their license texts are reproduced in `LICENSES/`.
 | Jetpack Compose / Material 3 | Apache-2.0 | https://developer.android.com/compose |
 | Kotlin standard library / kotlinx.coroutines | Apache-2.0 | https://kotlinlang.org |
 
-## Bundled model
+## Bundled assets
 
 | Asset | License | Source |
 | --- | --- | --- |
 | Silero VAD (`app/src/main/assets/vad/silero_vad.onnx`) | MIT | https://github.com/snakers4/silero-vad |
 
-The large ASR, LLM, and TTS models are **not** committed to this repository.
-`tools/fetch-models.sh` downloads them, and each model keeps the license of its
-upstream release. See `framework/docs/PROJECT-000/05-risk-and-gates.md` for the
-supply-chain register.
+## Downloaded models
+
+The ASR, TTS, and LLM weights are **not** bundled in official APKs and are not
+committed to this repository. The app downloads them after an explicit user
+action from `hf-mirror.com`; `app/src/main/assets/model-manifest.json` pins the
+size and SHA-256 of every file. Each model keeps the license of its upstream
+release.
+
+| Model | License | Source |
+| --- | --- | --- |
+| SenseVoice-Small int8 (ASR) | See upstream model card (`license: other`) | https://huggingface.co/FunAudioLLM/SenseVoiceSmall |
+| Kokoro-82M multi-lang v1_1 int8 (TTS) | Apache-2.0 (upstream Kokoro-82M-v1.1-zh) | https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh |
+| Qwen3-0.6B Q4_0 (LLM) | Apache-2.0 | https://huggingface.co/Qwen/Qwen3-0.6B |
+
+The sherpa-onnx conversions are hosted under
+`csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17` and
+`csukuangfj/kokoro-int8-multi-lang-v1_1`. See
+`framework/docs/PROJECT-000/05-risk-and-gates.md` for the supply-chain register.
 
 ## Notes
 

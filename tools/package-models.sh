@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 把当前模型集打包进 APK assets（ADR-013）。
+# 把当前模型集打包进 APK assets（ADR-013 旧链路；ADR-022 起仅保留给
+# 开发者/无网设备的离线特殊构建，正式发布包不再内置权重）。
 #
 # 用法：
 #   bash tools/package-models.sh --full [--clean] [--dry-run]

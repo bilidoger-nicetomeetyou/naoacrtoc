@@ -56,17 +56,30 @@
     <string name="archive_me">Me</string>
     <string name="archive_pet">Pet</string>
 
+    <!-- First-run model download (ADR-022) -->
+    <string name="setup_title">Download speech models</string>
+    <string name="setup_body">This APK no longer bundles the %1$s speech models. Download them once from hf-mirror.com; transfers resume after interruption and every file is verified by size and SHA-256.</string>
+    <string name="setup_size_unknown">about 434 MiB</string>
+    <string name="setup_download">Download speech models (%1$s)</string>
+    <string name="setup_retry">Retry download</string>
+    <string name="setup_downloading">Downloading %1$s / %2$s (%3$d%%)</string>
+    <string name="setup_files">Files: %1$d / %2$d</string>
+    <string name="setup_current">Current file: %1$s</string>
+    <string name="setup_failed">Download failed. Check your connection and retry; completed files are kept.</string>
+    <string name="setup_source">Source: hf-mirror.com. Network is used only for this download; microphone audio and chat content never leave the device.</string>
+    <string name="setup_license">Models: SenseVoice-Small (ASR) and Kokoro-82M (TTS), downloaded under their upstream licenses.</string>
+
     <!-- Settings page -->
     <string name="settings_title">Settings</string>
-    <string name="settings_subtitle_lite">Offline first · network only when downloading models · changes apply to the next session</string>
-    <string name="settings_subtitle_full">Fully offline (no network permission) · changes apply to the next session</string>
-    <string name="settings_lite_title">Lite build</string>
+    <string name="settings_subtitle_lite">Offline first · network only for model downloads · changes apply to the next session</string>
+    <string name="settings_subtitle_full">Offline first · network only for model downloads · changes apply to the next session</string>
+    <string name="settings_lite_title">Optional LLM</string>
     <string name="settings_lite_llm_ready">Qwen3-0.6B is downloaded. Restart the app to enable full conversations.</string>
-    <string name="settings_lite_no_llm">No LLM included: offline speech recognition plus rule-based replies. Download Qwen3-0.6B (about 378 MiB) to unlock full conversations.</string>
+    <string name="settings_lite_no_llm">Speech models are ready. Download Qwen3-0.6B (about 409 MiB) to unlock full conversations.</string>
     <string name="settings_downloading">Downloading: %1$s / %2$s (%3$d%%)</string>
-    <string name="settings_download_llm">Download LLM (about 378 MiB)</string>
+    <string name="settings_download_llm">Download LLM (about 409 MiB)</string>
     <string name="settings_download_failed">Download failed. You can retry to resume.</string>
-    <string name="settings_download_source">Source: hf-mirror.com. Network is used only when you tap Download; voice and chat content are never uploaded.</string>
+    <string name="settings_download_source">Sources: hf-mirror.com (speech: csukuangfj; LLM: ggml-org). Network is used only when you tap Download; voice and chat content are never uploaded.</string>
     <string name="settings_group_permissions">Permissions</string>
     <string name="settings_overlay_title">Overlay permission</string>
     <string name="settings_overlay_sub">Required for the desktop pet. Tap to grant it in system settings.</string>
@@ -142,9 +155,9 @@
     <string name="settings_engine">Engine</string>
     <string name="settings_engine_lite_llm">llama.cpp (Qwen3 downloaded) + sherpa-onnx (offline ASR/TTS)</string>
     <string name="settings_engine_lite">sherpa-onnx (offline ASR/TTS) + rule-based replies (no LLM)</string>
-    <string name="settings_engine_full">llama.cpp (vendored) + sherpa-onnx (offline ASR/TTS)</string>
+    <string name="settings_engine_full">llama.cpp (local model) + sherpa-onnx (offline ASR/TTS)</string>
     <string name="settings_privacy">Privacy</string>
     <string name="settings_privacy_lite_llm">Runs offline: audio input, inference, and speech output stay on the device; network is used only when you download a model.</string>
     <string name="settings_privacy_lite">Offline by default: audio input, rule-based replies, and speech output stay on the device; network is used only when you download a model.</string>
-    <string name="settings_privacy_full">Fully offline: audio input, inference, and speech output stay on the device (the Full build has no network permission).</string>
+    <string name="settings_privacy_full">Offline by default: audio input, inference, and speech output stay on the device; network is used only when you download a model.</string>
 </resources>

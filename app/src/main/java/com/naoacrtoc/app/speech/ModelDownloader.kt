@@ -36,7 +36,7 @@ object ModelDownloader {
 
     /** 一个待下载模型文件的完整描述；由后续 manifest 层生成。 */
     data class Spec(
-        /** 相对模型根目录的路径，例如 `llm/Qwen3-0.6B-Q4_K_M.gguf`。 */
+        /** 相对模型根目录的路径，例如 `llm/Qwen3-0.6B-Q4_0.gguf`。 */
         val relativePath: String,
         /** 必须是 HTTPS；测试旁路见 [downloadBlocking]。 */
         val url: String,

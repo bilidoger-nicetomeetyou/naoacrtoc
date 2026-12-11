@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.naoacrtoc.app.pet.PetService
+import com.naoacrtoc.app.speech.ModelInstaller
 import com.naoacrtoc.app.ui.main.MainScreen
 import com.naoacrtoc.app.ui.theme.NaoacrtocTheme
 
@@ -157,7 +158,10 @@ class MainActivity : ComponentActivity() {
         if (!probeExclusive) {
             com.naoacrtoc.app.engine.AppEngines.startPreload(applicationContext)
         }
-        if (hasOverlay && !PetService.isRunning.value && !probeExclusive) {
+        // ADR-022：模型未下载/未校验时不自动起宠物；MainScreen 会显示下载页。
+        if (hasOverlay && !PetService.isRunning.value && !probeExclusive &&
+            ModelInstaller.isComplete(this)
+        ) {
             if (hasMic) autoStartPet()
             else ensureMicGranted()
         }

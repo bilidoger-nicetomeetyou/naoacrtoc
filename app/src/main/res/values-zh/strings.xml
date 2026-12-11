@@ -56,17 +56,30 @@
     <string name="archive_me">我</string>
     <string name="archive_pet">宠</string>
 
+    <!-- 首启模型下载（ADR-022） -->
+    <string name="setup_title">下载语音模型</string>
+    <string name="setup_body">安装包不再内置 %1$s 语音模型。请从 hf-mirror.com 下载一次；中断后可续传，每个文件都会校验大小与 SHA-256。</string>
+    <string name="setup_size_unknown">约 434 MiB</string>
+    <string name="setup_download">下载语音模型（%1$s）</string>
+    <string name="setup_retry">重试下载</string>
+    <string name="setup_downloading">下载中：%1$s / %2$s（%3$d%%）</string>
+    <string name="setup_files">文件：%1$d / %2$d</string>
+    <string name="setup_current">当前文件：%1$s</string>
+    <string name="setup_failed">下载失败，请检查网络后重试；已完成文件会保留。</string>
+    <string name="setup_source">下载源 hf-mirror.com；仅本次下载联网，麦克风音频与聊天内容不上传。</string>
+    <string name="setup_license">模型：SenseVoice-Small（ASR）与 Kokoro-82M（TTS），按上游许可证下载使用。</string>
+
     <!-- 设置页 -->
     <string name="settings_title">设置</string>
     <string name="settings_subtitle_lite">离线优先 · 仅下载模型时联网 · 参数改动在下次会话生效</string>
-    <string name="settings_subtitle_full">完全离线（无网络权限）· 参数改动在下次会话生效</string>
-    <string name="settings_lite_title">Lite 版本</string>
+    <string name="settings_subtitle_full">离线优先 · 仅下载模型时联网 · 参数改动在下次会话生效</string>
+    <string name="settings_lite_title">可选大模型</string>
     <string name="settings_lite_llm_ready">已下载 Qwen3-0.6B 大模型：重启应用后启用完整对话。</string>
-    <string name="settings_lite_no_llm">不含大模型：使用离线语音识别 + 规则回复。可下载 Qwen3-0.6B（约 378 MiB）解锁完整对话。</string>
+    <string name="settings_lite_no_llm">语音模型已就绪。可下载 Qwen3-0.6B（约 409 MiB）解锁完整对话。</string>
     <string name="settings_downloading">下载中：%1$s / %2$s（%3$d%%）</string>
-    <string name="settings_download_llm">下载大模型（约 378 MiB）</string>
+    <string name="settings_download_llm">下载大模型（约 409 MiB）</string>
     <string name="settings_download_failed">下载失败，可重试续传。</string>
-    <string name="settings_download_source">下载源 hf-mirror.com；仅点击下载时联网，语音与聊天内容不上传。</string>
+    <string name="settings_download_source">下载源 hf-mirror.com（语音：csukuangfj；大模型：ggml-org）；仅点击下载时联网，语音与聊天内容不上传。</string>
     <string name="settings_group_permissions">权限状态</string>
     <string name="settings_overlay_title">悬浮窗权限</string>
     <string name="settings_overlay_sub">桌面宠物必需，点击去系统设置授权</string>
@@ -142,9 +155,9 @@
     <string name="settings_engine">引擎</string>
     <string name="settings_engine_lite_llm">llama.cpp（已下载 Qwen3）+ sherpa-onnx（离线 ASR/TTS）</string>
     <string name="settings_engine_lite">sherpa-onnx（离线 ASR/TTS）+ 规则回复（无大模型）</string>
-    <string name="settings_engine_full">llama.cpp（自编译）+ sherpa-onnx（离线 ASR/TTS）</string>
+    <string name="settings_engine_full">llama.cpp（本地模型）+ sherpa-onnx（离线 ASR/TTS）</string>
     <string name="settings_privacy">隐私</string>
     <string name="settings_privacy_lite_llm">离线运行：语音输入、推理、语音输出均不出设备；仅主动下载模型时联网</string>
     <string name="settings_privacy_lite">默认离线：语音输入、规则回复、语音输出均不出设备；仅主动下载模型时联网</string>
-    <string name="settings_privacy_full">完全离线：语音输入、推理、语音输出均不出设备（Full 包无网络权限）</string>
+    <string name="settings_privacy_full">默认离线：语音输入、推理、语音输出均不出设备；仅主动下载模型时联网</string>
 </resources>

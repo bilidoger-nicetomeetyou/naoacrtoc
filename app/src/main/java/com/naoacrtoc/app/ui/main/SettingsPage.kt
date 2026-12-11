@@ -89,9 +89,14 @@ fun SettingsScreen() {
     var models by remember { mutableStateOf<List<File>>(emptyList()) }
     var refreshTick by remember { mutableIntStateOf(0) }
 
-    // W7：Lite 可下载可选大模型；下载任务在应用级单例中，切页不取消。
+    // ADR-022：Full/Lite 都可在首启语音包之外下载可选大模型；
+    // 下载任务在应用级单例中，切页不取消。
     var llmReady by remember { mutableStateOf(ModelInstaller.hasLlm(ctx)) }
+    val hasLlmPath = llmReady || modelLabel != null
     val downloads by ModelDownloads.state.collectAsState()
+    LaunchedEffect(downloads.finished) {
+        if (downloads.finished) llmReady = ModelInstaller.hasLlm(ctx)
+    }
 
     // 下载失败只向用户显示本地化通用提示；原始诊断原因留在日志里。
     LaunchedEffect(downloads.error) {
@@ -160,7 +165,7 @@ fun SettingsScreen() {
             )
         }
 
-        if (isLite) {
+        if (!llmReady || downloads.running) {
             OutlinedCard(Modifier.fillMaxWidth()) {
                 Column(
                     Modifier.padding(16.dp),
@@ -537,8 +542,8 @@ fun SettingsScreen() {
                 title = stringResource(R.string.settings_engine),
                 sub = stringResource(
                     when {
-                        isLite && llmReady -> R.string.settings_engine_lite_llm
-                        isLite -> R.string.settings_engine_lite
+                        !hasLlmPath -> R.string.settings_engine_lite
+                        isLite -> R.string.settings_engine_lite_llm
                         else -> R.string.settings_engine_full
                     },
                 ),
@@ -548,9 +553,9 @@ fun SettingsScreen() {
                 title = stringResource(R.string.settings_privacy),
                 sub = stringResource(
                     when {
-                        !isLite -> R.string.settings_privacy_full
-                        llmReady -> R.string.settings_privacy_lite_llm
-                        else -> R.string.settings_privacy_lite
+                        !hasLlmPath -> R.string.settings_privacy_lite
+                        isLite -> R.string.settings_privacy_lite_llm
+                        else -> R.string.settings_privacy_full
                     },
                 ),
             )
