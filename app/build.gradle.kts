@@ -8,12 +8,16 @@ android {
     namespace = "com.naoacrtoc.app"
     compileSdk = 36
 
+    // 与 llamacpp 模块一致：AGP 用该 NDK 里的 llvm-strip 剥离原生库调试符号。
+    // 不声明时 AGP 找不到 strip 工具，会把带 debug_info 的 .so 原样打进 APK。
+    ndkVersion = (project.findProperty("ndkVersion") as String?) ?: "29.0.14206865"
+
     defaultConfig {
         applicationId = "com.naoacrtoc.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
-        versionName = "1.0.1"
+        versionCode = 12
+        versionName = "1.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -80,6 +84,9 @@ android {
         // sherpa-onnx AAR 自带 libonnxruntime.so，必须去重（门禁 G-00-004）
         jniLibs {
             pickFirsts += "**/libonnxruntime.so"
+            // llama.cpp 的 common 工具库未被 JNI 链接；关闭构建后仍兜底
+            // 排除，避免后续 CMake 改动把 ~67 MB 的未使用库带回 APK。
+            excludes += "**/libllama-common.so"
         }
     }
 }

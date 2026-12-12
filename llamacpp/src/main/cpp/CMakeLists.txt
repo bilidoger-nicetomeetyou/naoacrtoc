@@ -48,7 +48,6 @@ target_compile_definitions(naoacrtoc_llamacpp PRIVATE
 
 target_include_directories(naoacrtoc_llamacpp PRIVATE
         ${LLAMA_DIR}
-        ${LLAMA_DIR}/common
         ${LLAMA_DIR}/include
         ${LLAMA_DIR}/ggml/include
         ${LLAMA_DIR}/ggml/src)

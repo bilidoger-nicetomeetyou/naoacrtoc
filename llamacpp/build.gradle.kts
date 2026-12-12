@@ -28,7 +28,9 @@ android {
                     "-DCMAKE_BUILD_TYPE=Release",
                     "-DBUILD_SHARED_LIBS=ON",
                     "-DLLAMA_BUILD_APP=OFF",
-                    "-DLLAMA_BUILD_COMMON=ON",
+                    // JNI 只使用 llama.h / ggml-cpu.h；common 库未链接，关闭后
+                    // 不再产出约 67 MB 的 libllama-common.so。
+                    "-DLLAMA_BUILD_COMMON=OFF",
                     "-DLLAMA_BUILD_TOOLS=OFF",
                     "-DLLAMA_BUILD_TESTS=OFF",
                     "-DLLAMA_BUILD_EXAMPLES=OFF",

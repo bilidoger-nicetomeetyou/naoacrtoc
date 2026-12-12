@@ -3,6 +3,43 @@
 This file records user-visible changes and known limits. The GitHub Releases
 page carries downloadable artifacts when they are available.
 
+## v1.0.2 — smaller download (2026-12-12)
+
+**Status:** built and signed; publication is pending the user-run upload
+script. The APK and `SHA256SUMS` are attached together in the `v1.0.2` GitHub
+release.
+
+- Version: `1.0.2` / versionCode 12.
+- Artifact: `naoacrtoc-1.0.2-lite-arm64.apk`.
+- ABI: `arm64-v8a` only.
+- Size: 41,816,950 bytes (signed), down from 162,419,652 bytes in v1.0.1.
+- SHA-256:
+  `9ea2f700c3dc8127e5625e1820f233004ad3675199ba6706ddd5edd7cea8c656`.
+- Signing certificate SHA-256:
+  `C3:09:D0:6B:CA:AA:60:A1:00:44:AA:E8:B5:8C:59:69:5E:D7:16:BB:2A:84:B5:DE:F8:23:B9:47:61:12:A6:E7`.
+- Build changes only: `LLAMA_BUILD_COMMON` is off because the JNI bridge does
+  not link the ~67 MB `libllama-common.so`; the unused `common` include path is
+  removed; and the app module now declares the NDK version so AGP runs
+  `llvm-strip` on the native libraries. No model weights are bundled.
+
+### Verification
+
+- `apksigner verify --print-certs`: PASS, V3.0 signer; the certificate digest
+  matches v1.0.1.
+- `zipalign -c -v 4`: PASS.
+- `aapt dump badging`: versionCode 12, versionName 1.0.2, `arm64-v8a` only.
+- Native dependency closure: PASS; every `DT_NEEDED` library is packaged.
+- `libllama-common.so` is absent; no `.debug_` sections remain in the packaged
+  shared libraries.
+- Android 17 (API 37) x86_64 emulator smoke test of the Full debug build: the
+  app launches to the main screen without native-link failures.
+- No real-device test. There is no performance or speech-quality claim.
+
+### Upgrade
+
+Install over v1.0.1 without uninstalling; the signing certificate and
+application ID are unchanged.
+
 ## v1.0.1 — first signed Lite APK (2026-12-12)
 
 **Status:** published on 2026-12-12 in the

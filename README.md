@@ -42,12 +42,12 @@ known limits.
 ## Install
 
 Download the signed Lite APK from
-[naoacrtoc v1.0.1](https://github.com/bilidoger-nicetomeetyou/naoacrtoc/releases/tag/v1.0.1):
+[naoacrtoc v1.0.2](https://github.com/bilidoger-nicetomeetyou/naoacrtoc/releases/tag/v1.0.2):
 
-- `naoacrtoc-1.0.1-lite-arm64.apk` — 162,419,652 bytes, `arm64-v8a`,
+- `naoacrtoc-1.0.2-lite-arm64.apk` — 41,816,950 bytes, `arm64-v8a`,
   Android 8.0+ (minSdk 26).
 - SHA-256:
-  `625023433faf69d15d356356b881850e34b034f828d630494e99c6eaffa65f4d`.
+  `9ea2f700c3dc8127e5625e1820f233004ad3675199ba6706ddd5edd7cea8c656`.
 - Verify the attached `SHA256SUMS` before installing. Download speed depends on
   your network; if you use a mirror or accelerator, still verify the hash
   against the release copy.

@@ -34,13 +34,13 @@
 
 ## 下载安装
 
-从 [naoacrtoc v1.0.1](https://github.com/bilidoger-nicetomeetyou/naoacrtoc/releases/tag/v1.0.1)
+从 [naoacrtoc v1.0.2](https://github.com/bilidoger-nicetomeetyou/naoacrtoc/releases/tag/v1.0.2)
 下载已签名的 Lite APK：
 
-- `naoacrtoc-1.0.1-lite-arm64.apk` — 162,419,652 字节，`arm64-v8a`，
+- `naoacrtoc-1.0.2-lite-arm64.apk` — 41,816,950 字节，`arm64-v8a`，
   Android 8.0+（minSdk 26）。
 - SHA-256：
-  `625023433faf69d15d356356b881850e34b034f828d630494e99c6eaffa65f4d`。
+  `9ea2f700c3dc8127e5625e1820f233004ad3675199ba6706ddd5edd7cea8c656`。
 - 安装前请用同目录的 `SHA256SUMS` 校验。下载速度取决于网络；即使使用镜像或
   加速器，也要用发布页的哈希复核。
 
