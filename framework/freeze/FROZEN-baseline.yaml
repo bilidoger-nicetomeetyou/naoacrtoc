@@ -35,19 +35,21 @@ frozen:
     user_confirmed: true
 
   - id: F-03
-    title: 权限集合固定（ADR-015 修订为 6 项）
+    title: 权限集合固定（ADR-015/ADR-022 修订为 8 项 allowlist）
     source_adr: ADR-001
-    amended_by: ADR-015
+    amended_by: ADR-015, ADR-022
     status: ACTIVE
     clauses:
       - SYSTEM_ALERT_WINDOW
       - RECORD_AUDIO
       - FOREGROUND_SERVICE
       - FOREGROUND_SERVICE_MICROPHONE
+      - FOREGROUND_SERVICE_SPECIAL_USE (W6g；麦克风被拒时维持桌宠常驻)
       - POST_NOTIFICATIONS
+      - INTERNET (ADR-022；仅用户主动模型下载，HTTPS-only；禁止上传/遥测/后台联网)
       - READ_EXTERNAL_STORAGE (maxSdkVersion 32；仅服务 Download/Models 便捷列表；
         主路径 SAF 文件浏览零授权，ADR-015 实施修订)
-      - 集合固定为以上 6 项，其后再追加需新 ADR
+      - 集合固定为以上 8 项，其后再追加需新 ADR + SEC 复核
     gates: [G-05-004]
 
   - id: F-04
@@ -126,8 +128,8 @@ frozen:
       Kokoro 升唯一必备档；RTF 方法学条款三/四仍由本条历史记录承载，Kokoro G-06-001 实测 0.53 已历史满足）
     source_adr_2: ADR-019-TTS档位单档化与VITS退役
     clauses:
-      - [SUPERSEDED] 默认 TTS 为 VITS aishell3（真机 RTF 0.39）——档位已退役
-      - [SUPERSEDED] Kokoro 降级为可选档，需实测 RTF < 1.5 方可启用——升唯一必备档
+      - "[SUPERSEDED] 默认 TTS 为 VITS aishell3（真机 RTF 0.39）——档位已退役"
+      - "[SUPERSEDED] Kokoro 降级为可选档，需实测 RTF < 1.5 方可启用——升唯一必备档"
       - RTF >= 2.0 的引擎在默认档必须禁用
       - 新增/换模型必须附 RTF 实测值，否则不得进默认档
     gates: [G-06-001, G-06-003]

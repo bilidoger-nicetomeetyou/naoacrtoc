@@ -93,13 +93,80 @@ c2=$(grep -c "huggingface\.co" "$CODE" 2>/dev/null || true); c2=${c2:-0}
 [ "$c2" -eq 0 ] && ok "构建期无 HuggingFace 依赖 (F-07)" \
                 || bad "构建期出现 huggingface.co：$c2 处 (F-07 违规)"
 
-c3=$(grep -c "INTERNET" app/src/main/AndroidManifest.xml 2>/dev/null || true); c3=${c3:-0}
-[ "$c3" -eq 0 ] && ok "无 INTERNET 权限（SEC 红线 #2）" \
-                || bad "manifest 出现 INTERNET 权限 (SEC 违规)"
+# F-03 / ADR-022：源码 manifest 必须恰为 8 项 allowlist。
+# 用 Python 解析 XML，避免 grep 计数把多行 <uses-permission> 或注释算错。
+PERM_EXPECTED=$(
+  cat <<'EOF'
+android.permission.FOREGROUND_SERVICE|
+android.permission.FOREGROUND_SERVICE_MICROPHONE|
+android.permission.FOREGROUND_SERVICE_SPECIAL_USE|
+android.permission.INTERNET|
+android.permission.POST_NOTIFICATIONS|
+android.permission.READ_EXTERNAL_STORAGE|32
+android.permission.RECORD_AUDIO|
+android.permission.SYSTEM_ALERT_WINDOW|
+EOF
+)
+PERM_EXPECTED=$(printf '%s\n' "$PERM_EXPECTED" | sort)
+PERM_ACTUAL=$(
+  python3 - <<'PY'
+import sys
+import xml.etree.ElementTree as ET
 
-PERM=$(grep -c "uses-permission" app/src/main/AndroidManifest.xml 2>/dev/null || true); PERM=${PERM:-0}
-[ "$PERM" -eq 5 ] && ok "权限恰为 5 项 (F-03)" \
-                || bad "权限项数 $PERM ≠ 5 (F-03 违规)"
+ns = "{http://schemas.android.com/apk/res/android}"
+try:
+    root = ET.parse("app/src/main/AndroidManifest.xml").getroot()
+except Exception as exc:
+    print(f"manifest parse error: {exc}", file=sys.stderr)
+    sys.exit(2)
+
+rows = []
+for node in root.findall("uses-permission"):
+    name = node.get(ns + "name") or ""
+    max_sdk = node.get(ns + "maxSdkVersion") or ""
+    rows.append(f"{name}|{max_sdk}")
+print("\n".join(sorted(rows)))
+PY
+)
+PERM_RC=$?
+PERM_ACTUAL=$(printf '%s\n' "$PERM_ACTUAL" | sort)
+if [ "$PERM_RC" -ne 0 ]; then
+  bad "AndroidManifest 解析失败 (F-03)"
+elif [ "$PERM_ACTUAL" = "$PERM_EXPECTED" ]; then
+  ok "权限恰为 8 项 allowlist (F-03 / ADR-022)"
+else
+  bad "权限集合与 F-03 allowlist 不符 (F-03 / ADR-022)"
+  diff -u <(printf '%s\n' "$PERM_EXPECTED") <(printf '%s\n' "$PERM_ACTUAL") | sed -n '1,30p' || true
+fi
+
+# ADR-022：网络 API 只允许出现在 ModelDownloader.kt；不得引入额外网络库。
+NET_HITS=$(
+  grep -rlE 'HttpURLConnection|java\.net\.URL($|[^A-Za-z])|OkHttp|okhttp|Socket\(|WebView' \
+    app/src/main/java core/src/main/java llamacpp/src 2>/dev/null | sort || true
+)
+NET_EXPECTED="app/src/main/java/com/naoacrtoc/app/speech/ModelDownloader.kt"
+if [ "$NET_HITS" = "$NET_EXPECTED" ]; then
+  ok "网络 API 仅在 ModelDownloader.kt (ADR-022)"
+else
+  bad "网络 API 出现在 ModelDownloader.kt 之外 (ADR-022 违规)：${NET_HITS:-<none>}"
+fi
+
+NET_DEPS=$(
+  grep -rniE 'okhttp|retrofit|ktor|volley|httpclient' \
+    --include='*.gradle' --include='*.gradle.kts' --include='*.toml' . 2>/dev/null \
+    | grep -v 'third_party/' || true
+)
+if [ -z "$NET_DEPS" ]; then
+  ok "无额外网络库依赖 (ADR-022)"
+else
+  bad "发现额外网络库依赖 (ADR-022 违规)：${NET_DEPS}"
+fi
+
+if grep -qE 'usesCleartextTraffic[[:space:]]*=[[:space:]]*"true"' app/src/main/AndroidManifest.xml 2>/dev/null; then
+  bad "manifest 开启 usesCleartextTraffic (SEC 违规)"
+else
+  ok "未开启明文流量 (SEC)"
+fi
 
 echo
 [ "$FAIL" -eq 0 ] && echo "全部通过" || echo "存在未通过项（见上）"

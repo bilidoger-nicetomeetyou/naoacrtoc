@@ -40,10 +40,13 @@ SYSTEM_ALERT_WINDOW
 RECORD_AUDIO
 FOREGROUND_SERVICE
 FOREGROUND_SERVICE_MICROPHONE        (API 34+ 必须)
+FOREGROUND_SERVICE_SPECIAL_USE       (W6g；麦克风被拒时维持常驻)
 POST_NOTIFICATIONS                   (API 33+ 必须)
+INTERNET                              (ADR-022；仅用户主动模型下载)
+READ_EXTERNAL_STORAGE (maxSdk 32)    (自选模型便捷列表；SAF 为主路径)
 ```
 
-**不得追加第六项。** 需要新权限 → 走 ADR 替代。
+**不得追加第九项。** 需要新权限 → 走新 ADR + SEC 复核。
 
 ## 版本适配清单
 

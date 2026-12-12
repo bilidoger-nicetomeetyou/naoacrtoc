@@ -2,9 +2,9 @@
 
 | 项 | 值 |
 |---|---|
-| 状态 | **ACCEPTED（用户直授 2026-12-10；ARCH/SEC 复签待）** |
+| 状态 | **ACCEPTED（用户直授 2026-12-10；ARCH/SEC 复签 2026-12-12）** |
 | 日期 | 2026-12-10 |
-| 冻结面 | F-06（模型不入 APK）/ F-07（运行期源顺序修订） |
+| 冻结面 | F-03（权限 allowlist）/ F-06（模型不入 APK）/ F-07（运行期源顺序修订） |
 | 取代 | ADR-013；ADR-005 的 F-07 第 1、3 条 |
 | 关联 | ADR-009（下载器，DRAFT）、ADR-019、ADR-020 |
 
@@ -109,3 +109,43 @@
 - 依赖：ADR-009（下载器，DRAFT）、ADR-019（TTS 单档）、ADR-020（TTS 选型）。
 - 代码：`ModelCatalog`、`ModelDownloads`、`ModelDownloader`、`ModelInstaller`、
   `ModelSetupPage`、`tools/gen-model-manifest.py`。
+
+## 2026-12-12 补充：F-03 权限 allowlist 与 ARCH/SEC 复核
+
+ADR-022 第 6 条新增 `INTERNET` 后，F-03 的实际权限集合为 8 项。本补充把
+已经存在的 8 项写入冻结基线，**不新增任何权限**：
+
+| # | 权限 | 用途 |
+|---|---|---|
+| 1 | `SYSTEM_ALERT_WINDOW` | 悬浮桌宠（ADR-001） |
+| 2 | `RECORD_AUDIO` | 自研 ASR 输入（ADR-006） |
+| 3 | `FOREGROUND_SERVICE` | 常驻前台服务 |
+| 4 | `FOREGROUND_SERVICE_MICROPHONE` | 录音前台服务类型 |
+| 5 | `FOREGROUND_SERVICE_SPECIAL_USE` | 麦克风被拒时维持常驻（W6g） |
+| 6 | `POST_NOTIFICATIONS` | Android 13+ 前台服务通知 |
+| 7 | `INTERNET` | **仅**用户主动模型下载（HTTPS-only） |
+| 8 | `READ_EXTERNAL_STORAGE`（maxSdk 32） | 自选模型便捷列表；SAF 为主路径（ADR-015） |
+
+**变更方式**：F-03 原为“5 项不得追加”，ADR-015 扩到 6 项，W6g 扩到 7 项，
+ADR-022 第 6 条扩到 8 项；本补充只把现状登记为显式 allowlist。任何第 9 项权限
+或新的网络用途都必须新增 ADR 并重新做 SEC 复核。
+
+**ARCH 复核（2026-12-12）**：无模块拓扑变化；网络调用仍在
+`app/src/main/java/com/naoacrtoc/app/speech/ModelDownloader.kt`，下载器仍是唯一
+网络出口。
+
+**SEC 复核（2026-12-12）**：
+
+- 网络 API 仅出现在 `ModelDownloader.kt`；`core`、`llamacpp`、UI 无
+  `HttpURLConnection` / `OkHttp` / `Socket` / `WebView`。
+- 仅 HTTPS；非 HTTPS 重定向在运行期拒绝；loopback HTTP 仅测试旁路。
+- manifest 未开启 `usesCleartextTraffic`；targetSdk 36 默认禁止明文。
+- 无 OkHttp / Retrofit / Ktor / Volley 等额外网络库依赖；无 Firebase /
+  Crashlytics / Sentry / analytics / ad SDK。
+- 不上传音频、转写、prompt 或设备信息。
+- `READ_EXTERNAL_STORAGE` 仍受 `maxSdkVersion=32` 限制。
+- 结论：**PASS**。F-03 allowlist 之外的新权限或新网络用途一律阻断。
+
+**工具门禁**：`bash tools/verify-models.sh --static-only` 现在校验 8 项 allowlist、
+网络 API 仅出现在 `ModelDownloader.kt`、无额外网络库、未开启明文流量；负向测试
+（多一项权限 / 下载器外网络 API / `usesCleartextTraffic="true"`）均按预期失败。

@@ -18,7 +18,7 @@
 |---|---|---|---|
 | **F-01** | 悬浮窗 + microphone 前台服务为唯一常驻形态；状态机由 Service 持有 | ADR-001 | 新 ADR 替代 |
 | **F-02** | 禁止系统 TTS / 系统 ASR；无模型时显式失败，禁止静默回落 | ADR-006 | 新 ADR 替代（需用户确认） |
-| **F-03** | 权限集合固定为 5 项，不得追加 | ADR-001 | 新 ADR + SEC 复核 |
+| **F-03** | 权限集合固定为 8 项 allowlist（含 `INTERNET`，仅用户主动模型下载） | ADR-001 / ADR-015 / ADR-022 | 新 ADR + SEC 复核 |
 | **F-04** | 三类推理线程物理分离；禁止主线程 JNI | ADR-002 | 新 ADR 替代 |
 | **F-05** | llama.cpp 自编译 + KleidiAI + `GGML_NATIVE=OFF` + ABI 白名单 | ADR-003 | 新 ADR 替代 |
 | **F-06** | 语音运行时为 sherpa-onnx 官方 AAR，不自编译；引擎封装在接口后 | ADR-004 | 新 ADR 替代 |

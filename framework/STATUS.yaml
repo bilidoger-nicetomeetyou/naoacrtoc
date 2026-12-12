@@ -252,7 +252,9 @@ adopted_adrs: [ADR-010, ADR-011, ADR-012]
 # - 真机：长按 → 焦点=MainActivity、tab 两格 304px、设置/对话内容正确；G-10 6/6 PASS firstAudio=2121ms
 # ---- 会话 E：Download/Models 自选模型实测（用户指令，ADR-015 冻结面修订） ----
 # - F-03 修订：权限集 5→6 项（READ_EXTERNAL_STORAGE maxSdk32 + requestLegacyExternalStorage，
-#   仅服务自选模型直路径读取）；授权双路（API29=运行时请求 / API30+=所有文件页）
+#   仅服务自选模型直路径读取）；授权双路（API29=运行时请求 / API30+=所有文件页）；
+#   W6g 追加 FOREGROUND_SERVICE_SPECIAL_USE（第 7 项）；ADR-022 追加 INTERNET（第 8 项，
+#   仅用户主动模型下载，HTTPS-only）
 # - 设置页增「模型加载参数」：nCtx(256..8192) / threads(1..8)，随引擎装配生效
 # - promptStyleFor：按生效文件名自动套模板（gemma→gemma4 / LFM2→lfm2 / qwen*→qwen+noThink），
 #   ConversationEngine/PetLoop/InjectedConversation 三装配点统一

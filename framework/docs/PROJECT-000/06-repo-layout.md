@@ -12,7 +12,7 @@ naoacrtoc/
 ├── app/                            # L2/L3 应用模块
 │   ├── build.gradle.kts
 │   └── src/main/
-│       ├── AndroidManifest.xml     # F-03 权限集合（5 项）
+│       ├── AndroidManifest.xml     # F-03 权限集合（8 项 allowlist；INTERNET 仅模型下载）
 │       ├── java/com/naoacrtoc/app/
 │       │   ├── MainActivity.kt     # 权限引导 + 启动入口
 │       │   ├── PetApp.kt

@@ -7,7 +7,7 @@
 | # | 红线 | 依据 |
 |---|---|---|
 | 1 | **禁止引入系统 TTS / ASR** | ADR-006 / F-02（部分设备无此组件，且需联网下载语音包） |
-| 2 | **禁止使用 `INTERNET` 权限** | 离线产品；一旦联网权限出现，"离线"承诺即失效 |
+| 2 | **`INTERNET` 仅允许用户主动触发的模型下载**（HTTPS-only、SHA-256 校验）；禁止上传、遥测、云 API、后台联网 | ADR-022；模型下载完成后仍完全离线 |
 | 3 | **禁止记录音频内容/转写全文/prompt** | 隐私；`AppLog` 已封装 |
 | 4 | **禁止静默回落到系统引擎** | 机型差异导致行为不可预测 |
 | 5 | **模型必须校验完整性** | 供应链 |
@@ -15,15 +15,31 @@
 
 ## 权限审查
 
+源码清单由 `bash tools/verify-models.sh --static-only` 强制为 8 项 allowlist：
+
+```
+SYSTEM_ALERT_WINDOW
+RECORD_AUDIO
+FOREGROUND_SERVICE
+FOREGROUND_SERVICE_MICROPHONE
+FOREGROUND_SERVICE_SPECIAL_USE   (W6g；麦克风被拒时维持常驻)
+POST_NOTIFICATIONS
+INTERNET                          (ADR-022；仅用户主动模型下载，HTTPS-only)
+READ_EXTERNAL_STORAGE             (maxSdkVersion 32；SAF 为主路径)
+```
+
+构建后再用：
+
 ```bash
-# 权限集合必须恰为 5 项
 aapt2 dump permissions app/build/outputs/apk/debug/app-debug.apk
 ```
 
-预期：`SYSTEM_ALERT_WINDOW`、`RECORD_AUDIO`、`FOREGROUND_SERVICE`、
-`FOREGROUND_SERVICE_MICROPHONE`、`POST_NOTIFICATIONS`。
+预期除上述 8 项外，还会出现 AndroidX 自动注入的
+`com.naoacrtoc.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`。这是框架运行时
+权限，不是新增的业务权限。
 
-多一项即失败（冻结面 F-03）。
+allowlist 之外即失败（冻结面 F-03 / ADR-022）。2026-12-12 SEC 复核：`INTERNET`
+只出现在 `ModelDownloader.kt`，HTTPS-only，无上传/遥测/云 API，无明文流量配置。
 
 ## 数据流审查
 
@@ -37,7 +53,8 @@ aapt2 dump permissions app/build/outputs/apk/debug/app-debug.apk
 
 - 音频缓冲在句末即释放，不得落盘（除非用户显式开启录音保存）。
 - 模型文件存放在应用私有目录。
-- 无任何网络出口。
+- 除 `ModelDownloader` 的用户主动模型下载外，无网络出口；网络 API 只允许出现在该文件。
+- 下载仅 HTTPS，逐文件 SHA-256 校验；拒绝非 HTTPS 重定向；不上传音频、转写、prompt 或设备信息。
 
 ## 供应链审查
 
@@ -69,7 +86,9 @@ SEC 在 ADR 上的签字意味着：**已确认该决策不引入新的隐私/�
 拒绝签字的典型情形：
 
 - 决策需要新增权限但未论证必要性
-- 引入需要网络下载的运行时
+- 新增 F-03 allowlist 之外的权限
+- 引入未经 HTTPS + SHA-256 + 用户主动触发的网络下载
+- 让 `INTERNET` 出现在模型下载器之外
 - 让日志包含用户语音内容
 
 ## 关联

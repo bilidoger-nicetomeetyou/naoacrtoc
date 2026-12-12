@@ -21,11 +21,13 @@
 | [ADR-012](ADR-012-prefill与生成分离优化.md) | prefill 与生成分离优化、KV 前缀缓存复用 | F-13, F-14 | ARCH ✔ SEC ✔ | G-08 |
 | [ADR-014](ADR-014-llamacpp-b11681-gemma4.md) | llama.cpp b6999→b11681 升级与 G-10 记录 | F-05 | ARCH ✔ SEC ✔ | G-10 |
 | [ADR-015](ADR-015-download-models-file-access.md) | 自选模型文件访问（F-03 追加第六项） | **F-03（修订）** | 用户指令 ✔（ARCH/SEC 归档复核待） | G-05-004 |
-| [ADR-022](ADR-022-模型后置下载与APK去权重化.md) | 模型后置下载与 APK 去权重化 | **F-06 / F-07（修订）** | 用户直授 ✔（ARCH/SEC 复签待） | G-00-005, G-04-004, G-04-005 |
+| [ADR-022](ADR-022-模型后置下载与APK去权重化.md) | 模型后置下载与 APK 去权重化 | **F-03 / F-06 / F-07（修订）** | 用户直授 ✔（ARCH/SEC 复签 2026-12-12） | G-00-005, G-04-004, G-04-005 |
 
 > **ADR-005 部分被 ADR-022 修订**：F-07 运行期默认源改为 `hf-mirror.com`；
 > 构建期禁用 HuggingFace、来源记录与 SHA-256 校验继续有效。
 > **ADR-013 被 ADR-022 取代**：正式 APK 不再内置 ASR/TTS/LLM 权重。
+> **ADR-022 将 F-03 权限集合更新为 8 项 allowlist**：`INTERNET` 仅用于用户主动
+> 模型下载，HTTPS-only；其余 7 项不变。
 
 > **ADR-010 部分取代 ADR-002 / ADR-004**：
 > 引擎优先级由「质量最优」改为「实测 RTF 达标」，LLM 线程默认值由 2 改为 4。
