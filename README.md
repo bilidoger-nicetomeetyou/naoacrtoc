@@ -51,6 +51,9 @@ Download the signed Lite APK from
 - Verify the attached `SHA256SUMS` before installing. Download speed depends on
   your network; if you use a mirror or accelerator, still verify the hash
   against the release copy.
+- Optional: track new releases with
+  [Obtainium](https://github.com/ImranR98/Obtainium) —
+  `obtainium://add/https://github.com/bilidoger-nicetomeetyou/naoacrtoc`.
 
 The APK ships no model weights. First launch downloads the speech pack
 (~434 MiB); the optional Qwen3-0.6B LLM is a separate ~409 MiB download. See
@@ -70,8 +73,8 @@ bash tools/gradlew.sh :app:assembleLiteDebug
 # or
 bash tools/gradlew.sh :app:assembleFullDebug
 
-# 4. Static and frozen-constraint checks. Run ``--static-only`` without models;
-#    run without flag when local assets are present.
+# 4. Static and frozen-constraint checks. Run `--static-only` without models;
+#    omit the flag when local assets are present.
 bash tools/verify-models.sh --static-only
 ```
 
@@ -100,9 +103,9 @@ offline before installing. Put the APK and its `SHA256SUMS` file in the same
 directory, then run:
 
 ```bash
-bash tools/verify-release.sh path/to/naoacrtoc-1.0.1-lite-arm64.apk
+bash tools/verify-release.sh path/to/naoacrtoc-1.0.2-lite-arm64.apk
 # or name the sums file explicitly:
-bash tools/verify-release.sh path/to/naoacrtoc-1.0.1-lite-arm64.apk path/to/SHA256SUMS
+bash tools/verify-release.sh path/to/naoacrtoc-1.0.2-lite-arm64.apk path/to/SHA256SUMS
 ```
 
 The script compares the APK hash with `SHA256SUMS` and prints `PASS`. When

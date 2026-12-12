@@ -43,6 +43,8 @@
   `9ea2f700c3dc8127e5625e1820f233004ad3675199ba6706ddd5edd7cea8c656`。
 - 安装前请用同目录的 `SHA256SUMS` 校验。下载速度取决于网络；即使使用镜像或
   加速器，也要用发布页的哈希复核。
+- 可选：用 [Obtainium](https://github.com/ImranR98/Obtainium) 跟踪新版本——
+  `obtainium://add/https://github.com/bilidoger-nicetomeetyou/naoacrtoc`。
 
 APK 不内置模型权重。首次启动下载约 434 MiB 的语音包；可选 Qwen3-0.6B 大模型
 另需约 409 MiB。已知限制见 [RELEASE-NOTES.md](RELEASE-NOTES.md)。
@@ -61,8 +63,8 @@ bash tools/gradlew.sh :app:assembleLiteDebug
 # 或
 bash tools/gradlew.sh :app:assembleFullDebug
 
-# 4. 静态与冻结约束校验。运行 ``--static-only`` 无模型检查；
-#    有本地资产时无需Flag。
+# 4. 静态与冻结约束校验。运行 `--static-only` 无模型检查；
+#    有本地资产时无需该参数。
 bash tools/verify-models.sh --static-only
 ```
 
