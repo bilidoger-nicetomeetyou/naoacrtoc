@@ -150,7 +150,9 @@ Dependencies point one way: `app → core`, `app → llamacpp`,
 The base speech pack (ASR + TTS, including `espeak-ng-data` and the jieba
 dictionary) is about 434 MiB. The optional LLM is downloaded separately.
 `app/src/main/assets/model-manifest.json` is the single source of truth for
-file paths, sizes, SHA-256 hashes, and HTTPS URLs.
+file paths, sizes, SHA-256 hashes, and HTTPS URLs. See
+[docs/model-manifest.md](docs/model-manifest.md) for the schema and validation
+rules.
 
 ## Privacy
 

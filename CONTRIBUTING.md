@@ -40,7 +40,9 @@ You do not need to write Kotlin or C++ to help.
 - **Code.** Start with an issue labelled `good first issue`, or ask on an issue
   before taking a larger task.
 - **Models and packaging.** Model manifest, download verification, and APK size
-  work are useful, but do not commit weights or build outputs.
+  work are useful, but do not commit weights or build outputs. See
+  [`docs/model-manifest.md`](docs/model-manifest.md) for the manifest schema,
+  validation rules, and how to regenerate the manifest.
 
 ## Development environment
 
