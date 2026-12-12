@@ -143,7 +143,8 @@ Activity(Compose) ──状态──▶ PetService(FGS microphone)
 
 基础语音包（ASR + TTS，含 `espeak-ng-data` 与 jieba 词典）约 434 MiB；
 LLM 单独下载。`app/src/main/assets/model-manifest.json` 是文件路径、字节数、
-SHA-256 与 HTTPS 地址的唯一来源。
+SHA-256 与 HTTPS 地址的唯一来源。模式与校验规则见
+[docs/model-manifest.md](docs/model-manifest.md)。
 
 ## 隐私
 
