@@ -23,6 +23,13 @@ The APK and `SHA256SUMS` are attached together.
 
 ### Verification
 
+- Offline one-command check: download the APK and `SHA256SUMS` into the same
+  directory, then run `bash tools/verify-release.sh <apk>` (or pass the sums
+  file explicitly:
+  `bash tools/verify-release.sh <apk> <SHA256SUMS>`). It verifies the
+  SHA-256 hash and, when Android build-tools are available, prints the
+  package, versionCode, versionName, native ABIs, and signing certificate
+  SHA-256. See [`tools/verify-release.sh`](tools/verify-release.sh).
 - `apksigner verify --print-certs`: PASS, V3.0 signer.
 - `zipalign -c -v 4`: PASS.
 - `aapt dump badging`: versionCode 11, versionName 1.0.1, `arm64-v8a` only.
