@@ -30,7 +30,6 @@ body:
       label: Area
       options:
         - Android app
-        - Linux / desktop
         - Speech recognition
         - Speech synthesis
         - Local LLM
