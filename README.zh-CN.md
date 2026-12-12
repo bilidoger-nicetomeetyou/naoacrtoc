@@ -26,9 +26,26 @@
 
 ## 状态
 
-项目仍在持续开发。构建与界面行为已在 Android 17（API 37）模拟器上验证；暂无商店发布。
-公开仓库只包含源码，APK 与模型资产不入库。构建状态、首次启动下载与已知限制见
+项目仍在持续开发。构建与界面行为已在 Android 17（API 37）模拟器上验证；暂无商店发布，
+已签名的 Lite APK 通过
+[GitHub Releases](https://github.com/bilidoger-nicetomeetyou/naoacrtoc/releases) 分发。
+源码仓库不跟踪 APK 与模型资产。构建状态、首次启动下载与已知限制见
 [RELEASE-NOTES.md](RELEASE-NOTES.md)。
+
+## 下载安装
+
+从 [naoacrtoc v1.0.1](https://github.com/bilidoger-nicetomeetyou/naoacrtoc/releases/tag/v1.0.1)
+下载已签名的 Lite APK：
+
+- `naoacrtoc-1.0.1-lite-arm64.apk` — 162,419,652 字节，`arm64-v8a`，
+  Android 8.0+（minSdk 26）。
+- SHA-256：
+  `625023433faf69d15d356356b881850e34b034f828d630494e99c6eaffa65f4d`。
+- 安装前请用同目录的 `SHA256SUMS` 校验。下载速度取决于网络；即使使用镜像或
+  加速器，也要用发布页的哈希复核。
+
+APK 不内置模型权重。首次启动下载约 434 MiB 的语音包；可选 Qwen3-0.6B 大模型
+另需约 409 MiB。已知限制见 [RELEASE-NOTES.md](RELEASE-NOTES.md)。
 
 ## 快速开始
 

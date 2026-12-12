@@ -32,10 +32,29 @@ on its own neural model.
 ## Status
 
 This is an actively developed project. Build and UI behavior are validated on
-an Android 17 (API 37) emulator. There is no store release yet. The public
-repository contains source only; APKs and model assets are not tracked. See
+an Android 17 (API 37) emulator. There is no store release; the signed Lite APK
+is distributed through
+[GitHub Releases](https://github.com/bilidoger-nicetomeetyou/naoacrtoc/releases).
+The source tree does not track APKs or model assets. See
 [RELEASE-NOTES.md](RELEASE-NOTES.md) for build status, first-run downloads, and
 known limits.
+
+## Install
+
+Download the signed Lite APK from
+[naoacrtoc v1.0.1](https://github.com/bilidoger-nicetomeetyou/naoacrtoc/releases/tag/v1.0.1):
+
+- `naoacrtoc-1.0.1-lite-arm64.apk` — 162,419,652 bytes, `arm64-v8a`,
+  Android 8.0+ (minSdk 26).
+- SHA-256:
+  `625023433faf69d15d356356b881850e34b034f828d630494e99c6eaffa65f4d`.
+- Verify the attached `SHA256SUMS` before installing. Download speed depends on
+  your network; if you use a mirror or accelerator, still verify the hash
+  against the release copy.
+
+The APK ships no model weights. First launch downloads the speech pack
+(~434 MiB); the optional Qwen3-0.6B LLM is a separate ~409 MiB download. See
+[RELEASE-NOTES.md](RELEASE-NOTES.md) for known limits.
 
 ## Quick start
 
