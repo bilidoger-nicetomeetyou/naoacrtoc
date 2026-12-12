@@ -51,9 +51,9 @@ bash tools/gradlew.sh :app:assembleLiteDebug
 # or
 bash tools/gradlew.sh :app:assembleFullDebug
 
-# 4. Static and frozen-constraint checks. Asset lines need the optional local
-#    model set; the static scan is still useful without it.
-bash tools/verify-models.sh
+# 4. Static and frozen-constraint checks. Run ``--static-only`` without models;
+#    run without flag when local assets are present.
+bash tools/verify-models.sh --static-only
 ```
 
 `tools/fetch-models.sh all` is only needed for local probes, offline testing,
