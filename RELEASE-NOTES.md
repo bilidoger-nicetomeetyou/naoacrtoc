@@ -3,6 +3,44 @@
 This file records user-visible changes and known limits. The GitHub Releases
 page carries downloadable artifacts when they are available.
 
+## v1.0.1 — first signed Lite APK (2026-12-12)
+
+**Status:** first signed Lite APK build. Distribution is the `v1.0.1` GitHub
+release, with the APK and `SHA256SUMS` attached together.
+
+- Version: `1.0.1` / versionCode 11.
+- Artifact: `naoacrtoc-1.0.1-lite-arm64.apk`.
+- ABI: `arm64-v8a` only.
+- Size: 162,419,652 bytes (signed).
+- SHA-256:
+  `625023433faf69d15d356356b881850e34b034f828d630494e99c6eaffa65f4d`.
+- Signing certificate SHA-256:
+  `C3:09:D0:6B:CA:AA:60:A1:00:44:AA:E8:B5:8C:59:69:5E:D7:16:BB:2A:84:B5:DE:F8:23:B9:47:61:12:A6:E7`.
+- Built from the v1.0.1 source tree; no model weights are bundled.
+- First run downloads the speech pack (~434 MiB, 377 files); the optional
+  Qwen3-0.6B model is ~409 MiB.
+
+### Verification
+
+- `apksigner verify --print-certs`: PASS, V3.0 signer.
+- `zipalign -c -v 4`: PASS.
+- `aapt dump badging`: versionCode 11, versionName 1.0.1, `arm64-v8a` only.
+- `assets/` contains only `model-manifest.json` and
+  `vad/silero_vad.onnx`; no `.gguf` or `assets/install/`.
+
+### Known limits
+
+Same as v1.0.0 below. The validation baseline is an Android 17 (API 37)
+emulator; real-device behavior depends on the device, ROM, and microphone.
+There is no store release.
+
+### Upgrade
+
+This is the first signed binary release. If a previous debug or unsigned build
+is installed, uninstall it before installing this APK because the signing
+certificate differs. Future naoacrtoc releases must use the same signing key to
+update in place.
+
 ## v1.0.0 — source baseline (2026-12-11)
 
 The public source tree is at 1.0.0 / versionCode 10. The current source builds
