@@ -177,6 +177,9 @@ will run device and release gates when needed.
 
 ## Reporting bugs
 
+For model download problems (interrupted transfer, checksum failure, storage),
+see [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) first.
+
 Include:
 
 - App version (`versionName`) or commit (`git rev-parse HEAD`).

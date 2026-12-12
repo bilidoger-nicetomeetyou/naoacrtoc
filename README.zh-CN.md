@@ -60,6 +60,9 @@ bash tools/verify-models.sh
 3. 可选：进入 **设置 → 可选大模型**，下载 Qwen3-0.6B（约 409 MiB），启用完整
    对话（否则使用规则回复）。
 
+下载中断、校验失败或空间不足时，请见
+[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
+
 下载源：`hf-mirror.com`（语音：`csukuangfj`；大模型：`ggml-org`）。清单固定在
 `app/src/main/assets/model-manifest.json`，由 `tools/gen-model-manifest.py`
 生成。
