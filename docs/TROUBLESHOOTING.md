@@ -1,0 +1,100 @@
+# Troubleshooting model downloads
+
+This page covers the one-time downloads: the speech pack (ASR + TTS, about
+434 MiB) and the optional Qwen3-0.6B LLM (about 409 MiB). Both come from
+`hf-mirror.com` over HTTPS. The pinned URLs, sizes, and SHA-256 hashes live in
+[`app/src/main/assets/model-manifest.json`](../app/src/main/assets/model-manifest.json).
+
+The app runs fully offline once the models are installed. It does not use the
+system TTS or ASR engines, and there is no cloud or system fallback.
+
+## 1. Download interrupted or app backgrounded
+
+Downloads are resumable and completed files are kept:
+
+- Each file is written as a temporary `.part` file and only renamed to its
+  final name after size and SHA-256 verification.
+- On retry the downloader sends an HTTP `Range` request and continues from the
+  bytes already written. If the server does not support ranges, that one file
+  restarts from the beginning.
+- Files that already passed verification are skipped on the next run, so a
+  retry does not download them again.
+
+Recovery:
+
+1. Reopen the app.
+2. On the first-run screen, tap **Retry download** (the button shown after a
+   failure). For the LLM, use the download button in **Settings > Optional
+   LLM**.
+3. Do not clear app storage. The models are kept in the app's internal files
+   directory (`filesDir/models/`), and "Clear data" deletes them along with the
+   partial download.
+
+## 2. Checksum verification failure
+
+Before a file is used, the app checks its exact byte count and its SHA-256
+against the manifest:
+
+- A temporary file that fails SHA-256 is deleted, and the next attempt
+  downloads it again.
+- A completed file in the managed model directory that no longer matches the
+  manifest (size or hash) is deleted before the retry.
+
+Recovery:
+
+1. Retry once with the same retry action described above.
+2. If the same file fails again, report the relative path from
+   `model-manifest.json` and the expected SHA-256. Do not attach audio or
+   transcripts.
+
+## 3. Not enough storage
+
+Before writing a file the app checks free space: the remaining bytes for that
+file plus a 16 MiB margin must fit. If they do not, the download fails without
+starting the transfer.
+
+Recovery:
+
+1. Free space on internal storage, then retry. A resumed download needs only
+   the remaining bytes, not the full file size.
+2. Do not move the app to adoptable storage mid-download. The partial files
+   live in the app's internal directory and moving storage can interrupt or
+   invalidate the download.
+
+## 4. `hf-mirror.com` unreachable or slow
+
+The download only works over HTTPS, and a redirect to a non-HTTPS address is
+refused.
+
+Recovery:
+
+1. Check the network connection and DNS resolution for `hf-mirror.com`.
+2. Retry. Slow transfers still make progress and resume after interruption.
+
+There is no cloud fallback and no system TTS/ASR fallback. Until the speech
+pack is installed, speech recognition and speech output cannot work.
+
+Do not download the weights from an unofficial mirror. The manifest pins the
+HTTPS URLs and SHA-256 hashes, and files that do not match are rejected.
+
+## 5. Optional LLM download fails
+
+The LLM is optional. Speech recognition and speech output still work without
+it; replies fall back to rule-based answers.
+
+Recovery: open **Settings > Optional LLM** and retry the LLM download later.
+
+## 6. What to include in a report
+
+- App version (`versionName`) or commit (`git rev-parse HEAD`).
+- Device model and Android version.
+- App variant (`lite` or `full`) and ABI (`arm64-v8a` or `x86_64`).
+- Whether the speech pack and the LLM are installed.
+- Minimal steps, the error text shown in the app, and expected vs. actual
+  behavior.
+- Redacted `adb logcat` output. Remove audio, transcripts, prompts, keys, and
+  absolute paths.
+- For checksum failures: the manifest-relative file path and expected SHA-256.
+
+See [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) for the general bug
+report checklist.
