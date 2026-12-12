@@ -61,9 +61,9 @@ bash tools/gradlew.sh :app:assembleLiteDebug
 # 或
 bash tools/gradlew.sh :app:assembleFullDebug
 
-# 4. 静态与冻结约束校验。模型资产行需要可选的本地模型集；
-#    没有模型时静态扫描仍然有效。
-bash tools/verify-models.sh
+# 4. 静态与冻结约束校验。运行 ``--static-only`` 无模型检查；
+#    有本地资产时无需Flag。
+bash tools/verify-models.sh --static-only
 ```
 
 `tools/fetch-models.sh all` 只在本地探针、离线测试或可选的「内置模型特殊构建」

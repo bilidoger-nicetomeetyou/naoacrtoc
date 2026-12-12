@@ -3,11 +3,31 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
+STATIC_ONLY=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --static-only)
+      STATIC_ONLY=1
+      shift
+      ;;
+    --help)
+      echo "Usage: verify-models.sh [--static-only]"
+      echo "  --static-only  Run only the frozen-constraint static scan"
+      exit 0
+      ;;
+    *)
+      echo "Usage: verify-models.sh [--static-only]" >&2
+      exit 2
+      ;;
+  esac
+done
+
 FAIL=0
 ok()   { printf "  \033[32m✓\033[0m %s\n" "$1"; }
 bad()  { printf "  \033[31m✗\033[0m %s\n" "$1"; FAIL=1; }
 
-echo "== 第三方源码 =="
+if [ "$STATIC_ONLY" -eq 0 ]; then
+  echo "== 第三方源码 =="
 if [ -f third_party/llama.cpp/include/llama.h ]; then
   tag=$(git -C third_party/llama.cpp describe --tags 2>/dev/null || echo "?")
   [ "$tag" = "b11681" ] && ok "llama.cpp $tag" || bad "llama.cpp 版本异常: $tag（应为 b11681，ADR-014）"
@@ -51,6 +71,7 @@ chk_model models/llm/archive Qwen3-0.6B-Q4_K_M.gguf
 # D-ASR-01：asr/zh 主档已退役删除；asr/multi 由 APK assets 打包侧提供（ModelInstaller 解压），
 # 本地 models/ 不持有 multi 档，故无 asr 校验行。
 chk_model models/tts/kokoro-multi-lang-v1_0 model.onnx voices.bin tokens.txt lexicon-zh.txt
+fi
 
 echo "== 冻结约束静态扫描 =="
 # 扫描代码时剥离注释（KDoc/XML 注释里提到禁用项是正常的说明，不是违规）

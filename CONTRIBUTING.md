@@ -87,10 +87,9 @@ bash tools/gradlew.sh :core:test
 bash tools/gradlew.sh :app:testLiteDebugUnitTest
 
 # Frozen-constraint static scan and asset check.
-# Without the optional local model set, the asset lines report missing files
-# and the script exits non-zero; the "冻结约束静态扫描" section must still be
-# clean.
-bash tools/verify-models.sh
+# Without the optional local model set, run ``--static-only`` to check the
+# static scan; the "冻结约束静态扫描" section must still be clean.
+bash tools/verify-models.sh --static-only
 
 # Module-isolation gate: new cross-module coupling pairs must be zero.
 bash tools/check-isolation.sh check-new tools/isolation-baseline.txt
