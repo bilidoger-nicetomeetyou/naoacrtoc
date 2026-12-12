@@ -5,8 +5,9 @@ page carries downloadable artifacts when they are available.
 
 ## v1.0.1 — first signed Lite APK (2026-12-12)
 
-**Status:** first signed Lite APK build. Distribution is the `v1.0.1` GitHub
-release, with the APK and `SHA256SUMS` attached together.
+**Status:** published on 2026-12-12 in the
+[`v1.0.1` GitHub release](https://github.com/bilidoger-nicetomeetyou/naoacrtoc/releases/tag/v1.0.1).
+The APK and `SHA256SUMS` are attached together.
 
 - Version: `1.0.1` / versionCode 11.
 - Artifact: `naoacrtoc-1.0.1-lite-arm64.apk`.
@@ -27,6 +28,12 @@ release, with the APK and `SHA256SUMS` attached together.
 - `aapt dump badging`: versionCode 11, versionName 1.0.1, `arm64-v8a` only.
 - `assets/` contains only `model-manifest.json` and
   `vad/silero_vad.onnx`; no `.gguf` or `assets/install/`.
+- The GitHub asset digest reported for the uploaded APK is
+  `sha256:625023433faf69d15d356356b881850e34b034f828d630494e99c6eaffa65f4d`,
+  matching the local build.
+- Range checks of the first and last 1 MiB of the published download matched
+  the local artifact byte for byte.
+- The attached `SHA256SUMS` is 97 bytes and contains the same hash.
 
 ### Known limits
 
