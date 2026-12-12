@@ -5,9 +5,9 @@ page carries downloadable artifacts when they are available.
 
 ## v1.0.2 — smaller download (2026-12-12)
 
-**Status:** built and signed; publication is pending the user-run upload
-script. The APK and `SHA256SUMS` are attached together in the `v1.0.2` GitHub
-release.
+**Status:** published on 2026-12-12 in the
+[`v1.0.2` GitHub release](https://github.com/bilidoger-nicetomeetyou/naoacrtoc/releases/tag/v1.0.2).
+The APK and `SHA256SUMS` are attached together.
 
 - Version: `1.0.2` / versionCode 12.
 - Artifact: `naoacrtoc-1.0.2-lite-arm64.apk`.
