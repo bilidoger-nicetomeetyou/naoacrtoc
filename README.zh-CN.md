@@ -27,7 +27,8 @@
 ## 状态
 
 项目仍在持续开发。构建与界面行为已在 Android 17（API 37）模拟器上验证；暂无商店发布。
-公开仓库只包含源码，APK 与模型资产不入库。
+公开仓库只包含源码，APK 与模型资产不入库。构建状态、首次启动下载与已知限制见
+[RELEASE-NOTES.md](RELEASE-NOTES.md)。
 
 ## 快速开始
 
@@ -35,12 +36,16 @@
 # 1. 环境准备（免 sudo）：SDK 组件 + vendored llama.cpp
 bash tools/bootstrap.sh
 
-# 2. 构建不含权重的 APK（模型在首次启动后下载）
+# 2. 应用使用的运行时 AAR（模型权重在首次启动后下载）
+bash tools/fetch-models.sh runtime
+
+# 3. 构建不含权重的 APK（模型在首次启动后下载）
 bash tools/gradlew.sh :app:assembleLiteDebug
 # 或
 bash tools/gradlew.sh :app:assembleFullDebug
 
-# 3. 校验（含冻结约束静态扫描）
+# 4. 静态与冻结约束校验。模型资产行需要可选的本地模型集；
+#    没有模型时静态扫描仍然有效。
 bash tools/verify-models.sh
 ```
 
@@ -126,6 +131,16 @@ SHA-256 与 HTTPS 地址的唯一来源。
   音频与聊天内容不上传。
 - 模型下载仅允许 HTTPS，拒绝越界路径，并在使用前校验 SHA-256。
 
+## 贡献
+
+欢迎贡献。构建、测试与提交流程见 [CONTRIBUTING.md](CONTRIBUTING.md)，社区行为准则见
+[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。使用问题请到
+[Discussions](https://github.com/bilidoger-nicetomeetyou/naoacrtoc/discussions)，
+可复现缺陷与功能建议请使用 issue 模板；带有 `good first issue` 标签的任务适合第一次参与。
+
+安全问题请见 [SECURITY.md](SECURITY.md)，不要在公开 issue 中写利用细节、音频、
+转写文本或密钥。
+
 ## 治理
 
 本项目沿用 DisSleepyCat 的治理体例：
@@ -137,7 +152,8 @@ SHA-256 与 HTTPS 地址的唯一来源。
 - `framework/docs/PROJECT-000/` — 架构基线、任务卡、风险与门禁
 - `framework/STATUS.yaml` — 全局进度
 
-**任何参与本项目的 Agent 开工前必须先读 `AGENTS.md`。**
+**任何参与本项目的 Agent 开工前必须先读 `AGENTS.md`；人类贡献者请同时阅读
+[CONTRIBUTING.md](CONTRIBUTING.md)。**
 
 ## 许可
 

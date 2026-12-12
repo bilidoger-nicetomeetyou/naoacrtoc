@@ -33,7 +33,9 @@ on its own neural model.
 
 This is an actively developed project. Build and UI behavior are validated on
 an Android 17 (API 37) emulator. There is no store release yet. The public
-repository contains source only; APKs and model assets are not tracked.
+repository contains source only; APKs and model assets are not tracked. See
+[RELEASE-NOTES.md](RELEASE-NOTES.md) for build status, first-run downloads, and
+known limits.
 
 ## Quick start
 
@@ -41,12 +43,16 @@ repository contains source only; APKs and model assets are not tracked.
 # 1. Environment: SDK components + vendored llama.cpp (no sudo)
 bash tools/bootstrap.sh
 
-# 2. Build a model-free APK (release weights are downloaded on first run)
+# 2. Runtime AAR used by the app (model weights are downloaded on first run)
+bash tools/fetch-models.sh runtime
+
+# 3. Build a model-free APK (release weights are downloaded on first run)
 bash tools/gradlew.sh :app:assembleLiteDebug
 # or
 bash tools/gradlew.sh :app:assembleFullDebug
 
-# 3. Verify, including frozen-constraint static checks
+# 4. Static and frozen-constraint checks. Asset lines need the optional local
+#    model set; the static scan is still useful without it.
 bash tools/verify-models.sh
 ```
 
@@ -136,6 +142,18 @@ file paths, sizes, SHA-256 hashes, and HTTPS URLs.
 - Model downloads are HTTPS-only, path-traversal checked, and verified by
   SHA-256 before use.
 
+## Contributing
+
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the
+build, test, and review workflow, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+for community expectations. Use
+[Discussions](https://github.com/bilidoger-nicetomeetyou/naoacrtoc/discussions)
+for usage questions, and the issue templates for reproducible bugs and feature
+requests. Issues labelled `good first issue` are a good starting point.
+
+Security reports: see [SECURITY.md](SECURITY.md). Do not open a public issue
+with exploit details, audio, transcripts, or keys.
+
 ## Governance
 
 The project keeps the original governance documents:
@@ -147,7 +165,7 @@ The project keeps the original governance documents:
 - `framework/docs/PROJECT-000/` — architecture baseline, task cards, risks
 - `framework/STATUS.yaml` — project status
 
-Read `AGENTS.md` before contributing.
+Read `AGENTS.md` and [CONTRIBUTING.md](CONTRIBUTING.md) before contributing.
 
 ## License
 
