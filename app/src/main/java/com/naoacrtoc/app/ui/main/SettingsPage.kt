@@ -98,10 +98,7 @@ fun SettingsScreen() {
         if (downloads.finished) llmReady = ModelInstaller.hasLlm(ctx)
     }
 
-    // 下载失败只向用户显示本地化通用提示；原始诊断原因留在日志里。
-    LaunchedEffect(downloads.error) {
-        downloads.error?.let { Log.w(TAG, "model download failed: $it") }
-    }
+    // 下载失败只保存有限类别代码（ModelDownloads 已记录类别日志）；UI 映射本地化通用提示。
 
     // 参数输入框：rememberSaveable（切页不丢）；初值取自 Prefs，只写不轮询覆写
     var speedV by rememberSaveable { mutableStateOf(fmt(Prefs.speed(ctx))) }
@@ -211,9 +208,9 @@ fun SettingsScreen() {
                                 Text(stringResource(R.string.settings_download_llm))
                             }
                         }
-                        downloads.error?.let {
+                        downloads.error?.let { code ->
                             Text(
-                                stringResource(R.string.settings_download_failed),
+                                stringResource(downloadErrorMessageRes(code)),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
                             )

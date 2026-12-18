@@ -3,6 +3,7 @@ package com.naoacrtoc.app.speech
 import android.content.Context
 import android.util.Log
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,6 +21,9 @@ import kotlinx.coroutines.launch
  * 同一时刻只允许一个任务；进度/错误通过 [state] 暴露。下载器本身负责
  * HTTPS、断点续传、大小与 SHA-256 校验、`.part` 原子落位；本类只做
  * 多文件编排和总进度聚合。进程被杀后重入会跳过已完成文件。
+ *
+ * `State.error` 只保存 [ModelDownloader.FailureKind.code] 稳定代码，
+ * UI 据此映射有限本地化提示；日志只记录类别、包名、清单相对文件名。
  */
 object ModelDownloads {
     private const val TAG = "ModelDownloads"
@@ -46,14 +50,20 @@ object ModelDownloads {
     fun start(ctx: Context, packId: String = ModelCatalog.LLM_PACK) {
         if (_state.value.running) return
         val app = ctx.applicationContext
-        val pack = runCatching { ModelCatalog.pack(app, packId) }.getOrElse { e ->
-            Log.e(TAG, "读取模型清单失败：$packId", e)
-            _state.value = State(packId = packId, error = "模型清单无效")
+        val pack = runCatching { ModelCatalog.pack(app, packId) }.getOrElse {
+            Log.e(TAG, "读取模型清单失败：pack=$packId code=${ModelDownloader.FailureKind.MANIFEST.code}")
+            _state.value = State(
+                packId = packId,
+                error = ModelDownloader.FailureKind.MANIFEST.code,
+            )
             return
         }
         if (pack == null) {
-            Log.e(TAG, "模型清单缺少包：$packId")
-            _state.value = State(packId = packId, error = "模型清单缺少包")
+            Log.w(TAG, "模型清单缺少包：pack=$packId code=${ModelDownloader.FailureKind.MANIFEST.code}")
+            _state.value = State(
+                packId = packId,
+                error = ModelDownloader.FailureKind.MANIFEST.code,
+            )
             return
         }
 
@@ -65,74 +75,164 @@ object ModelDownloads {
         )
 
         scope.launch {
-            var completed = 0L
-            for ((index, spec) in pack.files.withIndex()) {
+            guardDownloadJob(
+                getState = { _state.value },
+                setState = { _state.value = it },
+                onCancelled = {
+                    Log.w(
+                        TAG,
+                        "模型下载已取消：pack=$packId code=${ModelDownloader.FailureKind.CANCELED.code}",
+                    )
+                },
+                onUnexpected = {
+                    Log.e(
+                        TAG,
+                        "模型下载异常终止：pack=$packId code=${ModelDownloader.FailureKind.UNKNOWN.code}",
+                    )
+                },
+            ) {
+                runPack(app, packId, pack)
+            }
+        }
+    }
+
+    private suspend fun runPack(app: Context, packId: String, pack: ModelCatalog.Pack) {
+        val root = ModelInstaller.internalRoot(app)
+        if (!root.isDirectory && !root.mkdirs()) {
+            fail(packId, ModelDownloader.FailureKind.STORAGE, "stage=storage_precheck")
+            return
+        }
+
+        // D-4/P-D3：下载整包前按剩余字节 + 余量做一次空间预检；
+        // 已完成文件计 0、有效 .part 续传计剩余部分，不删除任何已下载内容。
+        val remaining = DownloadSupport.packBytesNeeded(root, pack.files)
+        if (remaining > 0L &&
+            !DownloadSupport.hasEnoughSpace(
+                root.usableSpace,
+                remaining,
+                ModelDownloader.SPACE_MARGIN_BYTES,
+            )
+        ) {
+            fail(packId, ModelDownloader.FailureKind.INSUFFICIENT_SPACE, "stage=space_precheck")
+            return
+        }
+
+        var completed = 0L
+        for ((index, spec) in pack.files.withIndex()) {
+            _state.value = _state.value.copy(
+                filesDone = index,
+                currentPath = spec.relativePath,
+                downloadedBytes = completed,
+            )
+
+            // 托管目录里的旧文件若与当前清单不符，先删掉再下；否则下载器
+            // 会按安全策略拒绝覆盖。用户自选模型不在这个目录。
+            // 非法相对路径不在此处解析/删除，交由下载器拒绝。
+            val target = DownloadSupport.resolveInside(root, spec.relativePath)
+            if (target != null &&
+                target.isFile &&
+                !DownloadSupport.sizeAndShaMatch(target, spec.sizeBytes, spec.sha256)
+            ) {
+                target.delete()
+            }
+
+            val outcome = ModelDownloader.download(
+                spec = spec,
+                root = root,
+            ) { done, _ ->
                 _state.value = _state.value.copy(
-                    filesDone = index,
-                    currentPath = spec.relativePath,
-                    downloadedBytes = completed,
+                    downloadedBytes = completed + done,
+                    totalBytes = pack.totalBytes,
                 )
+            }
 
-                // 托管目录里的旧文件若与当前清单不符，先删掉再下；否则下载器
-                // 会按安全策略拒绝覆盖。用户自选模型不在这个目录。
-                val target = File(ModelInstaller.internalRoot(app), spec.relativePath)
-                if (target.isFile &&
-                    !DownloadSupport.sizeAndShaMatch(target, spec.sizeBytes, spec.sha256)
-                ) {
-                    target.delete()
-                }
-
-                val outcome = ModelDownloader.download(
-                    spec = spec,
-                    root = ModelInstaller.internalRoot(app),
-                ) { done, _ ->
+            when (outcome) {
+                is ModelDownloader.Outcome.Success,
+                is ModelDownloader.Outcome.AlreadyPresent -> {
+                    completed += spec.sizeBytes
                     _state.value = _state.value.copy(
-                        downloadedBytes = completed + done,
-                        totalBytes = pack.totalBytes,
+                        filesDone = index + 1,
+                        downloadedBytes = completed,
+                        currentPath = null,
                     )
                 }
-
-                when (outcome) {
-                    is ModelDownloader.Outcome.Success,
-                    is ModelDownloader.Outcome.AlreadyPresent -> {
-                        completed += spec.sizeBytes
-                        _state.value = _state.value.copy(
-                            filesDone = index + 1,
-                            downloadedBytes = completed,
-                            currentPath = null,
-                        )
-                    }
-                    is ModelDownloader.Outcome.Failed -> {
-                        // UI 只显示本地化通用失败提示；原始原因（含 HTTP/路径细节）留日志。
-                        Log.w(TAG, "${spec.relativePath} 下载失败：${outcome.reason}", outcome.cause)
-                        _state.value = _state.value.copy(
-                            running = false,
-                            error = outcome.reason,
-                            currentPath = null,
-                        )
-                        return@launch
-                    }
+                is ModelDownloader.Outcome.Failed -> {
+                    // UI/状态只保留有限类别代码；日志不含绝对路径、异常原文或服务器文案。
+                    fail(packId, outcome.kind, "file=${spec.relativePath}")
+                    return
                 }
             }
+        }
 
-            if (packId == ModelCatalog.BASE_PACK &&
-                !ModelInstaller.markInstalled(app, pack.files)
-            ) {
-                Log.e(TAG, "基础模型下载完成但安装清单校验失败")
-                _state.value = _state.value.copy(running = false, error = "模型校验失败")
-                return@launch
-            }
+        if (packId == ModelCatalog.BASE_PACK &&
+            !ModelInstaller.markInstalled(app, pack.files)
+        ) {
+            fail(packId, ModelDownloader.FailureKind.MANIFEST, "stage=manifest_verify")
+            return
+        }
 
-            _state.value = _state.value.copy(
+        _state.value = _state.value.copy(
+            running = false,
+            downloadedBytes = pack.totalBytes,
+            totalBytes = pack.totalBytes,
+            filesDone = pack.files.size,
+            currentPath = null,
+            error = null,
+            finished = true,
+        )
+        Log.i(TAG, "模型包下载完成：pack=$packId files=${pack.files.size}")
+    }
+
+    private fun fail(packId: String, kind: ModelDownloader.FailureKind, detail: String) {
+        Log.w(TAG, "模型下载失败：pack=$packId code=${kind.code} detail=$detail")
+        _state.value = _state.value.copy(
+            running = false,
+            currentPath = null,
+            error = kind.code,
+            finished = false,
+        )
+    }
+}
+
+/**
+ * 下载协程顶层保护：任何未预期异常或取消都不会让
+ * [ModelDownloads.State.running] 卡在 true；异常/取消只记录有限类别代码。
+ * 独立为顶层函数便于 JVM 单测直接覆盖兜底路径。
+ */
+internal suspend fun guardDownloadJob(
+    getState: () -> ModelDownloads.State,
+    setState: (ModelDownloads.State) -> Unit,
+    onCancelled: () -> Unit = {},
+    onUnexpected: () -> Unit = {},
+    block: suspend () -> Unit,
+) {
+    try {
+        block()
+    } catch (e: CancellationException) {
+        onCancelled()
+        setState(
+            getState().copy(
                 running = false,
-                downloadedBytes = pack.totalBytes,
-                totalBytes = pack.totalBytes,
-                filesDone = pack.files.size,
                 currentPath = null,
-                error = null,
-                finished = true,
-            )
-            Log.i(TAG, "模型包下载完成：$packId（${pack.files.size} 个文件）")
+                error = ModelDownloader.FailureKind.CANCELED.code,
+                finished = false,
+            ),
+        )
+        throw e
+    } catch (_: Throwable) {
+        onUnexpected()
+        setState(
+            getState().copy(
+                running = false,
+                currentPath = null,
+                error = ModelDownloader.FailureKind.UNKNOWN.code,
+                finished = false,
+            ),
+        )
+    } finally {
+        val state = getState()
+        if (state.running) {
+            setState(state.copy(running = false, currentPath = null))
         }
     }
 }

@@ -65,7 +65,13 @@
     <string name="setup_downloading">下载中：%1$s / %2$s（%3$d%%）</string>
     <string name="setup_files">文件：%1$d / %2$d</string>
     <string name="setup_current">当前文件：%1$s</string>
-    <string name="setup_failed">下载失败，请检查网络后重试；已完成文件会保留。</string>
+    <string name="download_error_network">下载失败：请检查网络连接后重试；已完成文件会保留。</string>
+    <string name="download_error_storage">下载失败：请检查可用存储空间后重试；已完成文件会保留。</string>
+    <string name="download_error_checksum">下载失败：文件校验不一致，临时文件已丢弃；请重试重新下载。</string>
+    <string name="download_error_http">下载失败：下载服务器返回错误，请稍后重试。</string>
+    <string name="download_error_canceled">下载已取消；已完成文件会保留，可重试续传。</string>
+    <string name="download_error_manifest">模型清单不可用或无效，请重新安装应用或稍后重试。</string>
+    <string name="download_error_other">下载失败，请重试；已完成文件会保留。</string>
     <string name="setup_source">下载源 hf-mirror.com；仅本次下载联网，麦克风音频与聊天内容不上传。</string>
     <string name="setup_license">模型：SenseVoice-Small（ASR）与 Kokoro-82M（TTS），按上游许可证下载使用。</string>
 
@@ -78,7 +84,6 @@
     <string name="settings_lite_no_llm">语音模型已就绪。可下载 Qwen3-0.6B（约 409 MiB）解锁完整对话。</string>
     <string name="settings_downloading">下载中：%1$s / %2$s（%3$d%%）</string>
     <string name="settings_download_llm">下载大模型（约 409 MiB）</string>
-    <string name="settings_download_failed">下载失败，可重试续传。</string>
     <string name="settings_download_source">下载源 hf-mirror.com（语音：csukuangfj；大模型：ggml-org）；仅点击下载时联网，语音与聊天内容不上传。</string>
     <string name="settings_group_permissions">权限状态</string>
     <string name="settings_overlay_title">悬浮窗权限</string>

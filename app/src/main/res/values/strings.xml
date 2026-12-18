@@ -65,7 +65,13 @@
     <string name="setup_downloading">Downloading %1$s / %2$s (%3$d%%)</string>
     <string name="setup_files">Files: %1$d / %2$d</string>
     <string name="setup_current">Current file: %1$s</string>
-    <string name="setup_failed">Download failed. Check your connection and retry; completed files are kept.</string>
+    <string name="download_error_network">Download failed: check your network connection and retry. Completed files are kept.</string>
+    <string name="download_error_storage">Download failed: check available storage and retry. Completed files are kept.</string>
+    <string name="download_error_checksum">Download failed: checksum mismatch. The temporary file was discarded; retry to download it again.</string>
+    <string name="download_error_http">Download failed: the download server returned an error. Retry later.</string>
+    <string name="download_error_canceled">Download canceled. Completed files are kept; retry to resume.</string>
+    <string name="download_error_manifest">Model list is unavailable or invalid. Reinstall the app or retry later.</string>
+    <string name="download_error_other">Download failed. Retry; completed files are kept.</string>
     <string name="setup_source">Source: hf-mirror.com. Network is used only for this download; microphone audio and chat content never leave the device.</string>
     <string name="setup_license">Models: SenseVoice-Small (ASR) and Kokoro-82M (TTS), downloaded under their upstream licenses.</string>
 
@@ -78,7 +84,6 @@
     <string name="settings_lite_no_llm">Speech models are ready. Download Qwen3-0.6B (about 409 MiB) to unlock full conversations.</string>
     <string name="settings_downloading">Downloading: %1$s / %2$s (%3$d%%)</string>
     <string name="settings_download_llm">Download LLM (about 409 MiB)</string>
-    <string name="settings_download_failed">Download failed. You can retry to resume.</string>
     <string name="settings_download_source">Sources: hf-mirror.com (speech: csukuangfj; LLM: ggml-org). Network is used only when you tap Download; voice and chat content are never uploaded.</string>
     <string name="settings_group_permissions">Permissions</string>
     <string name="settings_overlay_title">Overlay permission</string>

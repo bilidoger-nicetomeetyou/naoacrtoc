@@ -2,11 +2,17 @@ package com.naoacrtoc.app.speech
 
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import javax.net.ssl.SSLException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 
@@ -20,7 +26,9 @@ import kotlinx.coroutines.runInterruptible
  * - 生产入口只接受 HTTPS；
  * - `relativePath` 必须落在 `root` 内，拒绝 `..` 与绝对路径；
  * - 目标已存在但哈希不符时**不覆盖**，返回失败，避免误删用户自选模型；
- * - 下载过程只写 `*.part`，校验通过后才改名为正式文件。
+ * - 下载过程只写 `*.part`，校验通过后才改名为正式文件；
+ * - 失败只保留有限类别代码与脱敏说明，不把绝对路径、服务器文案或异常
+ *   原文写入状态/日志。
  *
  * 隐私：应用默认离线；只有用户在设置页主动点“下载大模型”时才会访问
  * [ModelCatalog.QWEN3_URL]，不上传任何本地内容。
@@ -33,6 +41,34 @@ object ModelDownloader {
 
     /** 额外预留空间，避免下满后无法写临时文件/解压。 */
     internal const val SPACE_MARGIN_BYTES = 16L * 1024 * 1024
+
+    /**
+     * 有限失败类别：UI 按代码映射本地化提示，状态/日志只记录代码，
+     * 避免把路径、服务器响应文案或异常堆栈原文扩散到界面与日志。
+     */
+    enum class FailureKind(val code: String) {
+        INVALID_SPEC("invalid_spec"),
+        HTTPS_REQUIRED("https_required"),
+        PATH_REJECTED("path_rejected"),
+        TARGET_EXISTS("target_exists"),
+        STORAGE("storage"),
+        INSUFFICIENT_SPACE("insufficient_space"),
+        NETWORK("network"),
+        HTTP("http"),
+        PROTOCOL("protocol"),
+        CHECKSUM("checksum"),
+        INCOMPLETE("incomplete"),
+        CANCELED("canceled"),
+        IO("io"),
+        MANIFEST("manifest"),
+        UNKNOWN("unknown"),
+        ;
+
+        companion object {
+            fun fromCode(code: String?): FailureKind =
+                entries.firstOrNull { it.code == code } ?: UNKNOWN
+        }
+    }
 
     /** 一个待下载模型文件的完整描述；由后续 manifest 层生成。 */
     data class Spec(
@@ -49,7 +85,13 @@ object ModelDownloader {
     sealed class Outcome {
         data class AlreadyPresent(val file: File) : Outcome()
         data class Success(val file: File, val bytes: Long) : Outcome()
-        data class Failed(val reason: String, val cause: Throwable? = null) : Outcome()
+        data class Failed(
+            val kind: FailureKind,
+            /** 可安全展示/记录的短说明：不含绝对路径、异常原文或服务器文案。 */
+            val reason: String,
+            /** 仅供内部判断/测试；调用方不得把原始异常文本写入日志。 */
+            val cause: Throwable? = null,
+        ) : Outcome()
     }
 
     /**
@@ -64,7 +106,7 @@ object ModelDownloader {
         onProgress: (downloaded: Long, total: Long) -> Unit = { _, _ -> },
     ): Outcome {
         if (!spec.url.startsWith("https://", ignoreCase = true)) {
-            return Outcome.Failed("仅允许 HTTPS 下载")
+            return Outcome.Failed(FailureKind.HTTPS_REQUIRED, "仅允许 HTTPS 下载")
         }
         return runInterruptible(Dispatchers.IO) {
             downloadBlocking(spec, root, onProgress, allowHttp = false)
@@ -83,26 +125,34 @@ object ModelDownloader {
         onProgress: (downloaded: Long, total: Long) -> Unit = { _, _ -> },
         allowHttp: Boolean = false,
     ): Outcome {
-        if (spec.sizeBytes <= 0) return Outcome.Failed("sizeBytes 必须大于 0")
-        if (!DownloadSupport.isSha256(spec.sha256)) return Outcome.Failed("SHA-256 格式无效")
+        if (spec.sizeBytes <= 0) {
+            return Outcome.Failed(FailureKind.INVALID_SPEC, "sizeBytes 必须大于 0")
+        }
+        if (!DownloadSupport.isSha256(spec.sha256)) {
+            return Outcome.Failed(FailureKind.INVALID_SPEC, "SHA-256 格式无效")
+        }
 
         val schemeOk = spec.url.startsWith("https://", ignoreCase = true) ||
             (allowHttp && spec.url.startsWith("http://127.0.0.1:", ignoreCase = true)) ||
             (allowHttp && spec.url.startsWith("http://localhost:", ignoreCase = true))
-        if (!schemeOk) return Outcome.Failed("仅允许 HTTPS 下载")
+        if (!schemeOk) return Outcome.Failed(FailureKind.HTTPS_REQUIRED, "仅允许 HTTPS 下载")
 
         val target = DownloadSupport.resolveInside(root, spec.relativePath)
-            ?: return Outcome.Failed("相对路径越界：${spec.relativePath}")
+            ?: return Outcome.Failed(FailureKind.PATH_REJECTED, "相对路径越界")
         if (target.isFile) {
             if (DownloadSupport.sizeAndShaMatch(target, spec.sizeBytes, spec.sha256)) {
                 return Outcome.AlreadyPresent(target)
             }
-            return Outcome.Failed("目标文件已存在但校验不符：${target.name}（请先删除）")
+            return Outcome.Failed(
+                FailureKind.TARGET_EXISTS,
+                "目标文件已存在但校验不符，请先删除",
+            )
         }
 
-        val parent = target.parentFile ?: return Outcome.Failed("无法解析目标目录")
+        val parent = target.parentFile
+            ?: return Outcome.Failed(FailureKind.PATH_REJECTED, "无法解析目标目录")
         if (!parent.isDirectory && !parent.mkdirs()) {
-            return Outcome.Failed("无法创建目录：${parent.absolutePath}")
+            return Outcome.Failed(FailureKind.STORAGE, "无法创建模型目录")
         }
 
         val part = File(parent, "${target.name}.part")
@@ -118,9 +168,11 @@ object ModelDownloader {
 
         val need = DownloadSupport.bytesNeeded(spec.sizeBytes, existing)
         val free = parent.usableSpace
-        if (free > 0 && free < need + SPACE_MARGIN_BYTES) {
+        if (!DownloadSupport.hasEnoughSpace(free, need, SPACE_MARGIN_BYTES)) {
+            val required = DownloadSupport.requiredBytes(need, SPACE_MARGIN_BYTES)
             return Outcome.Failed(
-                "空间不足：需要 ${DownloadSupport.mib(need + SPACE_MARGIN_BYTES)}，" +
+                FailureKind.INSUFFICIENT_SPACE,
+                "空间不足：需要 ${DownloadSupport.mib(required)}，" +
                     "可用 ${DownloadSupport.mib(free)}",
             )
         }
@@ -129,7 +181,7 @@ object ModelDownloader {
         var conn: HttpURLConnection? = null
         try {
             conn = (URL(spec.url).openConnection() as? HttpURLConnection)
-                ?: return Outcome.Failed("URL 不是 HTTP(S)")
+                ?: return Outcome.Failed(FailureKind.INVALID_SPEC, "URL 不是 HTTP(S)")
             conn.instanceFollowRedirects = true
             conn.connectTimeout = CONNECT_TIMEOUT_MS
             conn.readTimeout = READ_TIMEOUT_MS
@@ -139,7 +191,10 @@ object ModelDownloader {
             val code = conn.responseCode
             val finalProtocol = conn.url.protocol
             if (finalProtocol != "https" && !(allowHttp && isLoopback(conn.url.host))) {
-                return Outcome.Failed("重定向到非 HTTPS 地址，已拒绝")
+                return Outcome.Failed(
+                    FailureKind.HTTPS_REQUIRED,
+                    "重定向到非 HTTPS 地址，已拒绝",
+                )
             }
 
             val start: Long = when (code) {
@@ -153,21 +208,22 @@ object ModelDownloader {
                 }
                 206 -> {
                     val startAt = DownloadSupport.contentRangeStart(conn.getHeaderField("Content-Range"))
-                        ?: return Outcome.Failed("206 响应缺少有效 Content-Range")
+                        ?: return Outcome.Failed(
+                            FailureKind.PROTOCOL,
+                            "206 响应缺少有效 Content-Range",
+                        )
                     if (startAt != existing) {
-                        return Outcome.Failed("续传位置不一致：请求 $existing，服务器 $startAt")
+                        return Outcome.Failed(FailureKind.PROTOCOL, "续传位置不一致")
                     }
                     startAt
                 }
-                416 -> return Outcome.Failed("服务器拒绝续传范围，请删除 ${part.name} 后重试")
-                else -> return Outcome.Failed("HTTP $code ${conn.responseMessage ?: ""}".trim())
+                416 -> return Outcome.Failed(FailureKind.HTTP, "服务器拒绝续传范围，请重试")
+                else -> return Outcome.Failed(FailureKind.HTTP, "HTTP $code")
             }
 
             val contentLength = conn.contentLengthLong
             if (contentLength >= 0 && start + contentLength != spec.sizeBytes) {
-                return Outcome.Failed(
-                    "文件大小不一致：服务器 ${start + contentLength}，清单 ${spec.sizeBytes}",
-                )
+                return Outcome.Failed(FailureKind.PROTOCOL, "文件大小不一致")
             }
 
             conn.inputStream.use { input ->
@@ -177,7 +233,7 @@ object ModelDownloader {
                     var lastReport = start
                     while (true) {
                         if (Thread.currentThread().isInterrupted) {
-                            return Outcome.Failed("下载已取消")
+                            return Outcome.Failed(FailureKind.CANCELED, "下载已取消")
                         }
                         val n = input.read(buf)
                         if (n < 0) break
@@ -197,20 +253,38 @@ object ModelDownloader {
 
             if (part.length() != spec.sizeBytes) {
                 return Outcome.Failed(
-                    "下载不完整：${part.length()} / ${spec.sizeBytes} 字节（临时文件保留，可重试续传）",
+                    FailureKind.INCOMPLETE,
+                    "下载不完整，临时文件保留可续传",
                 )
             }
             if (!DownloadSupport.sha256(part).equals(spec.sha256, ignoreCase = true)) {
                 part.delete()
-                return Outcome.Failed("SHA-256 校验失败，临时文件已删除")
+                return Outcome.Failed(
+                    FailureKind.CHECKSUM,
+                    "SHA-256 校验失败，临时文件已删除",
+                )
             }
             onProgress(spec.sizeBytes, spec.sizeBytes)
             return promote(part, target, spec.sizeBytes)
         } catch (e: Throwable) {
-            return Outcome.Failed("下载失败：${e::class.java.simpleName}: ${e.message}", e)
+            if (e is InterruptedException || Thread.currentThread().isInterrupted) {
+                return Outcome.Failed(FailureKind.CANCELED, "下载已取消")
+            }
+            return Outcome.Failed(classifyException(e), "下载失败", e)
         } finally {
             conn?.disconnect()
         }
+    }
+
+    private fun classifyException(e: Throwable): FailureKind = when (e) {
+        is SocketTimeoutException,
+        is UnknownHostException,
+        is ConnectException,
+        is SocketException,
+        is SSLException,
+        -> FailureKind.NETWORK
+        is IOException -> FailureKind.IO
+        else -> FailureKind.UNKNOWN
     }
 
     private fun promote(part: File, target: File, bytes: Long): Outcome {
@@ -219,7 +293,7 @@ object ModelDownloader {
             Files.move(part.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
             Outcome.Success(target, bytes)
         } catch (e: Throwable) {
-            Outcome.Failed("临时文件落位失败：${e.message}", e)
+            Outcome.Failed(FailureKind.IO, "临时文件落位失败", e)
         }
     }
 
@@ -271,6 +345,67 @@ internal object DownloadSupport {
     }
 
     fun bytesNeeded(total: Long, existing: Long): Long = (total - existing).coerceAtLeast(0L)
+
+    /** 需要字节 + 余量；饱和加法避免极大清单值溢出后误判空间充足。 */
+    fun requiredBytes(needBytes: Long, marginBytes: Long): Long {
+        if (needBytes <= 0L) return 0L
+        if (marginBytes <= 0L) return needBytes
+        return if (needBytes > Long.MAX_VALUE - marginBytes) {
+            Long.MAX_VALUE
+        } else {
+            needBytes + marginBytes
+        }
+    }
+
+    /**
+     * 空间是否足够：`usableSpace` 返回 <= 0 视为未知，不误报空间不足；
+     * 仅在已知可用空间小于所需 + 余量时返回 false。
+     */
+    fun hasEnoughSpace(
+        freeBytes: Long,
+        needBytes: Long,
+        marginBytes: Long = ModelDownloader.SPACE_MARGIN_BYTES,
+    ): Boolean {
+        if (freeBytes <= 0L) return true
+        val required = requiredBytes(needBytes, marginBytes)
+        return required == 0L || freeBytes >= required
+    }
+
+    /**
+     * 计算整包剩余需下载字节数（下载前空间预检）：
+     * 已校验通过的目标文件计 0；有效 `.part` 只计未完成部分；
+     * 其余（含损坏目标/超长或满尺寸待校验 `.part`）按完整大小计。
+     */
+    fun packBytesNeeded(root: File, files: List<ModelDownloader.Spec>): Long {
+        var total = 0L
+        for (spec in files) {
+            val full = spec.sizeBytes.coerceAtLeast(0L)
+            val target = resolveInside(root, spec.relativePath)
+            val remaining = when {
+                target == null -> full
+                target.isFile && sizeAndShaMatch(target, spec.sizeBytes, spec.sha256) -> 0L
+                else -> {
+                    val part = target.parentFile?.let { File(it, "${target.name}.part") }
+                    val existing = if (part != null && part.isFile &&
+                        part.length() < spec.sizeBytes
+                    ) {
+                        part.length()
+                    } else {
+                        0L
+                    }
+                    bytesNeeded(full, existing)
+                }
+            }
+            total = saturatingAdd(total, remaining)
+        }
+        return total
+    }
+
+    private fun saturatingAdd(a: Long, b: Long): Long {
+        if (a <= 0L) return b.coerceAtLeast(0L)
+        if (b <= 0L) return a
+        return if (a > Long.MAX_VALUE - b) Long.MAX_VALUE else a + b
+    }
 
     fun mib(bytes: Long): String = "%.1f MiB".format(bytes / 1048576.0)
 }

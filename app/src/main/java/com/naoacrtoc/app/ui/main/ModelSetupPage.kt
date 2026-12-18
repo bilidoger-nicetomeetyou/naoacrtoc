@@ -115,7 +115,7 @@ fun ModelSetupScreen(onInstalled: () -> Unit) {
             } else {
                 if (state.packId == ModelCatalog.BASE_PACK && state.error != null) {
                     Text(
-                        stringResource(R.string.setup_failed),
+                        stringResource(downloadErrorMessageRes(state.error)),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )

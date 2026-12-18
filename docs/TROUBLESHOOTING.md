@@ -30,7 +30,20 @@ Recovery:
    directory (`filesDir/models/`), and "Clear data" deletes them along with the
    partial download.
 
-## 2. Checksum verification failure
+## 2. Failure messages and diagnostics
+
+The app maps download failures to a short localized message (network,
+storage, checksum, server/HTTP, canceled, model list, or other). The failure
+state keeps only a stable category code, and logs include only that code,
+the pack id, and the manifest-relative file name. Absolute paths, server
+response text, and raw exception messages are not shown in the UI or written
+to download logs.
+
+A failed download also resets the running state even if the download task is
+canceled or hits an unexpected error, so the retry button becomes available
+again.
+
+## 3. Checksum verification failure
 
 Before a file is used, the app checks its exact byte count and its SHA-256
 against the manifest:
@@ -47,21 +60,24 @@ Recovery:
    `model-manifest.json` and the expected SHA-256. Do not attach audio or
    transcripts.
 
-## 3. Not enough storage
+## 4. Not enough storage
 
-Before writing a file the app checks free space: the remaining bytes for that
-file plus a 16 MiB margin must fit. If they do not, the download fails without
-starting the transfer.
+Before downloading a pack, the app checks free space for the remaining bytes
+of the whole pack plus a 16 MiB margin. Files that already passed verification
+count as 0 bytes, and a valid `.part` file counts only its unfinished bytes.
+Each individual file is also checked against the same margin before its
+transfer starts. If space is insufficient, the download fails without opening
+a network connection and keeps existing completed files and resumption data.
 
 Recovery:
 
 1. Free space on internal storage, then retry. A resumed download needs only
-   the remaining bytes, not the full file size.
+   the remaining bytes, not the full pack or file size.
 2. Do not move the app to adoptable storage mid-download. The partial files
    live in the app's internal directory and moving storage can interrupt or
    invalidate the download.
 
-## 4. `hf-mirror.com` unreachable or slow
+## 5. `hf-mirror.com` unreachable or slow
 
 The download only works over HTTPS, and a redirect to a non-HTTPS address is
 refused.
@@ -77,14 +93,14 @@ pack is installed, speech recognition and speech output cannot work.
 Do not download the weights from an unofficial mirror. The manifest pins the
 HTTPS URLs and SHA-256 hashes, and files that do not match are rejected.
 
-## 5. Optional LLM download fails
+## 6. Optional LLM download fails
 
 The LLM is optional. Speech recognition and speech output still work without
 it; replies fall back to rule-based answers.
 
 Recovery: open **Settings > Optional LLM** and retry the LLM download later.
 
-## 6. What to include in a report
+## 7. What to include in a report
 
 - App version (`versionName`) or commit (`git rev-parse HEAD`).
 - Device model and Android version.
@@ -95,6 +111,9 @@ Recovery: open **Settings > Optional LLM** and retry the LLM download later.
 - Redacted `adb logcat` output. Remove audio, transcripts, prompts, keys, and
   absolute paths.
 - For checksum failures: the manifest-relative file path and expected SHA-256.
+- Do not paste absolute filesystem paths, raw exception text, or server
+  response bodies; use the localized message and the stable failure category
+  code shown in the app or log.
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) for the general bug
 report checklist.
