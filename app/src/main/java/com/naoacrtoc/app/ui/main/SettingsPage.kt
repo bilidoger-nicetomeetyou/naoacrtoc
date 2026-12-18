@@ -198,6 +198,13 @@ fun SettingsScreen() {
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                             )
+                            downloadRetryNoticeArgs(downloads)?.let { (retry, max) ->
+                                Text(
+                                    stringResource(R.string.download_retrying, retry, max),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
                         } else {
                             Button(
                                 onClick = { ModelDownloads.start(ctx) },

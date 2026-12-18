@@ -22,8 +22,11 @@ import kotlinx.coroutines.launch
  * HTTPS、断点续传、大小与 SHA-256 校验、`.part` 原子落位；本类只做
  * 多文件编排和总进度聚合。进程被杀后重入会跳过已完成文件。
  *
+ * 瞬时失败（仅 `NETWORK`/`INCOMPLETE`）每文件最多尝试 3 次（1s/3s 退避）；
+ * 其他类别不自动重试；耗尽后保留手动重试与 `.part` 续传。
+ *
  * `State.error` 只保存 [ModelDownloader.FailureKind.code] 稳定代码，
- * UI 据此映射有限本地化提示；日志只记录类别、包名、清单相对文件名。
+ * UI 据此映射有限本地化提示；日志只记录类别、包名、重试次数与等待时长。
  */
 object ModelDownloads {
     private const val TAG = "ModelDownloads"
@@ -38,6 +41,10 @@ object ModelDownloads {
         val currentPath: String? = null,
         val error: String? = null,
         val finished: Boolean = false,
+        /** 当前文件已安排的自动重试次数（0 表示首次尝试）。 */
+        val retryCount: Int = 0,
+        /** 每文件最多自动重试次数，供 UI 展示有限进度。 */
+        val maxRetries: Int = DownloadRetryPolicy.MAX_RETRIES,
     )
 
     /** 应用进程级作用域；进程结束时随进程终止（.part 保留，可续传）。 */
@@ -123,6 +130,7 @@ object ModelDownloads {
                 filesDone = index,
                 currentPath = spec.relativePath,
                 downloadedBytes = completed,
+                retryCount = 0,
             )
 
             // 托管目录里的旧文件若与当前清单不符，先删掉再下；否则下载器
@@ -136,15 +144,28 @@ object ModelDownloads {
                 target.delete()
             }
 
-            val outcome = ModelDownloader.download(
+            val outcome = downloadFileWithRetry(
                 spec = spec,
                 root = root,
-            ) { done, _ ->
-                _state.value = _state.value.copy(
-                    downloadedBytes = completed + done,
-                    totalBytes = pack.totalBytes,
-                )
-            }
+                onProgress = { done, _ ->
+                    _state.value = _state.value.copy(
+                        downloadedBytes = completed + done,
+                        totalBytes = pack.totalBytes,
+                    )
+                },
+                onRetry = { retryNumber, delayMs, kind ->
+                    // 只记录有限类别与次数/等待时长；不写异常原文或任何路径。
+                    Log.w(
+                        TAG,
+                        "模型下载将自动重试：pack=$packId code=${kind.code} " +
+                            "retry=$retryNumber/${DownloadRetryPolicy.MAX_RETRIES} delayMs=$delayMs",
+                    )
+                    _state.value = _state.value.copy(
+                        retryCount = retryNumber,
+                        error = null,
+                    )
+                },
+            )
 
             when (outcome) {
                 is ModelDownloader.Outcome.Success,
@@ -154,6 +175,7 @@ object ModelDownloads {
                         filesDone = index + 1,
                         downloadedBytes = completed,
                         currentPath = null,
+                        retryCount = 0,
                     )
                 }
                 is ModelDownloader.Outcome.Failed -> {
@@ -179,6 +201,7 @@ object ModelDownloads {
             currentPath = null,
             error = null,
             finished = true,
+            retryCount = 0,
         )
         Log.i(TAG, "模型包下载完成：pack=$packId files=${pack.files.size}")
     }

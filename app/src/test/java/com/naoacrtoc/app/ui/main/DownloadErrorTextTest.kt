@@ -2,7 +2,10 @@ package com.naoacrtoc.app.ui.main
 
 import com.naoacrtoc.app.R
 import com.naoacrtoc.app.speech.ModelDownloader
+import com.naoacrtoc.app.speech.ModelDownloads
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DownloadErrorTextTest {
@@ -55,6 +58,31 @@ class DownloadErrorTextTest {
         assertEquals(
             R.string.download_error_other,
             downloadErrorMessageRes("raw /absolute/path detail"),
+        )
+    }
+
+    @Test
+    fun `retry notice is shown only while running with bounded counts`() {
+        assertTrue(R.string.download_retrying > 0)
+        assertNull(downloadRetryNoticeArgs(ModelDownloads.State()))
+        assertNull(downloadRetryNoticeArgs(ModelDownloads.State(running = true, retryCount = 0)))
+        assertNull(downloadRetryNoticeArgs(ModelDownloads.State(running = false, retryCount = 1)))
+        assertNull(
+            downloadRetryNoticeArgs(
+                ModelDownloads.State(running = true, retryCount = 1, maxRetries = 0),
+            ),
+        )
+        assertEquals(
+            1 to 2,
+            downloadRetryNoticeArgs(ModelDownloads.State(running = true, retryCount = 1)),
+        )
+        assertEquals(
+            2 to 2,
+            downloadRetryNoticeArgs(ModelDownloads.State(running = true, retryCount = 2)),
+        )
+        assertEquals(
+            2 to 2,
+            downloadRetryNoticeArgs(ModelDownloads.State(running = true, retryCount = 99)),
         )
     }
 }

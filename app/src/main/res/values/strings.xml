@@ -65,6 +65,7 @@
     <string name="setup_downloading">Downloading %1$s / %2$s (%3$d%%)</string>
     <string name="setup_files">Files: %1$d / %2$d</string>
     <string name="setup_current">Current file: %1$s</string>
+    <string name="download_retrying">Download interrupted. Retrying automatically (%1$d/%2$d); completed files are kept.</string>
     <string name="download_error_network">Download failed: check your network connection and retry. Completed files are kept.</string>
     <string name="download_error_storage">Download failed: check available storage and retry. Completed files are kept.</string>
     <string name="download_error_checksum">Download failed: checksum mismatch. The temporary file was discarded; retry to download it again.</string>

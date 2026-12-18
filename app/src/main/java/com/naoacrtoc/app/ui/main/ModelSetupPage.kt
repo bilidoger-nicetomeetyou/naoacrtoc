@@ -105,6 +105,13 @@ fun ModelSetupScreen(onInstalled: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                downloadRetryNoticeArgs(state)?.let { (retry, max) ->
+                    Text(
+                        stringResource(R.string.download_retrying, retry, max),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 state.currentPath?.substringAfterLast('/')?.let { name ->
                     Text(
                         stringResource(R.string.setup_current, name),

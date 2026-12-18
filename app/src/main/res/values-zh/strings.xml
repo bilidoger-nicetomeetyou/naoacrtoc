@@ -65,6 +65,7 @@
     <string name="setup_downloading">下载中：%1$s / %2$s（%3$d%%）</string>
     <string name="setup_files">文件：%1$d / %2$d</string>
     <string name="setup_current">当前文件：%1$s</string>
+    <string name="download_retrying">下载中断，正在自动重试（%1$d/%2$d）；已完成文件会保留。</string>
     <string name="download_error_network">下载失败：请检查网络连接后重试；已完成文件会保留。</string>
     <string name="download_error_storage">下载失败：请检查可用存储空间后重试；已完成文件会保留。</string>
     <string name="download_error_checksum">下载失败：文件校验不一致，临时文件已丢弃；请重试重新下载。</string>

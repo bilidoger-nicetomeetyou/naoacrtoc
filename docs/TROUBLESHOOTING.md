@@ -19,13 +19,21 @@ Downloads are resumable and completed files are kept:
   restarts from the beginning.
 - Files that already passed verification are skipped on the next run, so a
   retry does not download them again.
+- Transient failures (network exceptions and incomplete transfers) are retried
+  automatically for the same file, at most twice (three attempts total), after
+  waiting 1 second and then 3 seconds. The first-run and Settings download
+  cards show a localized retry notice with the current retry count.
+- If the download task is canceled during a retry wait, cancellation propagates
+  and no further attempt starts. HTTP errors, checksum failures, insufficient
+  space, storage/path/manifest errors, and cancellations are never retried
+  automatically.
 
 Recovery:
 
 1. Reopen the app.
-2. On the first-run screen, tap **Retry download** (the button shown after a
-   failure). For the LLM, use the download button in **Settings > Optional
-   LLM**.
+2. On the first-run screen, tap **Retry download** after a failure or after
+   automatic retries are exhausted (the button shown after a failure). For the
+   LLM, use the download button in **Settings > Optional LLM**.
 3. Do not clear app storage. The models are kept in the app's internal files
    directory (`filesDir/models/`), and "Clear data" deletes them along with the
    partial download.
@@ -38,6 +46,12 @@ state keeps only a stable category code, and logs include only that code,
 the pack id, and the manifest-relative file name. Absolute paths, server
 response text, and raw exception messages are not shown in the UI or written
 to download logs.
+
+While a transient failure is waiting to retry, the download state exposes
+`retryCount` and `maxRetries` (at most 2 automatic retries). Both download
+surfaces use those bounded counts for the localized retry notice. Retry log
+lines contain only the pack id, category code, retry number/limit, and wait
+duration.
 
 A failed download also resets the running state even if the download task is
 canceled or hits an unexpected error, so the retry button becomes available
@@ -85,7 +99,11 @@ refused.
 Recovery:
 
 1. Check the network connection and DNS resolution for `hf-mirror.com`.
-2. Retry. Slow transfers still make progress and resume after interruption.
+2. Retry if automatic retries were exhausted. Slow transfers still make
+   progress and resume after interruption.
+3. Only transient network or incomplete-transfer failures are retried
+   automatically. HTTP errors are not retried automatically; wait and tap
+   **Retry** later.
 
 There is no cloud fallback and no system TTS/ASR fallback. Until the speech
 pack is installed, speech recognition and speech output cannot work.
