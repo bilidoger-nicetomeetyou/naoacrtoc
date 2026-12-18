@@ -62,6 +62,35 @@ class DownloadErrorTextTest {
     }
 
     @Test
+    fun `clear result statuses map to localized resources`() {
+        assertEquals(
+            R.string.download_clear_partial_done,
+            downloadClearResultRes(ModelDownloads.ClearStatus.CLEARED),
+        )
+        assertEquals(
+            R.string.download_clear_partial_nothing,
+            downloadClearResultRes(ModelDownloads.ClearStatus.NOTHING),
+        )
+        assertEquals(
+            R.string.download_clear_partial_busy,
+            downloadClearResultRes(ModelDownloads.ClearStatus.BUSY),
+        )
+        assertEquals(
+            R.string.download_clear_partial_unavailable,
+            downloadClearResultRes(ModelDownloads.ClearStatus.UNAVAILABLE),
+        )
+        assertEquals(
+            R.string.download_clear_partial_failed,
+            downloadClearResultRes(ModelDownloads.ClearStatus.FAILED),
+        )
+        assertTrue(R.string.download_clear_partial_button > 0)
+        assertTrue(R.string.download_clear_partial_confirm_title > 0)
+        assertTrue(R.string.download_clear_partial_confirm_body > 0)
+        assertTrue(R.string.download_clear_partial_confirm_action > 0)
+        assertTrue(R.string.download_clear_partial_cancel > 0)
+    }
+
+    @Test
     fun `retry notice is shown only while running with bounded counts`() {
         assertTrue(R.string.download_retrying > 0)
         assertNull(downloadRetryNoticeArgs(ModelDownloads.State()))

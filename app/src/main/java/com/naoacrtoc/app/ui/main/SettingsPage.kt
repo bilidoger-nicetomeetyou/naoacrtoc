@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -88,6 +89,7 @@ fun SettingsScreen() {
     var modelLabel by remember { mutableStateOf<String?>(null) }
     var models by remember { mutableStateOf<List<File>>(emptyList()) }
     var refreshTick by remember { mutableIntStateOf(0) }
+    var showClearConfirm by remember { mutableStateOf(false) }
 
     // ADR-022：Full/Lite 都可在首启语音包之外下载可选大模型；
     // 下载任务在应用级单例中，切页不取消。
@@ -213,6 +215,12 @@ fun SettingsScreen() {
                                     .heightIn(min = 48.dp),
                             ) {
                                 Text(stringResource(R.string.settings_download_llm))
+                            }
+                            TextButton(
+                                onClick = { showClearConfirm = true },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(stringResource(R.string.download_clear_partial_button))
                             }
                         }
                         downloads.error?.let { code ->
@@ -564,6 +572,34 @@ fun SettingsScreen() {
                 ),
             )
         }
+    }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            title = { Text(stringResource(R.string.download_clear_partial_confirm_title)) },
+            text = { Text(stringResource(R.string.download_clear_partial_confirm_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearConfirm = false
+                        val outcome = ModelDownloads.clearPartialDownloads(ctx)
+                        Toast.makeText(
+                            ctx,
+                            clearPartialDownloadResultMessage(ctx, outcome),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    },
+                ) {
+                    Text(stringResource(R.string.download_clear_partial_confirm_action))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) {
+                    Text(stringResource(R.string.download_clear_partial_cancel))
+                }
+            },
+        )
     }
 }
 

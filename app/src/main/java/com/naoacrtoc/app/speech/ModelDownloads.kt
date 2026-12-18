@@ -206,6 +206,51 @@ object ModelDownloads {
         Log.i(TAG, "模型包下载完成：pack=$packId files=${pack.files.size}")
     }
 
+    enum class ClearStatus { CLEARED, NOTHING, BUSY, UNAVAILABLE, FAILED }
+
+    data class ClearOutcome(
+        val status: ClearStatus,
+        val clearedFiles: Int = 0,
+        val clearedBytes: Long = 0L,
+    )
+
+    /**
+     * D-6/P-D5：显式清理当前包未完成的 `.part` 临时文件（半成品下载恢复入口）。
+     *
+     * - 下载运行中直接拒绝（BUSY），不打断任务、不触碰文件；
+     * - 只清当前包清单文件旁的普通 `.part` 文件，保留正式目标文件/其他包/清单；
+     * - 日志只记录 pack、状态、文件数与字节数，不含路径或异常原文。
+     */
+    fun clearPartialDownloads(ctx: Context, packId: String = ModelCatalog.LLM_PACK): ClearOutcome {
+        if (_state.value.running) {
+            Log.i(TAG, "清理未完成下载被拒绝：pack=$packId status=${ClearStatus.BUSY}")
+            return ClearOutcome(ClearStatus.BUSY)
+        }
+        val app = ctx.applicationContext
+        val pack = runCatching { ModelCatalog.pack(app, packId) }.getOrNull()
+        val outcome = clearDownloadParts(
+            nowRunning = _state.value.running,
+            pack = pack,
+            root = ModelInstaller.internalRoot(app),
+        )
+        when (outcome.status) {
+            ClearStatus.UNAVAILABLE -> Log.w(
+                TAG,
+                "清理未完成下载失败：pack=$packId status=${outcome.status}",
+            )
+            ClearStatus.BUSY -> Log.i(
+                TAG,
+                "清理未完成下载被拒绝：pack=$packId status=${outcome.status}",
+            )
+            else -> Log.i(
+                TAG,
+                "清理未完成下载：pack=$packId status=${outcome.status} " +
+                    "files=${outcome.clearedFiles} bytes=${outcome.clearedBytes}",
+            )
+        }
+        return outcome
+    }
+
     private fun fail(packId: String, kind: ModelDownloader.FailureKind, detail: String) {
         Log.w(TAG, "模型下载失败：pack=$packId code=${kind.code} detail=$detail")
         _state.value = _state.value.copy(
@@ -215,6 +260,30 @@ object ModelDownloads {
             finished = false,
         )
     }
+}
+
+/**
+ * 纯计数编排（JVM 单测可覆盖）：运行中直接 BUSY 且不触碰文件；
+ * 清单缺失返回 UNAVAILABLE；其余委托 [IncompleteDownloadCleaner]。
+ */
+internal fun clearDownloadParts(
+    nowRunning: Boolean,
+    pack: ModelCatalog.Pack?,
+    root: File,
+): ModelDownloads.ClearOutcome {
+    if (nowRunning) return ModelDownloads.ClearOutcome(ModelDownloads.ClearStatus.BUSY)
+    if (pack == null) return ModelDownloads.ClearOutcome(ModelDownloads.ClearStatus.UNAVAILABLE)
+    val result = IncompleteDownloadCleaner.clearParts(root, pack.files)
+    val status = when {
+        result.failedFiles > 0 -> ModelDownloads.ClearStatus.FAILED
+        result.clearedFiles > 0 -> ModelDownloads.ClearStatus.CLEARED
+        else -> ModelDownloads.ClearStatus.NOTHING
+    }
+    return ModelDownloads.ClearOutcome(
+        status = status,
+        clearedFiles = result.clearedFiles,
+        clearedBytes = result.clearedBytes,
+    )
 }
 
 /**

@@ -38,6 +38,24 @@ Recovery:
    directory (`filesDir/models/`), and "Clear data" deletes them along with the
    partial download.
 
+### Clearing unfinished temporary files
+
+If a partial download cannot continue (for example a damaged `.part` file),
+both download surfaces offer an explicit **Clear unfinished download** action:
+
+- On the first-run screen it appears after a download failure.
+- In **Settings > Optional LLM** it is available whenever the LLM is not
+  installed and no download is running.
+
+Tapping it opens a confirmation dialog. Only `.part` temporary files for that
+pack's manifest entries are deleted; completed/valid model files, other packs,
+the install manifest, your own selected models, settings, and chat history are
+kept. Paths outside the app model directory, absolute paths, symlinks, and
+non-regular entries are skipped. While a download is running the action is
+refused and does not interrupt the task. After clearing, a short localized
+message reports how many temporary files and how much data were removed; logs
+record only the pack id, status, and counts, not paths or raw errors.
+
 ## 2. Failure messages and diagnostics
 
 The app maps download failures to a short localized message (network,
@@ -117,6 +135,8 @@ The LLM is optional. Speech recognition and speech output still work without
 it; replies fall back to rule-based answers.
 
 Recovery: open **Settings > Optional LLM** and retry the LLM download later.
+If retries keep failing, use **Clear unfinished download** there to discard the
+LLM pack's `.part` files and start over without clearing app data.
 
 ## 7. What to include in a report
 
