@@ -255,6 +255,12 @@ object ModelInstaller {
     }
 
     /**
+     * 是否留有 base 安装记录（P-C2 手动深检选择已安装包用）。
+     * 只判断清单文件存在，不解析内容也不校验文件完整性，避免损坏文件导致跳过检查。
+     */
+    internal fun hasBaseInstallRecord(dir: File): Boolean = manifestFile(dir).isFile
+
+    /**
      * 下载器逐文件校验完成后调用：把整个基础包的实际字节数写成安装清单。
      *
      * 不是只记录 [REQUIRED] 哨兵：清单覆盖 `model-manifest.json` 里 base

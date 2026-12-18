@@ -92,7 +92,27 @@ Recovery:
    `model-manifest.json` and the expected SHA-256. Do not attach audio or
    transcripts.
 
-## 4. Not enough storage
+## 4. Manually verify installed model files
+
+**Settings > Model integrity** provides a manual **Verify installed models
+(SHA-256)** action. It reads the bundled manifest and checks every file of the
+installed base speech pack (when its install record exists) and the optional
+LLM (when its file entry exists) against the pinned exact byte count and
+SHA-256.
+
+- It is read-only: it never deletes, repairs, moves, or rewrites model files,
+  user-selected models, or settings.
+- It runs only when you tap the button. It does not run on app startup and it
+  uses no network or upload.
+- The result reports only six counts: checked, passed, missing, size mismatch,
+  SHA-256 mismatch, and unreadable. No file paths or raw errors are shown or
+  logged. While it is running you can tap **Cancel check**; canceled or failed
+  runs leave the action available to try again.
+- If it reports problems, use **Retry download** or **Clear unfinished
+  download** where applicable, or reinstall the pack. Do not clear app data
+  unless you accept losing chat history and settings.
+
+## 5. Not enough storage
 
 Before downloading a pack, the app checks free space for the remaining bytes
 of the whole pack plus a 16 MiB margin. Files that already passed verification
@@ -109,7 +129,7 @@ Recovery:
    live in the app's internal directory and moving storage can interrupt or
    invalidate the download.
 
-## 5. `hf-mirror.com` unreachable or slow
+## 6. `hf-mirror.com` unreachable or slow
 
 The download only works over HTTPS, and a redirect to a non-HTTPS address is
 refused.
@@ -129,7 +149,7 @@ pack is installed, speech recognition and speech output cannot work.
 Do not download the weights from an unofficial mirror. The manifest pins the
 HTTPS URLs and SHA-256 hashes, and files that do not match are rejected.
 
-## 6. Optional LLM download fails
+## 7. Optional LLM download fails
 
 The LLM is optional. Speech recognition and speech output still work without
 it; replies fall back to rule-based answers.
@@ -138,7 +158,7 @@ Recovery: open **Settings > Optional LLM** and retry the LLM download later.
 If retries keep failing, use **Clear unfinished download** there to discard the
 LLM pack's `.part` files and start over without clearing app data.
 
-## 7. What to include in a report
+## 8. What to include in a report
 
 - App version (`versionName`) or commit (`git rev-parse HEAD`).
 - Device model and Android version.

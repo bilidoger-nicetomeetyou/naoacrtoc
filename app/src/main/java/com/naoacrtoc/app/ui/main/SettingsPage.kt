@@ -62,6 +62,7 @@ import com.naoacrtoc.app.R
 import com.naoacrtoc.app.settings.Prefs
 import com.naoacrtoc.app.speech.ModelDownloads
 import com.naoacrtoc.app.speech.ModelInstaller
+import com.naoacrtoc.app.speech.ModelIntegrityChecker
 import com.naoacrtoc.core.router.RouteTable
 import java.io.File
 import java.util.Locale
@@ -74,8 +75,8 @@ private const val TAG = "SettingsPage"
 /**
  * 设置页（Compose M3 重写）。
  *
- * 分组（2026-12-09 修订）：权限状态 / 对话 / 模型 / 推理参数 / 语音合成（TTS）/
- * 聊天记录 / 关于；Lite 构建隐藏“模型/推理参数”，页头增加无大模型说明。
+ * 分组（2026-12-18 修订）：模型完整性 / 权限状态 / 对话 / 识别语言 / 模型 / 推理参数 /
+ * 语音合成（TTS）/ 聊天记录 / 关于；Lite 构建隐藏“模型/推理参数”，页头增加无大模型说明。
  * 页头「设置」+ 副标（单页单 headline）。
  * 状态行 2s 轮询（悬浮窗/麦克风/当前模型/Download/Models 便捷列表；Lite 不轮询模型）；
  * 参数输入框的值走 rememberSaveable 且**不**被轮询覆写。
@@ -97,6 +98,7 @@ fun SettingsScreen() {
     var llmReady by remember { mutableStateOf(ModelInstaller.hasLlm(ctx)) }
     val hasLlmPath = llmReady || modelLabel != null
     val downloads by ModelDownloads.state.collectAsState()
+    val integrity by ModelIntegrityChecker.state.collectAsState()
     LaunchedEffect(downloads.finished) {
         if (downloads.finished) llmReady = ModelInstaller.hasLlm(ctx)
     }
@@ -235,6 +237,61 @@ fun SettingsScreen() {
                             stringResource(R.string.settings_download_source),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
+        // ── 模型完整性（P-C2：仅手动触发、只读离线深检）──
+        SettingGroup(stringResource(R.string.settings_group_integrity)) {
+            Column(
+                Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    stringResource(R.string.settings_integrity_sub),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Button(
+                    onClick = { ModelIntegrityChecker.start(ctx) },
+                    enabled = !integrity.running,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                ) {
+                    Text(
+                        stringResource(
+                            if (integrity.running) R.string.settings_integrity_running
+                            else R.string.settings_integrity_button,
+                        ),
+                    )
+                }
+                if (integrity.running) {
+                    TextButton(
+                        onClick = { ModelIntegrityChecker.cancel() },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.settings_integrity_cancel))
+                    }
+                } else {
+                    integrity.error?.let { error ->
+                        Text(
+                            stringResource(modelIntegrityErrorRes(error)),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    integrity.outcome?.let { outcome ->
+                        Text(
+                            modelIntegrityOutcomeMessage(ctx, outcome),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = when {
+                                outcome.clean -> MaterialTheme.colorScheme.primary
+                                outcome.hasIssues -> MaterialTheme.colorScheme.error
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                         )
                     }
                 }

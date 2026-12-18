@@ -83,6 +83,16 @@
     <string name="download_clear_partial_busy">Download in progress. Try clearing again after it finishes.</string>
     <string name="download_clear_partial_failed">Some temporary files could not be cleared. Try again later.</string>
     <string name="download_clear_partial_unavailable">Model list is unavailable. Restart the app and try again.</string>
+    <string name="settings_group_integrity">Model integrity</string>
+    <string name="settings_integrity_sub">Manually checks installed speech and optional LLM files against the bundled exact sizes and SHA-256. Read-only, offline, and only run when you tap the button.</string>
+    <string name="settings_integrity_button">Verify installed models (SHA-256)</string>
+    <string name="settings_integrity_running">Checking installed models…</string>
+    <string name="settings_integrity_cancel">Cancel check</string>
+    <string name="settings_integrity_nothing">No installed model files to verify.</string>
+    <string name="settings_integrity_ok">Model check passed: %1$d file(s) verified.</string>
+    <string name="settings_integrity_issues">Check finished: %1$d checked, %2$d passed; missing %3$d, size mismatch %4$d, SHA-256 mismatch %5$d, unreadable %6$d. No files were changed.</string>
+    <string name="settings_integrity_canceled">Model check canceled. You can try again.</string>
+    <string name="settings_integrity_failed">Model check could not complete. Try again.</string>
     <string name="setup_source">Source: hf-mirror.com. Network is used only for this download; microphone audio and chat content never leave the device.</string>
     <string name="setup_license">Models: SenseVoice-Small (ASR) and Kokoro-82M (TTS), downloaded under their upstream licenses.</string>
 
