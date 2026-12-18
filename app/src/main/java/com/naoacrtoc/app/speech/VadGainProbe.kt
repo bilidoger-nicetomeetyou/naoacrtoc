@@ -2,6 +2,7 @@ package com.naoacrtoc.app.speech
 
 import android.content.Context
 import com.naoacrtoc.core.util.AppLog
+import com.naoacrtoc.core.util.LogPrivacy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -99,7 +100,7 @@ object VadGainProbe {
             }
         }
     } catch (e: Throwable) {
-        AppLog.w(TAG, "WAV 解码失败 ${f.name}: ${e.message}")
+        AppLog.w(TAG, "WAV 解码失败 ${f.name}: code=${LogPrivacy.errorCode(e)}")
         null
     }
 }

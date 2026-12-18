@@ -2,6 +2,7 @@ package com.naoacrtoc.app.conversation
 
 import android.content.Context
 import com.naoacrtoc.core.util.AppLog
+import com.naoacrtoc.core.util.LogPrivacy
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.concurrent.atomic.AtomicLong
@@ -49,7 +50,7 @@ class ChatAudioStore(context: Context) {
             }
             name
         }.onFailure { e ->
-            AppLog.w("ChatAudio", "WAV 落盘失败 $name: ${e.message}")
+            AppLog.w("ChatAudio", "WAV 落盘失败 $name: code=${LogPrivacy.errorCode(e)}")
             f.delete()
         }.getOrNull()
     }
@@ -76,7 +77,7 @@ class ChatAudioStore(context: Context) {
                     ((bytes[26].toInt() and 0xFF) shl 16) or ((bytes[27].toInt() and 0xFF) shl 24)
             out to sr
         }.onFailure { e ->
-            AppLog.w("ChatAudio", "WAV 读取失败 $name: ${e.message}")
+            AppLog.w("ChatAudio", "WAV 读取失败 $name: code=${LogPrivacy.errorCode(e)}")
         }.getOrNull()
     }
 

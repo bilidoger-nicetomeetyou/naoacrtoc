@@ -7,6 +7,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.util.Log
+import com.naoacrtoc.core.util.LogPrivacy
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -55,7 +56,7 @@ object SrcTest {
             val rec = try {
                 AudioRecord(src, SR, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf * 2, 8192))
             } catch (e: Throwable) {
-                Log.e(TAG, "$name 创建失败: ${e.message}"); continue
+                Log.e(TAG, "$name 创建失败: code=${LogPrivacy.errorCode(e)}"); continue
             }
             if (rec.state != AudioRecord.STATE_INITIALIZED) {
                 Log.e(TAG, "$name 未初始化"); rec.release(); continue
@@ -91,7 +92,7 @@ object SrcTest {
                 asr.accept(pcm)
                 asr.finish().trim()
             } catch (e: Throwable) {
-                "ERR:${e.message}"
+                "ERR:${LogPrivacy.errorCode(e)}"
             } finally {
                 asr.close()
             }
@@ -105,7 +106,7 @@ object SrcTest {
 
             Log.i(
                 TAG,
-                "$name ${"%.2f".format(total / SR.toDouble())}s peak=$peak rms=${"%.1f".format(rms)} → ASR[$text]",
+                "$name ${"%.2f".format(total / SR.toDouble())}s peak=$peak rms=${"%.1f".format(rms)} → ASR ${LogPrivacy.textMeta(text)}",
             )
         }
         Log.i(TAG, "=== SRCTEST_DONE ===")

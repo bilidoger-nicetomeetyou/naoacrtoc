@@ -2,6 +2,7 @@ package com.naoacrtoc.app.speech
 
 import android.content.Context
 import com.naoacrtoc.core.util.AppLog
+import com.naoacrtoc.core.util.LogPrivacy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -36,11 +37,11 @@ object AsrBench {
             ?: emptyList()
         AppLog.i(TAG, "=== ASR 档实测 dir=${dir.name} 语料=${wavs.size} 段 lang=${LANGS} ===")
         if (!dir.isDirectory) {
-            AppLog.e(TAG, "模型目录缺失 $dir")
+            AppLog.e(TAG, "模型目录缺失")
             return@withContext
         }
         if (wavs.isEmpty()) {
-            AppLog.w(TAG, "inject/ 无 wav（$inject）——先 adb push 语料")
+            AppLog.w(TAG, "inject/ 无 wav——先 adb push 语料")
             return@withContext
         }
 
@@ -65,7 +66,7 @@ object AsrBench {
                     AppLog.i(
                         TAG,
                         "[$lang] ${f.name} ${"%.2f".format(audioMs / 1000.0)}s peak=$peak " +
-                            "→ ${ms}ms RTF=${"%.2f".format(rtf)} | [$text]",
+                            "→ ${ms}ms RTF=${"%.2f".format(rtf)} | ${LogPrivacy.textMeta(text)}",
                     )
                 }
                 val rtfAll = if (totalAudio > 0) totalMs.toDouble() / totalAudio else Double.NaN
@@ -75,7 +76,7 @@ object AsrBench {
                         "平均 RTF=${"%.2f".format(rtfAll)}",
                 )
             } catch (e: Throwable) {
-                AppLog.e(TAG, "[$lang] FAIL ${e::class.java.simpleName}: ${e.message}", e)
+                AppLog.e(TAG, "[$lang] FAIL code=${LogPrivacy.errorCode(e)}")
             } finally {
                 runCatching { engine.close() }
             }
@@ -96,7 +97,7 @@ object AsrBench {
             .asShortBuffer().get(pcm)
         pcm
     } catch (e: Throwable) {
-        AppLog.e(TAG, "读 wav 失败 ${f.name}: ${e.message}")
+        AppLog.e(TAG, "读 wav 失败 ${f.name}: code=${LogPrivacy.errorCode(e)}")
         null
     }
 

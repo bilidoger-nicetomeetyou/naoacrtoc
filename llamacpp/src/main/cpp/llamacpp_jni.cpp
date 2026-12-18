@@ -110,7 +110,8 @@ JNIEXPORT void JNICALL
 Java_com_naoacrtoc_llamacpp_LlamaBridge_nativeInit(JNIEnv *, jclass) {
     std::call_once(g_backend_once, []() {
         llama_log_set([](ggml_log_level level, const char *text, void *) {
-            LOGI("[%s] %s", level == GGML_LOG_LEVEL_ERROR ? "ERR" : "INF", text);
+            const size_t len = text ? std::strlen(text) : 0;
+            LOGI("[%s] log_len=%zu", level == GGML_LOG_LEVEL_ERROR ? "ERR" : "INF", len);
         }, nullptr);
         llama_backend_init();
         g_backend_ready.store(true);
@@ -128,7 +129,7 @@ Java_com_naoacrtoc_llamacpp_LlamaBridge_nativeLoadModel(
         jstring model_path, jint n_ctx, jint n_threads, jboolean no_prefix_reuse) {
     auto *s = new Session();
     const char *path = env->GetStringUTFChars(model_path, nullptr);
-    LOGI("加载模型: %s (n_ctx=%d threads=%d)", path, n_ctx, n_threads);
+    LOGI("加载模型: n_ctx=%d threads=%d", n_ctx, n_threads);
 
     auto *model = llama_model_load_from_file(path, llama_model_default_params());
     env->ReleaseStringUTFChars(model_path, path);
@@ -180,7 +181,7 @@ Java_com_naoacrtoc_llamacpp_LlamaBridge_nativeLoadModel(
                 if (c < mask_n) tp.cpumask[c] = true;
             }
             auto *pool = ggml_threadpool_new(&tp);
-            LOGI("threadpool new=%p mask=%d,%d,%d,%d", (void *) pool,
+            LOGI("threadpool mask=%d,%d,%d,%d",
                  big[0], big[1], big[2], big[3]);
             if (pool) {
                 s->tpool = pool;

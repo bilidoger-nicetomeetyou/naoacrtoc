@@ -5,6 +5,7 @@ import com.naoacrtoc.app.llm.LlamaLlmPort
 import com.naoacrtoc.core.pipeline.PetPromptBuilder
 import com.naoacrtoc.core.pipeline.Turn
 import com.naoacrtoc.core.util.AppLog
+import com.naoacrtoc.core.util.LogPrivacy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -71,7 +72,7 @@ object DegenerateProbe {
                 AppLog.i(
                     TAG,
                     "#${i + 1} ${if (ok) "OK  " else "空!!"} ${ms}ms len=${r.length} " +
-                        "输入=[${input.take(20)}] 输出=[${r.take(30)}]",
+                        "输入=${LogPrivacy.textMeta(input)} 输出=${LogPrivacy.textMeta(r)}",
                 )
             }
             AppLog.i(
@@ -80,7 +81,7 @@ object DegenerateProbe {
                     "(retries=$retries) 判定=${if (empty == 0) "PASS" else "FAIL"} ===",
             )
         } catch (e: Throwable) {
-            AppLog.e(TAG, "FAIL ${e::class.java.simpleName}: ${e.message}")
+            AppLog.e(TAG, "FAIL code=${LogPrivacy.errorCode(e)}")
         } finally {
             llm.release()
         }

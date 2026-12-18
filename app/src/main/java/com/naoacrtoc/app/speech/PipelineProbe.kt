@@ -3,6 +3,7 @@ package com.naoacrtoc.app.speech
 import android.content.Context
 import com.naoacrtoc.core.pipeline.SentenceSplitter
 import com.naoacrtoc.core.util.AppLog
+import com.naoacrtoc.core.util.LogPrivacy
 import com.naoacrtoc.llamacpp.LlamaBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -148,9 +149,9 @@ object PipelineProbe {
             } else {
                 AppLog.i(TAG, "C 路径本次未产生切分点（模型输出单句无句末标点），首音频延迟无法测量")
             }
-            AppLog.i(TAG, "切分结果：${sentences.size} 句 预览=${sentences.take(2)}")
+            AppLog.i(TAG, "切分结果：${sentences.size} 句 首句长度=${sentences.firstOrNull()?.length ?: 0}")
         } catch (e: Throwable) {
-            AppLog.e(TAG, "FAIL ${e::class.java.simpleName}: ${e.message}")
+            AppLog.e(TAG, "FAIL code=${LogPrivacy.errorCode(e)}")
         } finally {
             tts.close(); bridge.unload(); bridge.releaseCallback()
         }

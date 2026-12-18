@@ -4,6 +4,7 @@ import android.content.Context
 import com.naoacrtoc.core.pipeline.PetPromptBuilder
 import com.naoacrtoc.core.pipeline.Turn
 import com.naoacrtoc.core.util.AppLog
+import com.naoacrtoc.core.util.LogPrivacy
 import com.naoacrtoc.llamacpp.LlamaBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -41,7 +42,7 @@ object KvProbe {
         val bridge = LlamaBridge()
         try {
             bridge.loadModel(gguf.absolutePath, nCtx = 2048, nThreads = 4)
-                .onFailure { AppLog.e(TAG, "加载失败: ${it.message}"); return@withContext }
+                .onFailure { AppLog.e(TAG, "加载失败: code=${LogPrivacy.errorCode(it)}"); return@withContext }
 
             AppLog.i(TAG, "=== 连续 4 轮 prefill（system prompt 恒定）===")
             questions.forEachIndexed { i, q ->
@@ -57,9 +58,9 @@ object KvProbe {
 
                 AppLog.i(
                     TAG,
-                    "第${i + 1}轮 问[${q}] prefill ${pfMs}ms 生成 ${genMs}ms ok=$ok",
+                    "第${i + 1}轮 问=${LogPrivacy.textMeta(q)} prefill ${pfMs}ms 生成 ${genMs}ms ok=$ok",
                 )
-                AppLog.i(TAG, "   答[${sb.toString().take(30)}]")
+                AppLog.i(TAG, "   答=${LogPrivacy.textMeta(sb.toString())}")
 
                 // 累积历史，模拟真实多轮
                 history.addLast(Turn(Turn.Role.USER, q))
@@ -71,7 +72,7 @@ object KvProbe {
                     "若答案开始重复/串味 → 缓存复用有 bug，必须回退",
             )
         } catch (e: Throwable) {
-            AppLog.e(TAG, "FAIL ${e::class.java.simpleName}: ${e.message}")
+            AppLog.e(TAG, "FAIL code=${LogPrivacy.errorCode(e)}")
         } finally {
             bridge.unload(); bridge.releaseCallback()
         }

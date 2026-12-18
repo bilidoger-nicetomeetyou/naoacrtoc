@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.util.Log
+import com.naoacrtoc.core.util.LogPrivacy
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -258,7 +259,7 @@ fun SettingsScreen() {
                             ),
                         )
                     }.onFailure {
-                        Log.w(TAG, "open overlay settings failed: ${it.message}", it)
+                        Log.w(TAG, "open overlay settings failed: code=${LogPrivacy.errorCode(it)}")
                         Toast.makeText(ctx, ctx.getString(R.string.settings_open_settings_failed), Toast.LENGTH_SHORT).show()
                     }
                 },

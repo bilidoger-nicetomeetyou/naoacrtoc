@@ -181,14 +181,22 @@ will run device and release gates when needed.
 For model download problems (interrupted transfer, checksum failure, storage),
 see [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) first.
 
+For crashes, native failures, or ANRs, follow
+[docs/crash-reporting.md](docs/crash-reporting.md) for minimal local log
+capture, the redaction checklist, and the crash report template. The app has no
+crash-reporting SDK, no telemetry, and never uploads logs automatically.
+
 Include:
 
 - App version (`versionName`) or commit (`git rev-parse HEAD`).
 - Device model, Android version, ABI, and app variant (`full` or `lite`).
 - Whether the speech pack and optional LLM are installed.
 - Minimal steps, expected behavior, and actual behavior.
-- Redacted `adb logcat` output. Remove audio, transcripts, prompts, keys, and
-  absolute paths.
+- Redacted `adb logcat` output or crash excerpt. Remove audio, transcripts,
+  replies, TTS sentences, prompts, keys, raw exception messages, stack traces,
+  and absolute paths. Current app logs record text only as lengths (`len=...`)
+  and errors as bounded codes, but review older-build and system lines
+  manually before posting.
 
 Do not attach audio recordings or full transcripts unless a maintainer
 explicitly asks for a minimal, consented sample through a private channel.

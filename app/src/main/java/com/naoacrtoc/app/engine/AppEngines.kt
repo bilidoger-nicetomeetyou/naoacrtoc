@@ -8,6 +8,7 @@ import com.naoacrtoc.app.conversation.ConversationEngine
 import com.naoacrtoc.app.speech.ModelInstaller
 import com.naoacrtoc.core.pipeline.PetState
 import com.naoacrtoc.core.pipeline.Turn
+import com.naoacrtoc.core.util.LogPrivacy
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
@@ -114,7 +115,7 @@ object AppEngines {
             //    prefill 2624ms、首音频 5.3s；预热后 520ms / 200ms 级
             if (warmupDone.compareAndSet(false, true)) {
                 runCatching { engine?.warmUp() }
-                    .onFailure { Log.w(TAG, "预热失败: ${it.message}") }
+                    .onFailure { Log.w(TAG, "预热失败: code=${LogPrivacy.errorCode(it)}") }
             }
 
             Log.i(TAG, "预加载完成，耗时 ${System.currentTimeMillis() - t0}ms")
@@ -147,11 +148,11 @@ object AppEngines {
                 scope = scope,
                 onState = { st -> _pipeline.value = st },
                 onHeard = { text ->
-                    Log.i(TAG, "听到: [$text]")
+                    Log.i(TAG, "听到: ${LogPrivacy.textMeta(text)}")
                     persist(appContext)
                 },
                 onAnswer = { text ->
-                    Log.i(TAG, "回答: [$text]")
+                    Log.i(TAG, "回答: ${LogPrivacy.textMeta(text)}")
                     persist(appContext) // 每轮末即时落盘（崩溃只丢未说完的当轮）
                 },
             )
@@ -212,7 +213,7 @@ object AppEngines {
             if (!tmp.renameTo(f)) tmp.delete()
             // DEF-8④ 孤儿清扫：chatLog 50 上限淘汰面在 WAV 目录留下的残留
             ChatAudioStore(appContext).prune(keepAudio)
-        }.onFailure { Log.w(TAG, "记录落盘失败: ${it.message}") }
+        }.onFailure { Log.w(TAG, "记录落盘失败: code=${LogPrivacy.errorCode(it)}") }
     }
 
     private fun loadHistory(appContext: Context): List<ChatEntry> = runCatching {

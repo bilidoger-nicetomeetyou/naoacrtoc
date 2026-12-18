@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.naoacrtoc.app.BuildConfig
 import com.naoacrtoc.core.util.AppLog
+import com.naoacrtoc.core.util.LogPrivacy
 import java.io.File
 import java.io.IOException
 import java.util.Properties
@@ -236,7 +237,7 @@ object ModelInstaller {
             }
         } catch (e: IOException) {
             tmp.delete()
-            AppLog.w(TAG, "写安装清单失败: ${e.message}")
+            AppLog.w(TAG, "写安装清单失败: code=${LogPrivacy.errorCode(e)}")
         }
     }
 
@@ -288,7 +289,7 @@ object ModelInstaller {
     fun installIfNeeded(ctx: Context): Boolean = try {
         install(ctx)
     } catch (e: Throwable) {
-        AppLog.e(TAG, "模型安装失败: ${e::class.java.simpleName}: ${e.message}")
+        AppLog.e(TAG, "模型安装失败: code=${LogPrivacy.errorCode(e)}")
         false
     }
 
@@ -297,7 +298,7 @@ object ModelInstaller {
         val assets = ctx.assets
         val root = internalRoot(ctx)
         if (!root.isDirectory && !root.mkdirs()) {
-            AppLog.e(TAG, "无法创建 ${root.absolutePath}")
+            AppLog.e(TAG, "无法创建模型根目录")
             return false
         }
         DIRS.forEach { File(root, it).mkdirs() }
@@ -365,7 +366,7 @@ object ModelInstaller {
                 AppLog.i(TAG, "已解压 $rel (${out.length() / 1048576}MB)")
             } catch (e: IOException) {
                 tmp.delete()
-                AppLog.w(TAG, "跳过缺失资产 $rel: ${e.message}")
+                AppLog.w(TAG, "跳过缺失资产 $rel: code=${LogPrivacy.errorCode(e)}")
             }
         }
 
@@ -375,7 +376,7 @@ object ModelInstaller {
         var dirInstalled = 0
         for (dir in DIRS) {
             val n = installAssetDir(assets, "$ASSET_DIR/$dir", File(root, dir))
-            if (n > 0) AppLog.i(TAG, "已递归解压 $dir：新写 $n 件")
+            if (n > 0) AppLog.i(TAG, "已递归解压目录资产：新写 $n 件")
             dirInstalled += n
         }
         AppLog.i(TAG, "模型安装完成：新增 $installed，目录资产新增 $dirInstalled，跳过 $skipped，缺失 ${missing.size}")
@@ -400,7 +401,7 @@ object ModelInstaller {
         val children = try { assets.list(assetDir)?.toList() } catch (_: IOException) { null } ?: return 0
         if (children.isEmpty()) return 0
         if (!outDir.isDirectory && !outDir.mkdirs()) {
-            AppLog.w(TAG, "目录创建失败: ${outDir.absolutePath}")
+            AppLog.w(TAG, "目录创建失败: ${outDir.name}")
             return 0
         }
         var n = 0
@@ -425,7 +426,7 @@ object ModelInstaller {
                     n++
                 } catch (e: IOException) {
                     tmp.delete()
-                    AppLog.w(TAG, "目录资产解压失败 $rel: ${e.message}")
+                    AppLog.w(TAG, "目录资产解压失败 $rel: code=${LogPrivacy.errorCode(e)}")
                 }
             }
         }

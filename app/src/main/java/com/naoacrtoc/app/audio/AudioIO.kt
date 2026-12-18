@@ -8,6 +8,7 @@ import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import com.naoacrtoc.core.util.AppLog
+import com.naoacrtoc.core.util.LogPrivacy
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -53,7 +54,7 @@ class MicCapture {
                 SAMPLE_RATE, CHANNEL_IN, ENCODING, minBuf * 2,
             )
         } catch (e: SecurityException) {
-            AppLog.e(TAG, "无 RECORD_AUDIO 权限", e)
+            AppLog.e(TAG, "无 RECORD_AUDIO 权限")
             return false
         }
         if (rec.state != AudioRecord.STATE_INITIALIZED) {
@@ -92,7 +93,7 @@ class MicCapture {
                     "AGC=${agc?.let { it.enabled }} AEC=${aec?.let { it.enabled }}",
             )
         }.onFailure {
-            AppLog.w(TAG, "拾音效果链挂接失败（跳过，原始链照跑）: ${it.message}")
+            AppLog.w(TAG, "拾音效果链挂接失败（跳过，原始链照跑）: code=${LogPrivacy.errorCode(it)}")
         }
 
         // ── DEF-6 开场零帧自愈（2026-10-26 连续对话回听链实测）──
@@ -119,7 +120,7 @@ class MicCapture {
                     SAMPLE_RATE, CHANNEL_IN, ENCODING, minBuf * 2,
                 )
             } catch (e: Throwable) {
-                AppLog.e(TAG, "重建 AudioRecord 失败: ${e.message}")
+                AppLog.e(TAG, "重建 AudioRecord 失败: code=${LogPrivacy.errorCode(e)}")
                 return false
             }
             if (rec.state != AudioRecord.STATE_INITIALIZED) {
@@ -334,7 +335,7 @@ class VoicePlayer {
         val t = track ?: return
         if (started.compareAndSet(false, true)) {
             runCatching { t.play() }
-                .onFailure { com.naoacrtoc.core.util.AppLog.w(TAG, "kick 失败: ${it.message}") }
+                .onFailure { com.naoacrtoc.core.util.AppLog.w(TAG, "kick 失败: code=${LogPrivacy.errorCode(it)}") }
         }
         playing.set(true)
     }

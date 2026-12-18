@@ -28,6 +28,7 @@ import com.naoacrtoc.core.speech.EnergyVad
 import com.naoacrtoc.core.speech.ModelMissingException
 import com.naoacrtoc.core.speech.TtsEngine
 import com.naoacrtoc.core.util.AppLog
+import com.naoacrtoc.core.util.LogPrivacy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -281,7 +282,7 @@ class ConversationEngine(
             AppLog.i(TAG, "全部引擎就绪")
             true
         } catch (e: Throwable) {
-            AppLog.e(TAG, "引擎初始化失败: ${e::class.java.simpleName}: ${e.message}")
+            AppLog.e(TAG, "引擎初始化失败: code=${LogPrivacy.errorCode(e)}")
             setState(PetState.ERROR)
             false
         }
@@ -406,7 +407,7 @@ class ConversationEngine(
                     AppLog.w(
                         TAG,
                         "聊天回放 #$index 音频源缺失（audio=${entry.audio?.size} " +
-                            "audioFile=${entry.audioFile}）",
+                            "audioFileLen=${entry.audioFile?.length ?: 0}）",
                     )
                     return@withLock
                 }
@@ -536,7 +537,7 @@ class ConversationEngine(
             // 用户录音原声（仅语音路径有）：聊天页用户气泡 ▶ 回放（R-UI-7）
             var userPcm: ShortArray? = null
             if (injected is InjectedSource.InjectedText) {
-                AppLog.i(TAG, "注入文本，跳过录音/ASR: [${injected.text}]")
+                AppLog.i(TAG, "注入文本，跳过录音/ASR: ${LogPrivacy.textMeta(injected.text)}")
                 text = injected.text
                 recordedPcmSize = 0
                 recordedSpeechFrames = 0
@@ -555,7 +556,7 @@ class ConversationEngine(
                 text = asrEngine.finish().trim()
                 recordedPcmSize = injected.pcm.size
                 recordedSpeechFrames = 0
-                AppLog.i(TAG, "注入 ASR ${java.lang.System.currentTimeMillis() - t0Inj}ms → [$text]")
+                AppLog.i(TAG, "注入 ASR ${java.lang.System.currentTimeMillis() - t0Inj}ms → ${LogPrivacy.textMeta(text)}")
                 if (text.isEmpty()) {
                     // 生产「ASR 空结果即回 IDLE，绝不进 LLM/TTS」的最终判据对注入音频同样生效
                     AppLog.w(TAG, "注入 ASR 空结果（激励音频未被识别，探针按 FAIL 口径）")
@@ -760,7 +761,7 @@ class ConversationEngine(
             val audioMeta = if (injected == null)
                 "${"%.2f".format(recordedPcmSize / 16000.0)}s 语音帧=$recordedSpeechFrames"
             else "注入"
-            AppLog.i(TAG, "识别: [$text] ($audioMeta)")
+            AppLog.i(TAG, "识别: ${LogPrivacy.textMeta(text)} ($audioMeta)")
 
             // DEF-13（2026-10-27 用户实报「我没有跟他说话，他一直说」——无限自动循环）：
             // 病链（19:33-19:40 八连轮铁证）：静音 20s 窗 VAD 语音帧=0（用户全程
@@ -786,7 +787,7 @@ class ConversationEngine(
                 AppLog.w(
                     TAG,
                     "ASR 幻觉轮拦截: VAD 语音帧=$recordedSpeechFrames < $MIN_SPEECH_FRAMES" +
-                        "（有效人声不足 0.32s）却识别出 [$text]（噪声幻觉，不进对话链，续听）",
+                        "（有效人声不足 0.32s）却识别出 ${LogPrivacy.textMeta(text)}（噪声幻觉，不进对话链，续听）",
                 )
                 setState(PetState.IDLE)
                 if (!ephemeral) {
@@ -810,7 +811,7 @@ class ConversationEngine(
                     if (lcs >= 6) {
                         AppLog.w(
                             TAG,
-                            "回声轮拦截: 识别 [$text] 与上轮台词最长公共子串=$lcs 字（机自声回环，不进对话链，续听）",
+                            "回声轮拦截: 识别 ${LogPrivacy.textMeta(text)} 与上轮台词最长公共子串=$lcs 字（机自声回环，不进对话链，续听）",
                         )
                         setState(PetState.IDLE)
                         if (!ephemeral) {
@@ -880,7 +881,7 @@ class ConversationEngine(
                     if (piece == null) continue
                     AppLog.i(
                         TAG,
-                        "TTS句$n: [$sentence] 合成=${synthMs}ms " +
+                        "TTS句$n: ${LogPrivacy.textMeta(sentence)} 合成=${synthMs}ms " +
                             "音频=${piece.first.size * 1000L / piece.second}ms",
                     )
                     pcmQueue.trySend(Triple(sentence, piece.first, piece.second))
@@ -901,7 +902,7 @@ class ConversationEngine(
                     if (CannedTemplateGate.isCanned(sentence)) {
                         AppLog.w(
                             TAG,
-                            "[TemplateGate] 模板句拦截（不播）: [$sentence]",
+                            "[TemplateGate] 模板句拦截（不播）: ${LogPrivacy.textMeta(sentence)}",
                         )
                         continue
                     }
@@ -918,7 +919,7 @@ class ConversationEngine(
                             "听不清" in sentence || "ask me again" in sentence
                         )
                     ) "system" else "llm"
-                    AppLog.i(TAG, "[TtsSpoken] origin=$ttsOrigin [$sentence]")
+                    AppLog.i(TAG, "[TtsSpoken] origin=$ttsOrigin ${LogPrivacy.textMeta(sentence)}")
                     AppRouter.publish(RouterEvent.TtsSpoken(sentence, ttsOrigin))
                     try {
                         sinkNow?.onTtsChunk(pcm, sr)   // 门禁 tap：先于播放
@@ -961,7 +962,7 @@ class ConversationEngine(
                 if (injected == null && text.trim().length <= 2) {
                     AppLog.w(
                         TAG,
-                        "单字假轮静默门: [$text]（语音帧=$recordedSpeechFrames）→ 丢弃不回应（续听）",
+                        "单字假轮静默门: ${LogPrivacy.textMeta(text)}（语音帧=$recordedSpeechFrames）→ 丢弃不回应（续听）",
                     )
                     // 已 launch 的 synthJob/playJob 悬挂防漏：关闭句通道让消费
                     // 协程的 for 循环体正常退出（空通道 close → loop 尽 → pcmQueue
@@ -1028,7 +1029,7 @@ class ConversationEngine(
             // DEF-8① 三方对照打点：answer 全文 ↔ 各「TTS句n」日志 ↔ 聊天页显示。
             // 「声音里有很多文本没有的词」差集一眼定罪（splitter 丢句 / TTS 念词 /
             // 引擎伪影 / 兜底意外入队）。
-            AppLog.i(TAG, "答案全文(${finalAnswer.length}字): $finalAnswer")
+            AppLog.i(TAG, "答案长度: ${finalAnswer.length}字")
 
             // DEF-8：synthJob 消费完 sentences 后关闭播放队列（EOS），双协程齐退出。
             sentences.close()
@@ -1132,7 +1133,7 @@ class ConversationEngine(
             AppLog.i(TAG, "会话被取消（打断/拒绝重入收尾）——状态由 caller 接管")
             throw e
         } catch (e: Throwable) {
-            AppLog.e(TAG, "会话异常 ${e::class.java.simpleName}: ${e.message}")
+            AppLog.e(TAG, "会话异常: code=${LogPrivacy.errorCode(e)}")
             sinkNow?.onDone(false)
             setState(PetState.ERROR)
         } finally {
@@ -1141,7 +1142,7 @@ class ConversationEngine(
             // 失败不阻塞状态收尾（探针/生产路径一致性清理）
             runCatching { llm?.kvTrimToPrefix() }
                 .onSuccess { AppLog.i(TAG, "会话结束 KV 清理：仅保留 persona 前缀") }
-                .onFailure { AppLog.w(TAG, "会话结束 KV 清理失败（不阻塞收尾）: ${it.message}") }
+                .onFailure { AppLog.w(TAG, "会话结束 KV 清理失败（不阻塞收尾）: code=${LogPrivacy.errorCode(it)}") }
             sessionSink = null
         }
     }
@@ -1202,7 +1203,7 @@ class ConversationEngine(
                 )
                 val merged = mergeShort(chunks)
                 if (merged.isEmpty()) {
-                    AppLog.w(TAG, "TTS 返回空音频: [$sentence]")
+                    AppLog.w(TAG, "TTS 返回空音频: ${LogPrivacy.textMeta(sentence)}")
                     return@withContext null
                 }
                 AppLog.i(TAG, "TTS 合成完成: ${merged.size}样本 @$outSr")
@@ -1222,7 +1223,7 @@ class ConversationEngine(
             // 取消必须传播：原版被下一行 Throwable 吞成 null——abort 时静默丢句
             throw e
         } catch (e: Throwable) {
-            AppLog.e(TAG, "TTS 失败: ${e.message}")
+            AppLog.e(TAG, "TTS 失败: code=${LogPrivacy.errorCode(e)}")
             null
         }
     }
@@ -1270,7 +1271,7 @@ class ConversationEngine(
                 val pcm = try {
                     engine.synthesize(text, sid.toString())
                 } catch (e: Throwable) {
-                    AppLog.w(TAG, "试听合成失败 sid=$sid: ${e.message}")
+                    AppLog.w(TAG, "试听合成失败 sid=$sid: code=${LogPrivacy.errorCode(e)}")
                     return@withLock false
                 }
                 if (pcm.isEmpty()) {
@@ -1278,7 +1279,7 @@ class ConversationEngine(
                     return@withLock false
                 }
                 val sr = sampleRateOf(engine)
-                AppLog.i(TAG, "[VoicePreview] sid=$sid ${pcm.size} 采样 @${sr}Hz [$text]")
+                AppLog.i(TAG, "[VoicePreview] sid=$sid ${pcm.size} 采样 @${sr}Hz ${LogPrivacy.textMeta(text)}")
                 player.requestFocus(context)
                 player.play(pcm, sr)
                 delay(pcm.size * 1000L / sr + 250L)

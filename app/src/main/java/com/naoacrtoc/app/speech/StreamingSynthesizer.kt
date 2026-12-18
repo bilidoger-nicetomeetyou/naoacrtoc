@@ -3,6 +3,7 @@ package com.naoacrtoc.app.speech
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.naoacrtoc.core.speech.TtsEngine
 import com.naoacrtoc.core.util.AppLog
+import com.naoacrtoc.core.util.LogPrivacy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -136,7 +137,7 @@ object StreamTtsProbe {
             )
             AppLog.i(TAG, "样本量对比: 阻塞=${blocking.size} 流式=${streaming.size}（分块拼接会有边界差异，非缺陷）")
         } catch (e: Throwable) {
-            AppLog.e(TAG, "FAIL ${e::class.java.simpleName}: ${e.message}")
+            AppLog.e(TAG, "FAIL code=${LogPrivacy.errorCode(e)}")
         } finally {
             engine.close()
         }

@@ -186,6 +186,9 @@ rules.
 - Chat history and synthesized audio stay in app storage.
 - Both builds declare `INTERNET` only for user-initiated model downloads from
   `hf-mirror.com`; no audio or chat content is uploaded.
+- Logs and crash reports are local only: no crash-reporting SDK, no telemetry,
+  and no automatic upload. See [docs/crash-reporting.md](docs/crash-reporting.md)
+  for local log capture, redaction, and the report template.
 - Model downloads are HTTPS-only, path-traversal checked, and verified by
   SHA-256 before use.
 

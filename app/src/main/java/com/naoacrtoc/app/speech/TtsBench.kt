@@ -8,6 +8,7 @@ import com.k2fsa.sherpa.onnx.OfflineTtsPocketModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsSupertonicModelConfig
 import com.naoacrtoc.core.speech.TtsEngine
 import com.naoacrtoc.core.util.AppLog
+import com.naoacrtoc.core.util.LogPrivacy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -32,7 +33,7 @@ object TtsBench {
 
     suspend fun run(ctx: Context) = withContext(Dispatchers.IO) {
         val root = ModelPaths.root(ctx).resolve("tts")
-        AppLog.i(TAG, "=== TTS 引擎对比开始 root=$root ===")
+        AppLog.i(TAG, "=== TTS 引擎对比开始 root=${root.name} ===")
 
         // 1. VITS aishell3（ADR-019：打包退役——资产缺失即跳过，档位可经构建侧 push 复用基准面）
         if (File(root, "vits-aishell3/model.onnx").isFile) {
@@ -142,7 +143,7 @@ object TtsBench {
                 )
             }
         } catch (e: Throwable) {
-            AppLog.e(TAG, "int8 诊断异常 ${e::class.java.simpleName}: ${e.message}")
+            AppLog.e(TAG, "int8 诊断异常 code=${LogPrivacy.errorCode(e)}")
         }
     }
 
@@ -264,7 +265,7 @@ object TtsBench {
         en: String,
         build: (File) -> OfflineTts,
     ) {
-        if (!dir.isDirectory) { AppLog.w(TAG, "$name 跳过：目录缺失 $dir"); return }
+        if (!dir.isDirectory) { AppLog.w(TAG, "$name 跳过：目录缺失"); return }
         var tts: OfflineTts? = null
         try {
             tts = build(dir)
@@ -300,7 +301,7 @@ object TtsBench {
                     "| ${verdict(zhRtf)}",
             )
         } catch (e: Throwable) {
-            AppLog.e(TAG, "$name FAIL ${e::class.java.simpleName}: ${e.message}")
+            AppLog.e(TAG, "$name FAIL code=${LogPrivacy.errorCode(e)}")
         } finally {
             tts = null
         }

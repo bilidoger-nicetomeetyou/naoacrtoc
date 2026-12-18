@@ -3,6 +3,7 @@ package com.naoacrtoc.app.llm
 import android.content.Context
 import android.os.Debug
 import android.util.Log
+import com.naoacrtoc.core.util.LogPrivacy
 import com.naoacrtoc.llamacpp.LlamaBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -59,7 +60,7 @@ object LlmBench {
         val files = dir.listFiles { f -> f.extension == "gguf" }?.sortedBy { it.name }
             ?: emptyList()
         if (files.isEmpty()) {
-            Log.e(TAG, "bench 目录无候选 GGUF：$dir")
+            Log.e(TAG, "bench 目录无候选 GGUF")
             return@withContext
         }
         Log.i(TAG, "=== LLM BENCH 开始 候选=${files.size} 初始native=${nativeMem()}MB ===")
@@ -101,7 +102,7 @@ object LlmBench {
                 val pfOk = bridge.prefill(prompt)
                 val pfMs = System.currentTimeMillis() - pf0
                 if (!pfOk) {
-                    Log.i(TAG, "[FAIL] prefill err=${bridge.lastPrefillError} Q=$q")
+                    Log.i(TAG, "[FAIL] prefill err=${bridge.lastPrefillError} Q=${LogPrivacy.textMeta(q)}")
                     return
                 }
 
@@ -118,7 +119,7 @@ object LlmBench {
                 if (out.isBlank()) emptyRuns++
                 Log.i(
                     TAG,
-                    "[Q] $q ->「${out.replace("\n", "\\n")}」 " +
+                    "[Q] ${LogPrivacy.textMeta(q)} -> out=${LogPrivacy.textMeta(out)} " +
                         "pf=${pfMs}ms(ptok=$ptoks) 首tok=${firstTokBox[0]}ms gen=${genMs}ms 字符=${out.length}",
                 )
                 prefillSum += pfMs
@@ -135,7 +136,7 @@ object LlmBench {
                     "速度=${"%.1f".format(cps)}字符/s 均gen=${genMsSum / QUESTIONS.size}ms",
             )
         } catch (e: Throwable) {
-            Log.e(TAG, "[FAIL] ${gguf.name}: ${e::class.java.simpleName}: ${e.message}")
+            Log.e(TAG, "[FAIL] ${gguf.name}: code=${LogPrivacy.errorCode(e)}")
         } finally {
             runCatching { bridge.unload() }
             runCatching { bridge.releaseCallback() }

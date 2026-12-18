@@ -4,6 +4,7 @@ import android.content.Context
 import com.naoacrtoc.core.speech.AsrEngine
 import com.naoacrtoc.core.speech.TtsEngine
 import com.naoacrtoc.core.util.AppLog
+import com.naoacrtoc.core.util.LogPrivacy
 import com.naoacrtoc.llamacpp.LlamaBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -71,7 +72,7 @@ object PerfProbe {
                         "%.2f tok/s".format(tps),
                 )
             } catch (e: Throwable) {
-                AppLog.e(TAG, "LLM threads=$threads 失败 ${e::class.java.simpleName}: ${e.message}")
+                AppLog.e(TAG, "LLM threads=$threads 失败 code=${LogPrivacy.errorCode(e)}")
             } finally {
                 bridge.unload(); bridge.releaseCallback()
             }
@@ -97,7 +98,7 @@ object PerfProbe {
                     "RTF=${"%.2f".format(rtf)} ${verdict(rtf)}",
             )
         } catch (e: Throwable) {
-            AppLog.e(TAG, "$name 失败 ${e::class.java.simpleName}: ${e.message}")
+            AppLog.e(TAG, "$name 失败 code=${LogPrivacy.errorCode(e)}")
         } finally {
             engine.close()
         }
@@ -126,10 +127,10 @@ object PerfProbe {
             AppLog.i(
                 TAG,
                 "ASR ${ms}ms / ${"%.2f".format(audioSec)}s  RTF=${"%.2f".format(ms / 1000.0 / audioSec)} " +
-                    "文本=[$text]",
+                    "文本=${LogPrivacy.textMeta(text)}",
             )
         } catch (e: Throwable) {
-            AppLog.e(TAG, "ASR 失败 ${e::class.java.simpleName}: ${e.message}")
+            AppLog.e(TAG, "ASR 失败 code=${LogPrivacy.errorCode(e)}")
         } finally {
             engine.close()
         }

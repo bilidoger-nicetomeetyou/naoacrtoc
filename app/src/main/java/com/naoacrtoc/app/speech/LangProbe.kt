@@ -3,6 +3,7 @@ package com.naoacrtoc.app.speech
 import android.content.Context
 import com.naoacrtoc.core.pipeline.PetPromptBuilder
 import com.naoacrtoc.core.util.AppLog
+import com.naoacrtoc.core.util.LogPrivacy
 import com.naoacrtoc.llamacpp.LlamaBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -66,7 +67,7 @@ object LangProbe {
         val bridge = LlamaBridge()
         try {
             bridge.loadModel(gguf.absolutePath, nCtx = 2048, nThreads = 4)
-                .onFailure { AppLog.e(TAG, "加载失败: ${it.message}"); return@withContext }
+                .onFailure { AppLog.e(TAG, "加载失败: code=${LogPrivacy.errorCode(it)}"); return@withContext }
 
             fun probe(stage: String, p: String) {
                 val tokens = bridge.tokenCount(p)
@@ -137,8 +138,8 @@ object LangProbe {
                     val out = (if (endIdx >= 0) all.substring(endIdx + 8) else all).trim()
                     AppLog.i(
                         TAG,
-                        "$gname ${c.tag} q=[${c.q.take(12)}] tokens=$tokens prefill=${pfMs}ms okPf=$okPf " +
-                            "genMs=${System.currentTimeMillis() - g0} out=[${out.take(36)}]",
+                        "$gname ${c.tag} q=${LogPrivacy.textMeta(c.q)} tokens=$tokens prefill=${pfMs}ms okPf=$okPf " +
+                            "genMs=${System.currentTimeMillis() - g0} out=${LogPrivacy.textMeta(out)}",
                     )
                 }
             }
@@ -148,7 +149,7 @@ object LangProbe {
                     "KV 复用与 inconsistent 对照 native 复用前缀日志",
             )
         } catch (e: Throwable) {
-            AppLog.e(TAG, "FAIL ${e::class.java.simpleName}: ${e.message}")
+            AppLog.e(TAG, "FAIL code=${LogPrivacy.errorCode(e)}")
         } finally {
             bridge.unload(); bridge.releaseCallback()
         }

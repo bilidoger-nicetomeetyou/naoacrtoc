@@ -1,6 +1,7 @@
 package com.naoacrtoc.app.speech
 
 import com.naoacrtoc.core.util.AppLog
+import com.naoacrtoc.core.util.LogPrivacy
 import com.naoacrtoc.llamacpp.LlamaBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -45,7 +46,7 @@ object SpeechSelfTest {
      */
     private suspend fun probeAsrDir(ctx: Context, dir: File, label: String) = withContext(Dispatchers.IO) {
         if (!dir.isDirectory) {
-            AppLog.w(TAG, "ASR[$label] 跳过：目录不存在 $dir")
+            AppLog.w(TAG, "ASR[$label] 跳过：目录不存在")
             return@withContext
         }
         val engine = SherpaAsrEngine()
@@ -61,13 +62,13 @@ object SpeechSelfTest {
                     engine.reset()
                     engine.accept(pcm)
                     val text = engine.finish()
-                    AppLog.i(TAG, "ASR[$label]-TRANS ${f.name}(${pcm.size}样本) → 「$text」")
+                    AppLog.i(TAG, "ASR[$label]-TRANS ${f.name}(${pcm.size}样本) → ${LogPrivacy.textMeta(text)}")
                 } catch (e: Exception) {
-                    AppLog.e(TAG, "ASR[$label]-TRANS ${f.name} FAIL: ${e::class.java.simpleName}: ${e.message}")
+                    AppLog.e(TAG, "ASR[$label]-TRANS ${f.name} FAIL: code=${LogPrivacy.errorCode(e)}")
                 }
             }
         } catch (e: Exception) {
-            AppLog.e(TAG, "ASR[$label]-LOAD FAIL ${e::class.java.simpleName}: ${e.message}")
+            AppLog.e(TAG, "ASR[$label]-LOAD FAIL code=${LogPrivacy.errorCode(e)}")
         } finally {
             engine.close()
         }
@@ -109,7 +110,7 @@ object SpeechSelfTest {
             }
             out
         } catch (e: Exception) {
-            AppLog.w(TAG, "wav 读取失败 ${f.name}: ${e.message}")
+            AppLog.w(TAG, "wav 读取失败 ${f.name}: code=${LogPrivacy.errorCode(e)}")
             null
         }
     }
@@ -117,14 +118,14 @@ object SpeechSelfTest {
     suspend fun runTts(name: String, engine: com.naoacrtoc.core.speech.TtsEngine, dir: File) =
         withContext(Dispatchers.IO) {
             if (!dir.isDirectory) {
-                AppLog.w(TAG, "$name 跳过：模型目录不存在 $dir")
+                AppLog.w(TAG, "$name 跳过：模型目录不存在")
                 return@withContext
             }
             try {
                 engine.load(dir)
                 AppLog.i(TAG, "$name-LOAD OK engine=${engine.engineId}")
             } catch (e: Exception) {
-                AppLog.e(TAG, "$name-LOAD FAIL ${e::class.java.simpleName}: ${e.message}")
+                AppLog.e(TAG, "$name-LOAD FAIL code=${LogPrivacy.errorCode(e)}")
                 return@withContext
             }
             try {
@@ -136,7 +137,7 @@ object SpeechSelfTest {
                 val ok = zh.isNotEmpty() && zh.any { it != 0.toShort() }
                 AppLog.i(TAG, "$name-RESULT ${if (ok) "PASS" else "FAIL(全零或空)"}")
             } catch (e: Exception) {
-                AppLog.e(TAG, "$name-SYNTH FAIL ${e::class.java.simpleName}: ${e.message}")
+                AppLog.e(TAG, "$name-SYNTH FAIL code=${LogPrivacy.errorCode(e)}")
             } finally {
                 engine.close()
             }
@@ -144,7 +145,7 @@ object SpeechSelfTest {
 
     suspend fun runAll(ctx: Context) {
         ModelPaths.ensureDirs(ctx)
-        AppLog.i(TAG, "=== 自检开始 ROOT=${ModelPaths.root(ctx)} ===")
+        AppLog.i(TAG, "=== 自检开始 ===")
         runAsr(ctx)
         runTts("VITS", SherpaVitsTtsEngine(), ModelPaths.vitsDir(ctx))
         runTts("KOKORO", SherpaKokoroTtsEngine(), ModelPaths.kokoroDir(ctx))
@@ -195,7 +196,7 @@ object SpeechSelfTest {
             val ms = System.currentTimeMillis() - t0
             val n = tokens.count { !it.isWhitespace() }
             AppLog.i(TAG, "LLM-GEN 字符=${text.length} token回调=$n 耗时=${ms}ms")
-            AppLog.i(TAG, "LLM-GEN 预览=${text.take(60)}")
+            AppLog.i(TAG, "LLM-GEN ${LogPrivacy.textMeta(text)}")
 
             // G-01-004：卸载后可重复加载
             bridge.unload()
@@ -205,7 +206,7 @@ object SpeechSelfTest {
             val pass = text.isNotBlank() && tokens.isNotEmpty() && again.isSuccess
             AppLog.i(TAG, "LLM-RESULT ${if (pass) "PASS" else "FAIL"}")
         } catch (e: Throwable) {
-            AppLog.e(TAG, "LLM FAIL ${e::class.java.simpleName}: ${e.message}")
+            AppLog.e(TAG, "LLM FAIL code=${LogPrivacy.errorCode(e)}")
         } finally {
             bridge.unload()
             bridge.releaseCallback()
@@ -247,7 +248,7 @@ object SpeechSelfTest {
         AppLog.i(
             TAG,
             "MAINTHREAD-GUARD ${if (ok) "PASS" else "FAIL"} " +
-                "已执行=$done 拦截类型=${t?.let { it::class.java.simpleName }} 消息=${t?.message}",
+                "已执行=$done 拦截类型=${t?.let { it::class.java.simpleName }} 错误码=${LogPrivacy.errorCode(t)}",
         )
     }
 
@@ -278,13 +279,13 @@ object SpeechSelfTest {
                 val cer = cer(phrase, text)
                 AppLog.i(
                     TAG,
-                    "ROUNDTRIP 期望=[$phrase] 实际=[$text] CER=${"%.2f".format(cer)} 采样=${up.size}",
+                    "ROUNDTRIP 期望=${LogPrivacy.textMeta(phrase)} 实际=${LogPrivacy.textMeta(text)} CER=${"%.2f".format(cer)} 采样=${up.size}",
                 )
                 allPass = allPass && cer <= CER_THRESHOLD
             }
             AppLog.i(TAG, "ROUNDTRIP-RESULT ${if (allPass) "PASS" else "FAIL"}")
         } catch (e: Exception) {
-            AppLog.e(TAG, "ROUNDTRIP FAIL ${e::class.java.simpleName}: ${e.message}")
+            AppLog.e(TAG, "ROUNDTRIP FAIL code=${LogPrivacy.errorCode(e)}")
         } finally {
             tts.close(); asr.close()
         }

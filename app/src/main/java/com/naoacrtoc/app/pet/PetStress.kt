@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.naoacrtoc.core.util.AppLog
+import com.naoacrtoc.core.util.LogPrivacy
 
 /**
  * 悬浮窗生命周期压力测试。
@@ -31,7 +32,7 @@ object PetStress {
                 ctx.startService(svc)
                 AppLog.i(TAG, "第${i + 1}次 startService 成功 pid=${android.os.Process.myPid()}")
             } catch (e: Throwable) {
-                AppLog.e(TAG, "第${i + 1}次 startService 异常 ${e::class.java.simpleName}: ${e.message}")
+                AppLog.e(TAG, "第${i + 1}次 startService 异常 code=${LogPrivacy.errorCode(e)}")
             }
             // 真实点击的间隔
             try { Thread.sleep(400) } catch (_: InterruptedException) { }

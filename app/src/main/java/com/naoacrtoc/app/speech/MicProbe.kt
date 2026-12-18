@@ -7,6 +7,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.util.Log
+import com.naoacrtoc.core.util.LogPrivacy
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
 
@@ -45,7 +46,7 @@ object MicProbe {
                 maxOf(minBuf * 2, FRAME * 4),
             )
         } catch (e: Throwable) {
-            Log.e(TAG, "AudioRecord 创建失败: ${e::class.java.simpleName}: ${e.message}")
+            Log.e(TAG, "AudioRecord 创建失败: code=${LogPrivacy.errorCode(e)}")
             return
         }
         if (rec.state != AudioRecord.STATE_INITIALIZED) {

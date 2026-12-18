@@ -9,6 +9,7 @@ import android.media.MediaRecorder
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.naoacrtoc.core.util.AppLog
+import com.naoacrtoc.core.util.LogPrivacy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -75,7 +76,7 @@ object VadProbe {
                     tts.close()
                 }
             } catch (e: Throwable) {
-                Log.e(TAG, "TTS 合成失败: ${e.message}")
+                Log.e(TAG, "TTS 合成失败: code=${LogPrivacy.errorCode(e)}")
             }
             if (playback == null) return@withContext
             AppLog.i(TAG, "受控语音就绪: ${playback.size / SR.toDouble()}s peak=${peakOf(playback)}")
@@ -138,7 +139,7 @@ object VadProbe {
                     java.nio.ByteBuffer.allocate(total * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
                         .also { bb -> for (v in pcm) bb.putShort(v) }.array(),
                 )
-                AppLog.i(TAG, "已保存 ${out.absolutePath}")
+                AppLog.i(TAG, "已保存 ${out.name}")
             }
             // 同步产出 replay fixture（tPlay..tPlayEnd 的受控人声段）：
             // DebugReplayReceiver 重放它，声学上等价「用户开口」。
@@ -152,7 +153,7 @@ object VadProbe {
                     val out2 = File(root, "inject/loopback.wav")
                     out2.parentFile?.mkdirs()
                     out2.writeBytes(wav16(pcm, i0, i1))
-                    AppLog.i(TAG, "已保存 loopback fixture ${out2.absolutePath}")
+                    AppLog.i(TAG, "已保存 loopback fixture ${out2.name}")
                 }
             }
 
@@ -208,7 +209,7 @@ object VadProbe {
                 ),
             )
         } catch (e: Throwable) {
-            AppLog.e(TAG, "!!! Silero 模型加载失败: ${e.message}")
+            AppLog.e(TAG, "!!! Silero 模型加载失败: code=${LogPrivacy.errorCode(e)}")
             AppLog.i(TAG, "=== VADAB verdict=MODEL_FAIL ===")
             return
         }
@@ -334,7 +335,7 @@ object VadProbe {
             AppLog.i(TAG, "[SileroSeg@0.75] 段数=${segs.size} 边界=$segs")
             sv.release()
         } catch (e: Throwable) {
-            AppLog.e(TAG, "[SileroSeg] 异常: ${e.message}")
+            AppLog.e(TAG, "[SileroSeg] 异常: code=${LogPrivacy.errorCode(e)}")
         }
     }
 
@@ -388,7 +389,7 @@ object VadProbe {
     suspend fun replayWav(context: android.content.Context, name: String) {
         val f = File(context.filesDir, "models/$name")
         if (!f.exists()) {
-            Log.e(TAG, "replayWav: $f 不存在（先跑一次 vadab 或 loopback）")
+            Log.e(TAG, "replayWav: ${f.name} 不存在（先跑一次 vadab 或 loopback）")
             return
         }
         val bytes = f.readBytes()

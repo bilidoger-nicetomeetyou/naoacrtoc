@@ -3,6 +3,7 @@ package com.naoacrtoc.app
 import android.content.Intent
 import androidx.lifecycle.lifecycleScope
 import com.naoacrtoc.core.util.AppLog
+import com.naoacrtoc.core.util.LogPrivacy
 import com.naoacrtoc.app.pet.PetService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -156,10 +157,10 @@ object DebugIntents {
                                 AppLog.i("ConvTest", "状态 → $st")
                             }
                             override fun onHeard(text: String) {
-                                AppLog.i("ConvTest", "听到: [$text]")
+                                AppLog.i("ConvTest", "听到: ${LogPrivacy.textMeta(text)}")
                             }
                             override fun onAnswer(text: String) {
-                                AppLog.i("ConvTest", "回答: [$text]")
+                                AppLog.i("ConvTest", "回答: ${LogPrivacy.textMeta(text)}")
                             }
                         },
                     )

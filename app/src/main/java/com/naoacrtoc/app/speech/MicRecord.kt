@@ -95,7 +95,7 @@ object MicRecord {
 
         Log.i(
             TAG,
-            "=== MICRECORD_DONE path=${out.absolutePath} dur=${"%.2f".format(collected / SR.toDouble())}s " +
+            "=== MICRECORD_DONE file=${out.name} dur=${"%.2f".format(collected / SR.toDouble())}s " +
                 "peak=$peak rms=${"%.1f".format(rms)} ===",
         )
         Log.i(TAG, "下一步：adb shell am start -n com.naoacrtoc.app/.MainActivity --ez petloop true --es wav $name")

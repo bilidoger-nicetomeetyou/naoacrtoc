@@ -31,6 +31,7 @@ import com.naoacrtoc.core.pipeline.PetState
 import com.naoacrtoc.core.router.AppRouter
 import com.naoacrtoc.core.router.RouteTable
 import com.naoacrtoc.core.router.RouterEvent
+import com.naoacrtoc.core.util.LogPrivacy
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.CoroutineScope
@@ -344,7 +345,7 @@ class PetService : LifecycleService() {
             true
         } catch (e: Throwable) {
             // 未授予 SYSTEM_ALERT_WINDOW 时会走到这里（BadTokenException 等）
-            Log.e(TAG, "悬浮窗添加失败（缺少 SYSTEM_ALERT_WINDOW？）: ${e.message}", e)
+            Log.e(TAG, "悬浮窗添加失败（缺少 SYSTEM_ALERT_WINDOW？）: code=${LogPrivacy.errorCode(e)}")
             runCatching { wm.removeView(view) }
             petView = null
             false
@@ -496,7 +497,7 @@ class PetService : LifecycleService() {
      * 保留为 fallback（publish 面失败时探针自证通道故障而非引擎故障）。
      */
     private fun startDebugSay(text: String) {
-        Log.i(TAG, "[Probe] 注入生产会话: [$text]")
+        Log.i(TAG, "[Probe] 注入生产会话: ${LogPrivacy.textMeta(text)}")
         convScope.launch {
             // 预载进行中：等它完成（引擎在 AppEngines 宿主建，抢建会双引擎）
             while (com.naoacrtoc.app.engine.AppEngines.preloadActive()) {
@@ -528,7 +529,7 @@ class PetService : LifecycleService() {
             // 视图随后仍会被挂上 → 叠窗。removeView 对未挂载视图会抛
             // IllegalArgumentException，runCatching 吞掉即可。
             runCatching { wm.removeView(v) }
-                .onFailure { Log.w(TAG, "移除悬浮窗失败: ${it.message}") }
+                .onFailure { Log.w(TAG, "移除悬浮窗失败: code=${LogPrivacy.errorCode(it)}") }
         }
         petView = null
     }
@@ -565,7 +566,7 @@ class PetService : LifecycleService() {
         } catch (e: Throwable) {
             // 常见于：API 31+ 后台启动前台服务被拒（ForegroundServiceStartNotAllowedException）、
             // 或已前台化后重复调用。降级继续，不崩溃。
-            Log.e(TAG, "前台化失败，降级为普通服务：${e::class.java.simpleName}: ${e.message}", e)
+            Log.e(TAG, "前台化失败，降级为普通服务：code=${LogPrivacy.errorCode(e)}")
             isForeground = false
             foregroundType = 0
         }

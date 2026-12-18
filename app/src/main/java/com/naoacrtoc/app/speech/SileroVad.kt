@@ -5,6 +5,7 @@ import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import com.k2fsa.sherpa.onnx.VadModelConfig
 import com.naoacrtoc.core.speech.VadDetector
 import com.naoacrtoc.core.util.AppLog
+import com.naoacrtoc.core.util.LogPrivacy
 
 /**
  * Silero VAD 适配器（sherpa-onnx 官方分段器模式）。
@@ -104,7 +105,7 @@ class SileroVad(
             sv.isSpeechDetected()
         } catch (e: Throwable) {
             functional = false
-            AppLog.e(TAG, "SileroVad 判别异常，需退化 EnergyVad: ${e.message}")
+            AppLog.e(TAG, "SileroVad 判别异常，需退化 EnergyVad: code=${LogPrivacy.errorCode(e)}")
             false
         }
     }

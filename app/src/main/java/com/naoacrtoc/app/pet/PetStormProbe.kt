@@ -3,6 +3,7 @@ package com.naoacrtoc.app.pet
 import androidx.activity.ComponentActivity
 import android.content.Intent
 import android.util.Log
+import com.naoacrtoc.core.util.LogPrivacy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +45,7 @@ class PetStormProbe(private val activity: ComponentActivity) {
                     activity.startForegroundService(svc)
                     Log.i(TAG, "第${i + 1}次 startForegroundService 已发出")
                 } catch (e: Throwable) {
-                    Log.e(TAG, "第${i + 1}次启动异常 ${e::class.java.simpleName}: ${e.message}")
+                    Log.e(TAG, "第${i + 1}次启动异常 code=${LogPrivacy.errorCode(e)}")
                 }
                 delay(600)
             }

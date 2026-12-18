@@ -5,6 +5,7 @@ import com.naoacrtoc.app.llm.LlamaLlmPort
 import com.naoacrtoc.core.pipeline.PetPromptBuilder
 import com.naoacrtoc.core.pipeline.Turn
 import com.naoacrtoc.core.util.AppLog
+import com.naoacrtoc.core.util.LogPrivacy
 import com.naoacrtoc.llamacpp.LlamaBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -46,7 +47,7 @@ object PrefillProbe {
         try {
             AppLog.i(TAG, "加载模型 threads=4 ...")
             bridge.loadModel(gguf.absolutePath, nCtx = 2048, nThreads = 4)
-                .onFailure { AppLog.e(TAG, "加载失败: ${it.message}"); return@withContext }
+                .onFailure { AppLog.e(TAG, "加载失败: code=${LogPrivacy.errorCode(it)}"); return@withContext }
 
             // --- 1) 连续 prefill：分辨冷启动 vs 稳态 ---
             AppLog.i(TAG, "=== 连续 prefill ×4（真实 prompt）===")
@@ -78,7 +79,7 @@ object PrefillProbe {
             // --- 4) KV 复用：prefill 一次后增量追加，看追加是否更快 ---
             AppLog.i(TAG, "=== 结论参考：若第2次起快 → 冷启动，dummy prefill 即可预热 ===")
         } catch (e: Throwable) {
-            AppLog.e(TAG, "FAIL ${e::class.java.simpleName}: ${e.message}")
+            AppLog.e(TAG, "FAIL code=${LogPrivacy.errorCode(e)}")
         } finally {
             bridge.unload(); bridge.releaseCallback()
         }

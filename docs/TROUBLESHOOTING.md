@@ -146,12 +146,21 @@ LLM pack's `.part` files and start over without clearing app data.
 - Whether the speech pack and the LLM are installed.
 - Minimal steps, the error text shown in the app, and expected vs. actual
   behavior.
-- Redacted `adb logcat` output. Remove audio, transcripts, prompts, keys, and
-  absolute paths.
+- Redacted `adb logcat` output. Remove audio, transcripts, replies, TTS
+  sentences, voice-preview text, prompts, keys, raw exception messages, stack
+  traces, and absolute paths. Current app logs record text only as lengths
+  (`len=...`) and errors as bounded codes, but review older-build and system
+  lines manually.
 - For checksum failures: the manifest-relative file path and expected SHA-256.
-- Do not paste absolute filesystem paths, raw exception text, or server
-  response bodies; use the localized message and the stable failure category
-  code shown in the app or log.
+- Do not paste absolute filesystem paths, raw exception text, stack traces, or
+  server response bodies; use the localized message and the stable failure
+  category code shown in the app or log.
+- For crashes, native failures, or ANRs, follow
+  [crash-reporting.md](crash-reporting.md) for minimal local log capture, the
+  redaction checklist, and the crash report template. Crash and diagnostic
+  logs are never uploaded automatically: the app has no crash-reporting SDK,
+  no telemetry, and no background log upload.
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) for the general bug
-report checklist.
+report checklist and [crash-reporting.md](crash-reporting.md) for crash
+reports.

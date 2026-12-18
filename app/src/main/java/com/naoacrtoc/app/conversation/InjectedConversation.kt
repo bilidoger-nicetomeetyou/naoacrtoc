@@ -6,6 +6,7 @@ import com.naoacrtoc.app.speech.ModelPaths
 import com.naoacrtoc.app.speech.SherpaVitsTtsEngine
 import com.naoacrtoc.core.pipeline.InjectedSource
 import com.naoacrtoc.core.util.AppLog
+import com.naoacrtoc.core.util.LogPrivacy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,7 +28,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  *  - ephemeral=true（勾选②）：探针轮次不写 chatLog / 不触发 AppEngines persist，
  *    不进引擎轮记忆（prompt 上下文空历史，与旧实现「每次空历史」等价）；
  *  - 日志串兼容：TAG `InjectConv` 与摘要行（== 完整链路完成 == / 输入 / 输出 / 切分 / 首音频）
- *    原样保留；ASR/LLM/TTS 分段计时改由 [ConvEngine] 产线日志承载（架构收敛的既明变更）；
+ *    结构保留，但输入/输出只记录长度（`len=...`），不输出原始转写或回答文本；
+ *    ASR/LLM/TTS 分段计时改由 [ConvEngine] 产线日志承载（架构收敛的既明变更）；
  *  - 失败口径：heard 空 / 引擎未就绪 / 生成中断 → false，**无静默回落**（A4 纪律）。
  */
 class InjectedConversation(
@@ -62,7 +64,7 @@ class InjectedConversation(
             } else {
                 AppLog.e(
                     TAG,
-                    "激励缺失 ${wav.absolutePath} —— VITS 自举已随 ADR-019 退役：先经 fetch-inject.sh/试说话",
+                    "激励缺失 ${wav.name} —— VITS 自举已随 ADR-019 退役：先经 fetch-inject.sh/试说话",
                 )
                 _state.value = "ERROR"
                 return@withContext false
@@ -100,13 +102,13 @@ class InjectedConversation(
             // 3) 摘要日志（日志串兼容）
             _state.value = "DONE"
             AppLog.i(TAG, "== 完整链路完成 ==")
-            AppLog.i(TAG, "输入: [$heard]")
-            AppLog.i(TAG, "输出: [$answer]")
+            AppLog.i(TAG, "输入: ${LogPrivacy.textMeta(heard)}")
+            AppLog.i(TAG, "输出: ${LogPrivacy.textMeta(answer)}")
             AppLog.i(TAG, "切分: $sents 句 | 音频总长 ${"%.2f".format(chunkSamples / TARGET_SR.toDouble())}s")
             AppLog.i(TAG, "耗时: 总 ${System.currentTimeMillis() - t0}ms | 首音频 ${firstAudioMs}ms（分段见 [ConvEngine]）")
             answer.isNotBlank()
         } catch (e: Throwable) {
-            AppLog.e(TAG, "FAIL ${e::class.java.simpleName}: ${e.message}")
+            AppLog.e(TAG, "FAIL code=${LogPrivacy.errorCode(e)}")
             _state.value = "ERROR"
             false
         } finally {

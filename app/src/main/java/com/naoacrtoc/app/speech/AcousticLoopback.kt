@@ -10,6 +10,7 @@ import android.media.MediaRecorder
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.naoacrtoc.core.util.AppLog
+import com.naoacrtoc.core.util.LogPrivacy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -72,7 +73,7 @@ object AcousticLoopback {
             }
             AppLog.i(
                 TAG,
-                "将播放: [$say] ${"%.2f".format(playback.size / SR.toDouble())}s " +
+                "将播放: ${LogPrivacy.textMeta(say)} ${"%.2f".format(playback.size / SR.toDouble())}s " +
                     "peak=${peakOf(playback)} rms=${"%.1f".format(rmsOf(playback))}",
             )
 
@@ -134,7 +135,7 @@ object AcousticLoopback {
                 val out = java.io.File(root, "inject/loopback.wav")
                 out.parentFile?.mkdirs()
                 out.writeBytes(wavPcm16(pcm, SR))
-                AppLog.i(TAG, "已保存 ${out.absolutePath}")
+                AppLog.i(TAG, "已保存 ${out.name}")
             }
 
             // 3.8) 用生产 VAD 切分，验证「切出的片段能否被识别」
@@ -168,15 +169,15 @@ object AcousticLoopback {
                 asr.accept(pcm)
                 asr.finish().trim()
             } catch (e: Throwable) {
-                "ERR:${e.message}"
+                "ERR:${LogPrivacy.errorCode(e)}"
             } finally {
                 asr.close()
             }
 
             // 5) 判定
             val ok = heard.isNotEmpty() && !heard.startsWith("ERR")
-            AppLog.i(TAG, "ASR 识别: [$heard]")
-            AppLog.i(TAG, "期望内容: [$say]")
+            AppLog.i(TAG, "ASR 识别: ${LogPrivacy.textMeta(heard)}")
+            AppLog.i(TAG, "期望内容: ${LogPrivacy.textMeta(say)}")
             AppLog.i(
                 TAG,
                 if (ok) {

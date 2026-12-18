@@ -13,6 +13,7 @@ import com.naoacrtoc.app.speech.SherpaVitsTtsEngine
 import com.naoacrtoc.app.speech.ModelPaths
 import com.naoacrtoc.core.pipeline.InjectedSource
 import com.naoacrtoc.core.pipeline.PetState
+import com.naoacrtoc.core.util.LogPrivacy
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -185,7 +186,7 @@ object PetLoop {
             }
 
             val source = if (forcedUserText != null) {
-                Log.i(TAG, "输入来源: 强制注入 [$forcedUserText]")
+                Log.i(TAG, "输入来源: 强制注入 ${LogPrivacy.textMeta(forcedUserText)}")
                 InjectedSource.InjectedText(forcedUserText)
             } else {
                 InjectedSource.InjectedPcm(pcm, 16_000)
@@ -196,10 +197,10 @@ object PetLoop {
                 // InjectedText 直注：ASR 段不存在，gates[002] 按 forced 口径恒真（原语义）
                 heard = forcedUserText
                 gates["G-10-002"] = heard.isNotEmpty()
-                Log.i(TAG, "PETLOOP ASR 0ms → [$heard]（forced 直注口径）")
+                Log.i(TAG, "PETLOOP ASR 0ms → ${LogPrivacy.textMeta(heard)}（forced 直注口径）")
             } else {
                 gates["G-10-002"] = heard.isNotEmpty()
-                Log.i(TAG, "PETLOOP ASR ${asrMs}ms → [$heard]")
+                Log.i(TAG, "PETLOOP ASR ${asrMs}ms → ${LogPrivacy.textMeta(heard)}")
             }
             if (heard.isEmpty()) { finish(gates, 0, 0, 0); return }
 
@@ -215,7 +216,7 @@ object PetLoop {
             // 的判据：引擎内建兜底句也必须被合成消费（R-UI-7 语义已移入生产代码）。
             gates["G-10-005"] = playedBytes > 0
             if (playedBytes == 0) {
-                Log.e(TAG, "零音频输出：LLM=[${answer.take(30)}] 句子数=$sentenceCount")
+                Log.e(TAG, "零音频输出：LLM=${LogPrivacy.textMeta(answer)} 句子数=$sentenceCount")
             }
             Log.i(TAG, "PETLOOP 首音频线: 观测中 fresh=$freshFirstProbe（006b 熔断=基线+audioSec 归一，断言处出 cap）")
             // 006a：首句合成效率 RTF = synthMs / audioSec（窗=onSentence→首 tap，
@@ -249,16 +250,16 @@ object PetLoop {
                 "PETLOOP 006c: fresh=$freshFirstProbe asrMs=$asrMs answerLen=${answer.length} " +
                     "firstSentLen=$firstSentenceLen audioSec=${"%.3f".format(audioSec)} synthMs=${synthMs}ms " +
                     "RTF=${"%.2f".format(rtf)} firstAudio=${firstAudioMs}ms firstAudioCap=${audioBudgetMs}ms " +
-                    "bytes=$playedBytes sentences=$sentenceCount heard=[$heard]",
+                    "bytes=$playedBytes sentences=$sentenceCount heard=${LogPrivacy.textMeta(heard)}",
             )
 
-            Log.i(TAG, "PETLOOP 回答: [$answer]")
+            Log.i(TAG, "PETLOOP 回答: ${LogPrivacy.textMeta(answer)}")
             Log.i(TAG, "PETLOOP 耗时: 首音频 ${firstAudioMs}ms 全量 ${
                 System.currentTimeMillis() - t0
             }ms（ASR/生成/合成分段见 [ConvEngine]）")
             finish(gates, firstAudioMs, playedBytes, sentenceCount)
         } catch (e: Throwable) {
-            Log.e(TAG, "PETLOOP FAIL ${e::class.java.simpleName}: ${e.message}", e)
+            Log.e(TAG, "PETLOOP FAIL code=${LogPrivacy.errorCode(e)}")
             finish(gates, firstAudioMs, playedBytes, sentenceCount)
         } finally {
             runCatching { vits?.close() }   // 激励合成瞬态（正常路径已 close）

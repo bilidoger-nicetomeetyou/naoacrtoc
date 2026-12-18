@@ -18,6 +18,7 @@ import com.naoacrtoc.app.pet.PetService
 import com.naoacrtoc.app.speech.ModelInstaller
 import com.naoacrtoc.app.ui.main.MainScreen
 import com.naoacrtoc.app.ui.theme.NaoacrtocTheme
+import com.naoacrtoc.core.util.LogPrivacy
 
 class MainActivity : ComponentActivity() {
 
@@ -113,7 +114,7 @@ class MainActivity : ComponentActivity() {
             startForegroundService(Intent(this, PetService::class.java))
             Log.i("MainActivity", "服务已拉起 → finish 主界面（桌宠独立存活）")
         }.onFailure {
-            Log.w("AutoStart", "启动失败: ${it.message}")
+            Log.w("AutoStart", "启动失败: code=${LogPrivacy.errorCode(it)}")
             return
         }
         // 转后台：宠物已是悬浮窗，主界面无需占据前台。

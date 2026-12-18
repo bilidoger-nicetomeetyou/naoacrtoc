@@ -7,6 +7,7 @@ import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import com.naoacrtoc.core.speech.TtsEngine
 import com.naoacrtoc.core.util.AppLog
+import com.naoacrtoc.core.util.LogPrivacy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -41,7 +42,7 @@ object TtsQuality {
         try {
             asr.load(ModelPaths.asrDir(ctx))
         } catch (e: Throwable) {
-            AppLog.e(TAG, "ASR 加载失败，无法评估：${e.message}"); return@withContext
+            AppLog.e(TAG, "ASR 加载失败，无法评估：code=${LogPrivacy.errorCode(e)}"); return@withContext
         }
 
         val ttsDir = File(root, "tts")
@@ -139,7 +140,7 @@ object TtsQuality {
                 val heard = asr.finish()
                 val cer = cer(expect, heard)
                 totalCer += cer; n++
-                AppLog.i(TAG, "$name CER=${"%.2f".format(cer)} 说=[$say] 听=[$heard]")
+                AppLog.i(TAG, "$name CER=${"%.2f".format(cer)} 说=${LogPrivacy.textMeta(say)} 听=${LogPrivacy.textMeta(heard)}")
             }
             if (n == 0) {
                 AppLog.w(TAG, "$name 无有效输出（空音频 $empty 句）")
@@ -157,7 +158,7 @@ object TtsQuality {
                     },
             )
         } catch (e: Throwable) {
-            AppLog.e(TAG, "$name FAIL ${e::class.java.simpleName}: ${e.message}")
+            AppLog.e(TAG, "$name FAIL code=${LogPrivacy.errorCode(e)}")
         }
     }
 
@@ -181,14 +182,19 @@ object TtsQuality {
                 val pcm = engine.synthesize(say, null)
                 if (pcm.size < sr / 10) { AppLog.w(TAG, "${engine.engineId} EN 空音频"); continue }
                 // 复用中文 ASR 不合适，英文回环只做"是否非空"的粗判
-                val r = cer(expect, if (pcm.size > sr / 4) say else "")
-                sum += r
-                AppLog.i(TAG, "${engine.engineId} EN 长度=${pcm.size}(${"%.2f".format(pcm.size / sr.toDouble())}s) 粗判CER=$r")
+                val cerValue = cer(expect, if (pcm.size > sr / 4) say else "")
+                sum += cerValue
+                AppLog.i(
+                    TAG,
+                    "${engine.engineId} EN 长度=${pcm.size}(" +
+                        "${"%.2f".format(pcm.size / sr.toDouble())}s) " +
+                        "粗判CER=${"%.2f".format(cerValue)}",
+                )
             }
             engine.close()
             AppLog.i(TAG, "${engine.engineId} EN 粗判平均=${"%.2f".format(sum / enCorpus.size)}")
         } catch (e: Throwable) {
-            AppLog.e(TAG, "${engine.engineId} EN FAIL ${e.message}")
+            AppLog.e(TAG, "${engine.engineId} EN FAIL code=${LogPrivacy.errorCode(e)}")
         }
     }
 

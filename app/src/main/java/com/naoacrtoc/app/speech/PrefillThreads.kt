@@ -2,6 +2,7 @@ package com.naoacrtoc.app.speech
 
 import android.content.Context
 import com.naoacrtoc.core.util.AppLog
+import com.naoacrtoc.core.util.LogPrivacy
 import com.naoacrtoc.llamacpp.LlamaBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -39,7 +40,7 @@ object PrefillThreads {
             try {
                 bridge.loadModel(gguf.absolutePath, nCtx = 2048, nThreads = threads)
                     .onFailure {
-                        AppLog.e(TAG, "threads=$threads 加载失败: ${it.message}")
+                        AppLog.e(TAG, "threads=$threads 加载失败: code=${LogPrivacy.errorCode(it)}")
                         return@onFailure
                     }
                 bridge.prefill(PROMPT)                        // 预热一次
@@ -58,7 +59,7 @@ object PrefillThreads {
                 )
                 prev = best.toDouble()
             } catch (e: Throwable) {
-                AppLog.e(TAG, "threads=$threads FAIL ${e::class.java.simpleName}: ${e.message}")
+                AppLog.e(TAG, "threads=$threads FAIL code=${LogPrivacy.errorCode(e)}")
             } finally {
                 bridge.unload(); bridge.releaseCallback()
             }

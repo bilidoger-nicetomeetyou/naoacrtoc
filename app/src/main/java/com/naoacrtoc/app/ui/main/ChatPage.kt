@@ -1,6 +1,7 @@
 package com.naoacrtoc.app.ui.main
 
 import android.util.Log
+import com.naoacrtoc.core.util.LogPrivacy
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -243,7 +244,7 @@ fun ChatScreen() {
                 }
                     .onSuccess { Toast.makeText(ctx, ctx.getString(R.string.chat_saved, it), Toast.LENGTH_SHORT).show() }
                     .onFailure {
-                        Log.w(TAG, "save chat archive failed: ${it.message}", it)
+                        Log.w(TAG, "save chat archive failed: code=${LogPrivacy.errorCode(it)}")
                         Toast.makeText(ctx, R.string.chat_save_failed, Toast.LENGTH_SHORT).show()
                     }
             },
