@@ -16,6 +16,7 @@
     <string name="pet_tapped">🐱 Meow!</string>
     <string name="pet_tapped_off">😴 Idle</string>
     <string name="need_mic_permission">🎤 Microphone permission required (grant it after clearing app data)</string>
+    <string name="pet_service_mic_recovery">🎤 Microphone permission is off. Open the app to grant it; if it is blocked, allow Microphone in Android app settings.</string>
 
     <string name="notif_channel">Desktop pet service</string>
     <string name="notif_title">Desktop pet is running</string>
@@ -111,9 +112,13 @@
     <string name="settings_overlay_sub">Required for the desktop pet. Tap to grant it in system settings.</string>
     <string name="settings_status_granted">Granted</string>
     <string name="settings_status_not_granted">Not granted</string>
+    <string name="settings_status_denied">Denied</string>
+    <string name="settings_status_denied_permanent">Blocked</string>
     <string name="settings_open_settings_failed">Could not open system settings.</string>
     <string name="settings_mic_title">Microphone permission</string>
     <string name="settings_mic_sub">Required for voice input. Tap to request it if not granted.</string>
+    <string name="settings_mic_sub_denied">Permission was denied. Tap to request it again.</string>
+    <string name="settings_mic_sub_blocked">Android will not show the prompt again. Tap to open app settings and allow Microphone.</string>
     <string name="settings_mic_granted">Microphone permission granted.</string>
     <string name="settings_group_conversation">Conversation</string>
     <string name="settings_continuous_title">Continuous conversation</string>

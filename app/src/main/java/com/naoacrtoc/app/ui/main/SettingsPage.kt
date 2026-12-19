@@ -56,7 +56,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import com.naoacrtoc.app.BuildConfig
 import com.naoacrtoc.app.R
 import com.naoacrtoc.app.settings.Prefs
@@ -87,7 +86,9 @@ fun SettingsScreen() {
     val ctx = LocalContext.current
     val isLite = BuildConfig.MODEL_SET == "lite"
     var overlayOk by remember { mutableStateOf(Settings.canDrawOverlays(ctx)) }
-    var micOk by remember { mutableStateOf(false) }
+    var micState by remember {
+        mutableStateOf(MicPermission.current(ctx))
+    }
     var modelLabel by remember { mutableStateOf<String?>(null) }
     var models by remember { mutableStateOf<List<File>>(emptyList()) }
     var refreshTick by remember { mutableIntStateOf(0) }
@@ -115,9 +116,7 @@ fun SettingsScreen() {
     LaunchedEffect(Unit) {
         while (isActive) {
             overlayOk = Settings.canDrawOverlays(ctx)
-            micOk = ContextCompat.checkSelfPermission(
-                ctx, Manifest.permission.RECORD_AUDIO,
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            micState = MicPermission.current(ctx)
             if (isLite) {
                 llmReady = ModelInstaller.hasLlm(ctx)
             } else {
@@ -130,9 +129,24 @@ fun SettingsScreen() {
 
     val micLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            micOk = granted
+            micState = MicPermission.current(ctx)
             if (granted) Toast.makeText(ctx, ctx.getString(R.string.settings_mic_granted), Toast.LENGTH_SHORT).show()
         }
+
+    // P-C3：永久拒绝后系统不再弹框，只能去应用详情页手动允许麦克风。
+    val openAppDetails: () -> Unit = {
+        runCatching {
+            ctx.startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:${ctx.packageName}"),
+                ),
+            )
+        }.onFailure {
+            Log.w(TAG, "open app details failed: code=${LogPrivacy.errorCode(it)}")
+            Toast.makeText(ctx, ctx.getString(R.string.settings_open_settings_failed), Toast.LENGTH_SHORT).show()
+        }
+    }
 
     val pickModel =
         rememberLauncherForActivityResult(OpenDocumentAtDownloadModels()) { uri: Uri? ->
@@ -324,13 +338,20 @@ fun SettingsScreen() {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             SettingRow(
                 title = stringResource(R.string.settings_mic_title),
-                sub = stringResource(R.string.settings_mic_sub),
-                status = stringResource(
-                    if (micOk) R.string.settings_status_granted else R.string.settings_status_not_granted,
-                ),
-                statusOk = micOk,
+                sub = stringResource(micPermissionSubRes(micState)),
+                status = stringResource(micPermissionStatusRes(micState)),
+                statusOk = micState == MicPermissionState.GRANTED,
                 onClick = {
-                    if (!micOk) micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    when (micState) {
+                        MicPermissionState.GRANTED -> Unit
+                        MicPermissionState.DENIED_PERMANENT -> openAppDetails()
+                        MicPermissionState.NOT_REQUESTED,
+                        MicPermissionState.DENIED_CAN_ASK,
+                        -> {
+                            MicPermission.markRequested(ctx)
+                            micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    }
                 },
             )
         }

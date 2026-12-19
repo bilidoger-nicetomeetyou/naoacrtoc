@@ -24,6 +24,17 @@ object Prefs {
     private const val K_NOISE_SCALE = "tts_noise_scale"
     private const val K_NOISE_SCALE_W = "tts_noise_scale_w"
     private const val K_ASR_LANG = "asr_language"
+    private const val K_MIC_REQUESTED = "mic_permission_requested"
+
+    // ── 麦克风权限（P-C3）：持久化“是否发起过系统授权请求” ──
+    // 用于区分“从未请求”与“永久拒绝”：两者 shouldShowRequestPermissionRationale
+    // 都为 false，没有这条记录就无法决定是弹框还是引导到应用详情设置。
+    fun micPermissionRequested(ctx: Context): Boolean =
+        get(ctx).getBoolean(K_MIC_REQUESTED, false)
+
+    fun setMicPermissionRequested(ctx: Context, v: Boolean) =
+        edit(ctx) { it.putBoolean(K_MIC_REQUESTED, v) }
+
     /** 用户自选模型（普通绝对路径，或 "uri:<content://…>" SAF 形式）；null = 内置 */
     fun selectedModelPath(ctx: Context): String? =
         get(ctx).getString(K_MODEL_PATH, null)?.takeIf { it.isNotBlank() }

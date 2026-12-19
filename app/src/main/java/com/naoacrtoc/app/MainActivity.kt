@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import com.naoacrtoc.app.pet.PetService
 import com.naoacrtoc.app.speech.ModelInstaller
 import com.naoacrtoc.app.ui.main.MainScreen
+import com.naoacrtoc.app.ui.main.MicPermission
 import com.naoacrtoc.app.ui.theme.NaoacrtocTheme
 import com.naoacrtoc.core.util.LogPrivacy
 
@@ -77,12 +78,18 @@ class MainActivity : ComponentActivity() {
      * 【实测缺陷】onCreate 与紧随的 onResume 都会走到这里，
      * 连发两次 RequestPermission 会让第二个请求顶掉第一个，
      * 对话框直接消失（权限留下未授权状态）—— 节流是必须的。
+     *
+     * P-C3：永久拒绝（Android 11+ 连续两次拒绝 / 勾选不再询问）后系统不再弹框，
+     * 这里不再自动重拉；设置页会给出“打开应用设置”的入口。
      */
     private fun ensureMicGranted() {
         if (hasMic) return
+        val state = MicPermission.current(this)
+        if (!MicPermission.shouldAutoRequest(state)) return
         val now = System.currentTimeMillis()
         if (now - lastPermissionPromptMs < PERMISSION_PROMPT_THROTTLE_MS) return
         lastPermissionPromptMs = now
+        MicPermission.markRequested(this)
         micLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 

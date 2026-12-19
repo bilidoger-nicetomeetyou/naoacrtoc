@@ -407,7 +407,7 @@ class PetService : LifecycleService() {
         // 属后台启动 Activity 的豁免场景；实测可用——见 20:54 现场日志修复）。
         if (!hasMicPermission()) {
             Log.w(TAG, "缺少录音权限，拉起权限申请")
-            Toast.makeText(this, R.string.need_mic_permission, Toast.LENGTH_LONG).show()
+            Toast.makeText(this, R.string.pet_service_mic_recovery, Toast.LENGTH_LONG).show()
             runCatching {
                 startActivity(
                     Intent(this, com.naoacrtoc.app.MainActivity::class.java)

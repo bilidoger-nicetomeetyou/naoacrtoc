@@ -184,3 +184,27 @@ LLM pack's `.part` files and start over without clearing app data.
 See [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) for the general bug
 report checklist and [crash-reporting.md](crash-reporting.md) for crash
 reports.
+
+## 9. Microphone permission
+
+Voice input needs `RECORD_AUDIO`. The app records only during an active
+conversation, and audio never leaves the device. **Settings > Permissions >
+Microphone permission** shows one of four states:
+
+- **Granted** — voice input works.
+- **Not granted** — the app has not asked yet. Tap the row to show the system
+  prompt.
+- **Denied** — the prompt was dismissed or denied once; Android can show it
+  again. Tap the row to request it again.
+- **Blocked (permanently denied)** — Android will not show the prompt again
+  (for example after two denials on Android 11+, or "Don't allow" twice). Tap
+  the row to open the app's system settings and allow Microphone there.
+
+The app persists whether the prompt was ever shown, so it can tell "never
+asked" apart from "blocked". When the permission is blocked, the main screen
+does not re-request it automatically; use the Settings row above. Tapping the
+desktop pet while the permission is missing opens the app and shows a short
+recovery hint.
+
+Clearing app data resets the remembered prompt state; the system also revokes
+the permission itself in that case.
