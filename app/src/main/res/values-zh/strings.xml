@@ -36,8 +36,9 @@
     <string name="chat_engine_not_ready">语音引擎未就绪——发送时会重试加载。</string>
     <string name="chat_no_history">暂无历史可保存。</string>
     <string name="chat_saved">已保存：%1$s</string>
+    <string name="chat_saved_picked">已保存到所选位置。</string>
     <string name="chat_save_failed">无法保存聊天记录。</string>
-    <string name="chat_save_to_documents">保存到 Documents</string>
+    <string name="chat_save_history">保存聊天记录</string>
     <string name="chat_engine_preloading">引擎尚未就绪（仍在预载）。</string>
     <string name="chat_pet_busy">宠物正忙，请稍后再试。</string>
     <string name="chat_listening_hint">请说吧——停顿后自动发送。</string>

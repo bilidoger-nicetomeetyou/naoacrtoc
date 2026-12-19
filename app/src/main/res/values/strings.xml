@@ -36,8 +36,9 @@
     <string name="chat_engine_not_ready">Speech engine not ready. Sending will retry loading.</string>
     <string name="chat_no_history">No chat history to save.</string>
     <string name="chat_saved">Saved: %1$s</string>
+    <string name="chat_saved_picked">Saved to the selected location.</string>
     <string name="chat_save_failed">Could not save chat history.</string>
-    <string name="chat_save_to_documents">Save to Documents</string>
+    <string name="chat_save_history">Save chat history</string>
     <string name="chat_engine_preloading">Engine is not ready yet (still preloading).</string>
     <string name="chat_pet_busy">The pet is busy. Try again in a moment.</string>
     <string name="chat_listening_hint">Speak now. It sends after a pause.</string>

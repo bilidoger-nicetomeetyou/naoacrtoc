@@ -235,3 +235,20 @@ voice input, replies, or the foreground service. On Android 13 and newer the
 notification may be hidden while permission is denied. Clearing app data resets
 the remembered prompt state; the system also resets the permission in that
 case.
+
+## 11. Export chat history
+
+The chat page can save the current conversation as a plain-text file. Audio
+recordings are not included.
+
+- **Android 10 (API 29) and newer:** the file is saved directly to
+  `Documents/naoacrtoc/chat_<timestamp>.txt` through MediaStore. No storage
+  permission is requested, and the app shows the saved location.
+- **Android 8.0–9 (API 26–28):** the app opens the system file picker so you
+  choose the destination and file name. It does not write to public storage
+  directly and does not request `WRITE_EXTERNAL_STORAGE`; canceling the picker
+  saves nothing.
+- If writing fails, the app shows a short failure message and logs only a
+  bounded error code, not the destination path or the chat text.
+- Exported files live outside the app sandbox until you delete them. Clearing
+  app data or uninstalling the app does not remove files you already exported.

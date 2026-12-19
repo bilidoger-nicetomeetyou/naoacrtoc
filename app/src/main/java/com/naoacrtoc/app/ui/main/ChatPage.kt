@@ -3,6 +3,8 @@ package com.naoacrtoc.app.ui.main
 import android.util.Log
 import com.naoacrtoc.core.util.LogPrivacy
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -103,6 +105,23 @@ fun ChatScreen() {
     val scope = rememberCoroutineScope()
     val pipelineSt by AppEngines.pipeline.collectAsState()
     var engineReady by remember { mutableStateOf(true) }
+    var pendingLegacyArchive by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val legacySaveLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain"),
+    ) { uri ->
+        val pending = pendingLegacyArchive
+        pendingLegacyArchive = null
+        if (uri != null && pending != null) {
+            runCatching { ChatArchive.writeText(ctx, uri, pending.second) }
+                .onSuccess {
+                    Toast.makeText(ctx, R.string.chat_saved_picked, Toast.LENGTH_SHORT).show()
+                }
+                .onFailure {
+                    Log.w(TAG, "save chat archive failed: code=${LogPrivacy.errorCode(it)}")
+                    Toast.makeText(ctx, R.string.chat_save_failed, Toast.LENGTH_SHORT).show()
+                }
+        }
+    }
 
     LaunchedEffect(Unit) {
         while (isActive) {
@@ -229,28 +248,35 @@ fun ChatScreen() {
                     return@TextButton
                 }
                 val name = "chat_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".txt"
-                runCatching {
-                    ChatArchive.saveText(
-                        ctx,
-                        name,
-                        ChatArchive.render(
-                            snap.map { Turn(it.role, it.text) },
-                            title = archiveTitle,
-                            exportedAtPrefix = archiveExportedAt,
-                            userLabel = archiveMe,
-                            petLabel = archivePet,
-                        ),
-                    )
+                val archive = ChatArchive.render(
+                    snap.map { Turn(it.role, it.text) },
+                    title = archiveTitle,
+                    exportedAtPrefix = archiveExportedAt,
+                    userLabel = archiveMe,
+                    petLabel = archivePet,
+                )
+                if (ChatArchive.usesSystemPicker()) {
+                    pendingLegacyArchive = name to archive
+                    runCatching { legacySaveLauncher.launch(name) }
+                        .onFailure {
+                            pendingLegacyArchive = null
+                            Log.w(TAG, "save chat archive failed: code=${LogPrivacy.errorCode(it)}")
+                            Toast.makeText(ctx, R.string.chat_save_failed, Toast.LENGTH_SHORT).show()
+                        }
+                } else {
+                    runCatching { ChatArchive.saveText(ctx, name, archive) }
+                        .onSuccess {
+                            Toast.makeText(ctx, ctx.getString(R.string.chat_saved, it), Toast.LENGTH_SHORT).show()
+                        }
+                        .onFailure {
+                            Log.w(TAG, "save chat archive failed: code=${LogPrivacy.errorCode(it)}")
+                            Toast.makeText(ctx, R.string.chat_save_failed, Toast.LENGTH_SHORT).show()
+                        }
                 }
-                    .onSuccess { Toast.makeText(ctx, ctx.getString(R.string.chat_saved, it), Toast.LENGTH_SHORT).show() }
-                    .onFailure {
-                        Log.w(TAG, "save chat archive failed: code=${LogPrivacy.errorCode(it)}")
-                        Toast.makeText(ctx, R.string.chat_save_failed, Toast.LENGTH_SHORT).show()
-                    }
             },
             modifier = Modifier.align(Alignment.End),
         ) {
-            Text(stringResource(R.string.chat_save_to_documents), style = MaterialTheme.typography.labelLarge)
+            Text(stringResource(R.string.chat_save_history), style = MaterialTheme.typography.labelLarge)
         }
 
         // 输入行：语音（引擎点击说话链路，VAD 自动判完）| 多行输入（4 行封顶内滚）| 发送
