@@ -95,6 +95,15 @@
     <string name="settings_integrity_issues">Check finished: %1$d checked, %2$d passed; missing %3$d, size mismatch %4$d, SHA-256 mismatch %5$d, unreadable %6$d. No files were changed.</string>
     <string name="settings_integrity_canceled">Model check canceled. You can try again.</string>
     <string name="settings_integrity_failed">Model check could not complete. Try again.</string>
+    <string name="settings_group_diagnostics">Diagnostics</string>
+    <string name="settings_crash_marker_title">Last uncaught exception</string>
+    <string name="settings_crash_marker_sub">Stores only the UTC time and exception type in app-private storage. No message, stack trace, thread name, path, or upload.</string>
+    <string name="settings_crash_marker_none">No local crash marker.</string>
+    <string name="settings_crash_marker_unreadable">A local marker exists but cannot be read. You can clear it.</string>
+    <string name="settings_crash_marker_value">Recorded %1$s · %2$s</string>
+    <string name="settings_crash_marker_clear">Clear local marker</string>
+    <string name="settings_crash_marker_cleared">Local crash marker cleared.</string>
+    <string name="settings_crash_marker_clear_failed">Could not clear the local crash marker.</string>
     <string name="setup_source">Source: hf-mirror.com. Network is used only for this download; microphone audio and chat content never leave the device.</string>
     <string name="setup_license">Models: SenseVoice-Small (ASR) and Kokoro-82M (TTS), downloaded under their upstream licenses.</string>
 

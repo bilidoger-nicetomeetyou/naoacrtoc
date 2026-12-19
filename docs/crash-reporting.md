@@ -26,6 +26,29 @@ Android's own crash buffer and native tombstones may still contain process
 paths, stack traces, or the message of an uncaught system exception. Treat any
 raw system crash text as sensitive and redact it before sharing.
 
+## Local uncaught-exception marker
+
+For Java/Kotlin uncaught exceptions, the app writes one small marker to its
+private files directory at `filesDir/diagnostics/last-uncaught.txt`. The marker
+contains only:
+
+- the schema version (`1`);
+- a UTC timestamp in ISO-8601 form;
+- the sanitized top-level exception type (exception class simple name, limited
+  to letters, digits, and underscores, at most 48 characters).
+
+It does not store the exception message, stack trace, cause, thread name, file
+paths, audio, transcripts, prompts, chat text, device identifiers, or any user
+content. The app never uploads the marker, and it does not add a crash
+reporting SDK or telemetry. Each new uncaught exception overwrites the previous
+marker.
+
+Open **Settings > Diagnostics** to see the stored UTC time and exception type
+or to clear the marker. Native crashes, ANRs, and process kills do not go
+through this Java/Kotlin handler and may leave no marker. The marker is only a
+local pointer, not a crash report; use the manual logcat procedure below when
+you need diagnostic details.
+
 ## Before reproducing a crash
 
 - Update to the latest 1.0.x release or note the exact commit
@@ -101,7 +124,9 @@ personal data; checked and redacted
 
 - No crash-reporting SDK, telemetry, advertising ID, or background upload.
 - No new storage, network, or `READ_LOGS` permission for logging.
-- No automatic creation of a report file on the device.
+- No automatic crash report file on the device; only the minimal local
+  uncaught-exception marker described above (schema, UTC time, and exception
+  type, clearable in **Settings > Diagnostics**).
 
 See [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for model-download failures and
 [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) for the general bug report

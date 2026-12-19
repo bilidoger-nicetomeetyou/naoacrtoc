@@ -64,6 +64,7 @@ import com.naoacrtoc.app.speech.ModelDownloads
 import com.naoacrtoc.app.speech.ModelInstaller
 import com.naoacrtoc.app.speech.ModelIntegrityChecker
 import com.naoacrtoc.core.router.RouteTable
+import com.naoacrtoc.core.util.CrashMarkerStore
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -75,7 +76,7 @@ private const val TAG = "SettingsPage"
 /**
  * 设置页（Compose M3 重写）。
  *
- * 分组（2026-12-18 修订）：模型完整性 / 权限状态 / 对话 / 识别语言 / 模型 / 推理参数 /
+ * 分组（2026-12-19 修订）：模型完整性 / 诊断 / 权限状态 / 对话 / 识别语言 / 模型 / 推理参数 /
  * 语音合成（TTS）/ 聊天记录 / 关于；Lite 构建隐藏“模型/推理参数”，页头增加无大模型说明。
  * 页头「设置」+ 副标（单页单 headline）。
  * 状态行 2s 轮询（悬浮窗/麦克风/通知/当前模型/Download/Models 便捷列表；Lite 不轮询模型）；
@@ -97,6 +98,9 @@ fun SettingsScreen() {
     var models by remember { mutableStateOf<List<File>>(emptyList()) }
     var refreshTick by remember { mutableIntStateOf(0) }
     var showClearConfirm by remember { mutableStateOf(false) }
+    val crashMarkerFile = remember(ctx) { CrashMarkerStore.fileIn(ctx.filesDir) }
+    var crashMarker by remember { mutableStateOf(CrashMarkerStore.read(crashMarkerFile)) }
+    var crashMarkerExists by remember { mutableStateOf(CrashMarkerStore.exists(crashMarkerFile)) }
 
     // ADR-022：Full/Lite 都可在首启语音包之外下载可选大模型；
     // 下载任务在应用级单例中，切页不取消。
@@ -321,6 +325,70 @@ fun SettingsScreen() {
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                             },
                         )
+                    }
+                }
+            }
+        }
+
+        // ── 诊断（BO-067：仅本地未捕获异常最小标记，无上传）──
+        SettingGroup(stringResource(R.string.settings_group_diagnostics)) {
+            Column(
+                Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    stringResource(R.string.settings_crash_marker_title),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    stringResource(R.string.settings_crash_marker_sub),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                when {
+                    !crashMarkerExists -> Text(
+                        stringResource(R.string.settings_crash_marker_none),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    crashMarker == null -> Text(
+                        stringResource(R.string.settings_crash_marker_unreadable),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    else -> crashMarker?.let { marker ->
+                        Text(
+                            stringResource(
+                                R.string.settings_crash_marker_value,
+                                marker.recordedAt,
+                                marker.errorCode,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                if (crashMarkerExists) {
+                    TextButton(
+                        onClick = {
+                            if (CrashMarkerStore.clear(crashMarkerFile)) {
+                                crashMarker = null
+                                crashMarkerExists = false
+                                Toast.makeText(
+                                    ctx,
+                                    ctx.getString(R.string.settings_crash_marker_cleared),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            } else {
+                                Toast.makeText(
+                                    ctx,
+                                    ctx.getString(R.string.settings_crash_marker_clear_failed),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.settings_crash_marker_clear))
                     }
                 }
             }

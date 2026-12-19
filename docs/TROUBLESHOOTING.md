@@ -252,3 +252,17 @@ recordings are not included.
   bounded error code, not the destination path or the chat text.
 - Exported files live outside the app sandbox until you delete them. Clearing
   app data or uninstalling the app does not remove files you already exported.
+
+## 12. Local uncaught-exception marker
+
+For Java/Kotlin uncaught exceptions, the app writes a minimal marker to its
+private files directory at `filesDir/diagnostics/last-uncaught.txt`. It contains
+only the schema version, a UTC timestamp, and the sanitized top-level exception
+type (class simple name). It does not store the exception message, stack trace,
+cause, thread name, file paths, or any user content, and it is never uploaded.
+The next uncaught exception overwrites the previous marker.
+
+Open **Settings > Diagnostics** to see the stored marker or clear it. Native
+crashes, ANRs, and process kills do not go through this handler and may leave
+no marker. For details needed in a report, follow the manual redacted logcat
+steps in [crash-reporting.md](crash-reporting.md).
