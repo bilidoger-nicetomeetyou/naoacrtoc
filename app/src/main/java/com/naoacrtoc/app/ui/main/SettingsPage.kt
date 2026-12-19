@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import com.naoacrtoc.core.util.LogPrivacy
@@ -77,7 +78,7 @@ private const val TAG = "SettingsPage"
  * 分组（2026-12-18 修订）：模型完整性 / 权限状态 / 对话 / 识别语言 / 模型 / 推理参数 /
  * 语音合成（TTS）/ 聊天记录 / 关于；Lite 构建隐藏“模型/推理参数”，页头增加无大模型说明。
  * 页头「设置」+ 副标（单页单 headline）。
- * 状态行 2s 轮询（悬浮窗/麦克风/当前模型/Download/Models 便捷列表；Lite 不轮询模型）；
+ * 状态行 2s 轮询（悬浮窗/麦克风/通知/当前模型/Download/Models 便捷列表；Lite 不轮询模型）；
  * 参数输入框的值走 rememberSaveable 且**不**被轮询覆写。
  * ADR-015 零授权主线：浏览文件选择模型（SAF DocumentsUI + EXTRA_INITIAL_URI 直达 Download/Models）。
  */
@@ -88,6 +89,9 @@ fun SettingsScreen() {
     var overlayOk by remember { mutableStateOf(Settings.canDrawOverlays(ctx)) }
     var micState by remember {
         mutableStateOf(MicPermission.current(ctx))
+    }
+    var notifState by remember {
+        mutableStateOf(NotificationPermission.current(ctx))
     }
     var modelLabel by remember { mutableStateOf<String?>(null) }
     var models by remember { mutableStateOf<List<File>>(emptyList()) }
@@ -117,6 +121,7 @@ fun SettingsScreen() {
         while (isActive) {
             overlayOk = Settings.canDrawOverlays(ctx)
             micState = MicPermission.current(ctx)
+            notifState = NotificationPermission.current(ctx)
             if (isLite) {
                 llmReady = ModelInstaller.hasLlm(ctx)
             } else {
@@ -131,6 +136,15 @@ fun SettingsScreen() {
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             micState = MicPermission.current(ctx)
             if (granted) Toast.makeText(ctx, ctx.getString(R.string.settings_mic_granted), Toast.LENGTH_SHORT).show()
+        }
+
+    // BO-065：通知权限只在 API 33+ 用户点击申请时请求；通知关闭不阻断主流程/PetService。
+    val notificationLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            notifState = NotificationPermission.current(ctx)
+            if (granted) {
+                Toast.makeText(ctx, ctx.getString(R.string.settings_notification_granted), Toast.LENGTH_SHORT).show()
+            }
         }
 
     // P-C3：永久拒绝后系统不再弹框，只能去应用详情页手动允许麦克风。
@@ -350,6 +364,29 @@ fun SettingsScreen() {
                         -> {
                             MicPermission.markRequested(ctx)
                             micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    }
+                },
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            SettingRow(
+                title = stringResource(R.string.settings_notification_title),
+                sub = stringResource(notificationPermissionSubRes(notifState)),
+                status = stringResource(notificationPermissionStatusRes(notifState)),
+                statusOk = notifState == NotificationPermissionState.GRANTED,
+                onClick = {
+                    when (notifState) {
+                        NotificationPermissionState.GRANTED -> Unit
+                        NotificationPermissionState.DENIED_PERMANENT -> openAppDetails()
+                        NotificationPermissionState.NOT_REQUESTED,
+                        NotificationPermissionState.DENIED_CAN_ASK,
+                        -> {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                NotificationPermission.markRequested(ctx)
+                                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                openAppDetails()
+                            }
                         }
                     }
                 },

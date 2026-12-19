@@ -25,6 +25,7 @@ object Prefs {
     private const val K_NOISE_SCALE_W = "tts_noise_scale_w"
     private const val K_ASR_LANG = "asr_language"
     private const val K_MIC_REQUESTED = "mic_permission_requested"
+    private const val K_NOTIFICATION_REQUESTED = "notification_permission_requested"
 
     // ── 麦克风权限（P-C3）：持久化“是否发起过系统授权请求” ──
     // 用于区分“从未请求”与“永久拒绝”：两者 shouldShowRequestPermissionRationale
@@ -34,6 +35,14 @@ object Prefs {
 
     fun setMicPermissionRequested(ctx: Context, v: Boolean) =
         edit(ctx) { it.putBoolean(K_MIC_REQUESTED, v) }
+
+    // ── 通知权限（BO-065）：持久化“是否发起过 POST_NOTIFICATIONS 请求” ──
+    // Android 13+ 用它与 shouldShowRequestPermissionRationale 区分首次与永久拒绝。
+    fun notificationPermissionRequested(ctx: Context): Boolean =
+        get(ctx).getBoolean(K_NOTIFICATION_REQUESTED, false)
+
+    fun setNotificationPermissionRequested(ctx: Context, v: Boolean) =
+        edit(ctx) { it.putBoolean(K_NOTIFICATION_REQUESTED, v) }
 
     /** 用户自选模型（普通绝对路径，或 "uri:<content://…>" SAF 形式）；null = 内置 */
     fun selectedModelPath(ctx: Context): String? =

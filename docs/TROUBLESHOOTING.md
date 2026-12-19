@@ -208,3 +208,30 @@ recovery hint.
 
 Clearing app data resets the remembered prompt state; the system also revokes
 the permission itself in that case.
+
+## 10. Notification permission
+
+The ongoing pet notification is optional and does not block the desktop pet or
+its foreground service. The app does not request notification permission at
+startup. **Settings > Permissions > Notification permission** shows one of four
+states:
+
+- **Granted** — notifications are enabled. On Android 13 and newer,
+  `POST_NOTIFICATIONS` is granted and app notifications are on.
+- **Not granted** — Android 13+ has not shown the notification permission
+  prompt yet. Tap the row to show the system prompt.
+- **Denied** — the prompt was dismissed or denied once; Android can show it
+  again. Tap the row to request it again.
+- **Blocked** — notifications are blocked. This happens after a permanent
+  denial on Android 13+, when app notifications are turned off in system
+  settings, or when notifications are disabled on Android 12 and lower (which
+  has no `POST_NOTIFICATIONS` runtime prompt). Tap the row to open the app's
+  system settings and allow notifications there.
+
+The app persists whether the notification prompt was ever requested, so it can
+tell "never asked" apart from "blocked". Allowing notifications adds the
+ongoing pet notification; denying or turning notifications off does not block
+voice input, replies, or the foreground service. On Android 13 and newer the
+notification may be hidden while permission is denied. Clearing app data resets
+the remembered prompt state; the system also resets the permission in that
+case.

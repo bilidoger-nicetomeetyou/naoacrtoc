@@ -120,6 +120,12 @@
     <string name="settings_mic_sub_denied">权限已被拒绝，点击重新申请</string>
     <string name="settings_mic_sub_blocked">系统不会再弹出授权框，点击打开应用设置手动允许麦克风</string>
     <string name="settings_mic_granted">麦克风已授权</string>
+    <string name="settings_notification_title">通知权限</string>
+    <string name="settings_notification_sub">可选：用于桌宠常驻通知；关闭通知不影响桌宠运行。</string>
+    <string name="settings_notification_sub_not_requested">可选：用于桌宠常驻通知；关闭通知不影响桌宠运行。点击申请。</string>
+    <string name="settings_notification_sub_denied">通知权限已被拒绝，点击重新申请。</string>
+    <string name="settings_notification_sub_blocked">系统已关闭此应用的通知；点击打开应用设置允许通知。</string>
+    <string name="settings_notification_granted">通知已授权</string>
     <string name="settings_group_conversation">对话</string>
     <string name="settings_continuous_title">连续对话模式</string>
     <string name="settings_continuous_sub">开启即进入监听；回答后自动继续听；点桌宠=打断一次；关闭开关退出</string>

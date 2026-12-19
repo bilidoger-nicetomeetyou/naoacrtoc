@@ -120,6 +120,12 @@
     <string name="settings_mic_sub_denied">Permission was denied. Tap to request it again.</string>
     <string name="settings_mic_sub_blocked">Android will not show the prompt again. Tap to open app settings and allow Microphone.</string>
     <string name="settings_mic_granted">Microphone permission granted.</string>
+    <string name="settings_notification_title">Notification permission</string>
+    <string name="settings_notification_sub">Optional for the ongoing pet notification; the pet still works if notifications are off.</string>
+    <string name="settings_notification_sub_not_requested">Optional for the ongoing pet notification; the pet still works if notifications are off. Tap to request it.</string>
+    <string name="settings_notification_sub_denied">Notification permission was denied. Tap to request it again.</string>
+    <string name="settings_notification_sub_blocked">Notifications are turned off for this app. Tap to open app settings and allow notifications.</string>
+    <string name="settings_notification_granted">Notification permission granted.</string>
     <string name="settings_group_conversation">Conversation</string>
     <string name="settings_continuous_title">Continuous conversation</string>
     <string name="settings_continuous_sub">Starts listening immediately; keeps listening after each reply; tap the pet to interrupt once; turn off to exit.</string>

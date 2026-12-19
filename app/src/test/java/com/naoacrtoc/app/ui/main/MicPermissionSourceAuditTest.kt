@@ -12,7 +12,8 @@ import org.junit.Test
  * - MainActivity 只在可请求态自动弹框，永久拒绝不再自动重拉，且不新增跨模块耦合；
  * - 设置页永久拒绝时走应用详情设置；
  * - PetService 使用独立的服务恢复文案；
- * - 不新增权限、不实现 POST_NOTIFICATIONS 运行时请求。
+ * - 不新增权限；BO-065 的 `POST_NOTIFICATIONS` 运行时请求由
+ *   [NotificationPermissionSourceAuditTest] 单独锁定。
  */
 class MicPermissionSourceAuditTest {
 
@@ -60,7 +61,7 @@ class MicPermissionSourceAuditTest {
     }
 
     @Test
-    fun `manifest permission set is unchanged and notifications are not requested at runtime`() {
+    fun `manifest permission set is unchanged`() {
         val manifest = read("app/src/main/AndroidManifest.xml")
         val permissions = Regex("""<uses-permission[^>]*android:name="([^"]+)"""")
             .findAll(manifest)
@@ -79,17 +80,6 @@ class MicPermissionSourceAuditTest {
                 "android.permission.READ_EXTERNAL_STORAGE",
             ),
             permissions.toSet(),
-        )
-
-        val runtimePostNotification = File(repoRoot, "app/src/main/java")
-            .walkTopDown()
-            .filter { it.isFile && it.extension == "kt" }
-            .filter { it.readText().contains("POST_NOTIFICATIONS") }
-            .map { it.relativeTo(repoRoot).path }
-            .toList()
-        assertTrue(
-            "POST_NOTIFICATIONS runtime request is out of scope: $runtimePostNotification",
-            runtimePostNotification.isEmpty(),
         )
     }
 
