@@ -125,6 +125,12 @@ fun ModelSetupScreen(onInstalled: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                TextButton(
+                    onClick = { ModelDownloads.cancel() },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.download_cancel_button))
+                }
             } else {
                 if (state.packId == ModelCatalog.BASE_PACK && state.error != null) {
                     Text(

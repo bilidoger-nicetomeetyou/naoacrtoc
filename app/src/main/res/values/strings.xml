@@ -73,6 +73,7 @@
     <string name="download_error_checksum">Download failed: checksum mismatch. The temporary file was discarded; retry to download it again.</string>
     <string name="download_error_http">Download failed: the download server returned an error. Retry later.</string>
     <string name="download_error_canceled">Download canceled. Completed files are kept; retry to resume.</string>
+    <string name="download_cancel_button">Cancel download</string>
     <string name="download_error_manifest">Model list is unavailable or invalid. Reinstall the app or retry later.</string>
     <string name="download_error_other">Download failed. Retry; completed files are kept.</string>
     <string name="download_clear_partial_button">Clear unfinished download</string>

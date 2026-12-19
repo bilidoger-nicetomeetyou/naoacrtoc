@@ -19,21 +19,31 @@ Downloads are resumable and completed files are kept:
   restarts from the beginning.
 - Files that already passed verification are skipped on the next run, so a
   retry does not download them again.
+- Both the first-run screen and **Settings > Optional LLM** show a **Cancel
+  download** action while a transfer is running (minimum 48dp touch target).
+  Tapping it stops the current task, does not delete completed model files or
+  existing `.part` files, and does not start the next file. The canceled state
+  offers a localized retry action that resumes from the kept `.part` files and
+  skips verified files. Cancel logs contain only the pack id, the stable
+  `canceled` code, and bounded file counts; no paths or raw exception text are
+  logged.
 - Transient failures (network exceptions and incomplete transfers) are retried
   automatically for the same file, at most twice (three attempts total), after
   waiting 1 second and then 3 seconds. The first-run and Settings download
   cards show a localized retry notice with the current retry count.
-- If the download task is canceled during a retry wait, cancellation propagates
-  and no further attempt starts. HTTP errors, checksum failures, insufficient
-  space, storage/path/manifest errors, and cancellations are never retried
-  automatically.
+- If the download task is canceled during a retry wait, no further automatic
+  retry is started and cancellation propagates without another attempt. HTTP
+  errors, checksum failures, insufficient space, storage/path/manifest errors,
+  and cancellations are never retried automatically. **Completed files are
+  kept** after cancellation.
 
 Recovery:
 
 1. Reopen the app.
-2. On the first-run screen, tap **Retry download** after a failure or after
-   automatic retries are exhausted (the button shown after a failure). For the
-   LLM, use the download button in **Settings > Optional LLM**.
+2. On the first-run screen, tap **Retry download** after a failure, a
+   cancellation, or after automatic retries are exhausted (the button shown
+   after a failure or cancellation). For the LLM, use **Settings > Optional
+   LLM** and tap the retry/download action.
 3. Do not clear app storage. The models are kept in the app's internal files
    directory (`filesDir/models/`), and "Clear data" deletes them along with the
    partial download.

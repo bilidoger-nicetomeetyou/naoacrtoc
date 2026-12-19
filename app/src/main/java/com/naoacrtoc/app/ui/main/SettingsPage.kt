@@ -242,6 +242,12 @@ fun SettingsScreen() {
                                     color = MaterialTheme.colorScheme.error,
                                 )
                             }
+                            TextButton(
+                                onClick = { ModelDownloads.cancel() },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(stringResource(R.string.download_cancel_button))
+                            }
                         } else {
                             Button(
                                 onClick = { ModelDownloads.start(ctx) },
@@ -249,7 +255,12 @@ fun SettingsScreen() {
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp),
                             ) {
-                                Text(stringResource(R.string.settings_download_llm))
+                                Text(
+                                    stringResource(
+                                        if (downloads.error != null) R.string.setup_retry
+                                        else R.string.settings_download_llm,
+                                    ),
+                                )
                             }
                             TextButton(
                                 onClick = { showClearConfirm = true },
